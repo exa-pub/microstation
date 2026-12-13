@@ -1,16 +1,16 @@
 //! reel: the README's demo of both boards. Reads the screens capture.py recorded, lays them
-//! into the drawn enclosures scene by scene (story.txt), and writes the animated GIF and the
-//! stills.
+//! into the drawn enclosures scene by scene (story.txt), and writes the animated PNG and the
+//! stills, both transparent around the devices.
 //!
 //!     cargo run --release -- CAPTURE_DIR OUT_DIR [--story FILE] [--frames DIR]
 //!
-//! `--frames DIR` also writes every frame of the GIF as a PNG, to look at one by one.
+//! `--frames DIR` also writes every frame of the animation as a PNG, to look at one by one.
 
 mod devices;
 mod draw;
 mod encode;
 
-use draw::{Img, Rgb, mix};
+use draw::{Img, Rgba, mix, opaque};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -84,10 +84,12 @@ struct Panel {
 
 impl Panel {
     fn show(&mut self, next: &Img) -> Img {
-        let paper = |p: Rgb| {
+        let paper = |p: Rgba| {
             let l = (p[0] as u32 * 30 + p[1] as u32 * 59 + p[2] as u32 * 11) as f32 / 25500.0;
-            mix(devices::INK, devices::PAPER, l)
+            opaque(mix(devices::INK, devices::PAPER, l))
         };
+        let grey = |t: f32| opaque(mix(devices::PAPER, devices::INK, t));
+        let ink = opaque(devices::INK);
         let new = Img {
             w: next.w,
             h: next.h,
@@ -110,15 +112,11 @@ impl Panel {
             .zip(&new.px)
             .map(|(&a, &b)| match (full, a == b) {
                 // the whole glass inverted, at low contrast
-                (true, _) => mix(
-                    devices::PAPER,
-                    devices::INK,
-                    if b == devices::INK { 0.12 } else { 0.55 },
-                ),
+                (true, _) => grey(if b == ink { 0.12 } else { 0.55 }),
                 (false, true) => a,
                 // what is being drawn comes in grey, what is being erased fades
-                (false, false) if b == devices::INK => mix(devices::PAPER, devices::INK, 0.55),
-                (false, false) => mix(devices::PAPER, devices::INK, 0.2),
+                (false, false) if b == ink => grey(0.55),
+                (false, false) => grey(0.2),
             })
             .collect();
         Img {
@@ -193,8 +191,8 @@ fn run() -> Result<(), String> {
 
     let compose = |lay: &devices::Layout, c2: &Img, ep: &Img| {
         let mut img = lay.canvas.clone();
-        img.blit(c2, lay.core2.0, lay.core2.1, |p| p);
-        img.blit(ep, lay.epaper.0, lay.epaper.1, |p| p);
+        img.blit(c2, lay.core2.0, lay.core2.1);
+        img.blit(ep, lay.epaper.0, lay.epaper.1);
         img
     };
     let mut frames = Vec::new();
@@ -209,16 +207,17 @@ fn run() -> Result<(), String> {
             frames.push(compose(&lay, core2.at(ta + t * sa), &ep));
         }
     }
-    let gif = out.join("demo.gif");
-    let bytes = encode::gif(
-        &gif,
-        &frames,
-        (100.0 / story.fps).round() as u16,
-        frames_dir.as_deref(),
-    )?;
+    if let Some(dir) = &frames_dir {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        for (i, f) in frames.iter().enumerate() {
+            encode::save_png(&dir.join(format!("{i:04}.png")), f)?;
+        }
+    }
+    let demo = out.join("demo.png");
+    let bytes = encode::apng(&demo, &frames, (100.0 / story.fps).round() as u16)?;
     println!(
         "{}: {} frames, {} bytes",
-        gif.display(),
+        demo.display(),
         frames.len(),
         bytes
     );

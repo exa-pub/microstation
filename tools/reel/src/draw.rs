@@ -1,11 +1,18 @@
-//! An RGB canvas and the few shapes the enclosures are drawn with: rounded rectangles and rings
-//! as signed distances, so their edges are anti-aliased. Coverage is rounded to eighths, which
-//! keeps the number of colours small for the GIF's palette.
+//! An RGBA canvas and the few shapes the enclosures are drawn with: rounded rectangles and rings
+//! as signed distances, so their edges are anti-aliased against transparency.
 
 pub type Rgb = [u8; 3];
+/// Straight (not premultiplied) alpha, as PNG stores it.
+pub type Rgba = [u8; 4];
+
+pub const CLEAR: Rgba = [0; 4];
 
 pub const fn hex(v: u32) -> Rgb {
     [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+}
+
+pub const fn opaque(c: Rgb) -> Rgba {
+    [c[0], c[1], c[2], 255]
 }
 
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
@@ -17,11 +24,11 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 pub struct Img {
     pub w: usize,
     pub h: usize,
-    pub px: Vec<Rgb>,
+    pub px: Vec<Rgba>,
 }
 
 impl Img {
-    pub fn new(w: usize, h: usize, c: Rgb) -> Self {
+    pub fn new(w: usize, h: usize, c: Rgba) -> Self {
         Img {
             w,
             h,
@@ -29,23 +36,28 @@ impl Img {
         }
     }
 
-    /// Blends `c` over the pixel with opacity `a` (0..1).
+    /// Lays `c` with opacity `a` (0..1) over the pixel.
     pub fn blend(&mut self, x: usize, y: usize, c: Rgb, a: f32) {
         let p = &mut self.px[y * self.w + x];
-        *p = mix(*p, c, a);
+        let below = p[3] as f32 / 255.0 * (1.0 - a);
+        let out = a + below;
+        if out <= 0.0 {
+            return;
+        }
+        let f = |i: usize| ((c[i] as f32 * a + p[i] as f32 * below) / out).round() as u8;
+        *p = [f(0), f(1), f(2), (out * 255.0).round() as u8];
     }
 
-    /// Copies `src` with its top left corner at (x, y), each pixel through `map`.
-    pub fn blit(&mut self, src: &Img, x: usize, y: usize, map: impl Fn(Rgb) -> Rgb) {
+    /// Copies `src` with its top left corner at (x, y).
+    pub fn blit(&mut self, src: &Img, x: usize, y: usize) {
         for row in 0..src.h {
-            for col in 0..src.w {
-                self.px[(y + row) * self.w + x + col] = map(src.px[row * src.w + col]);
-            }
+            let d = (y + row) * self.w + x;
+            self.px[d..d + src.w].copy_from_slice(&src.px[row * src.w..(row + 1) * src.w]);
         }
     }
 
     pub fn crop(&self, x: usize, y: usize, w: usize, h: usize) -> Img {
-        let mut out = Img::new(w, h, [0; 3]);
+        let mut out = Img::new(w, h, CLEAR);
         for row in 0..h {
             let s = (y + row) * self.w + x;
             out.px[row * w..(row + 1) * w].copy_from_slice(&self.px[s..s + w]);
@@ -92,9 +104,9 @@ impl Shape {
         out + qx.max(qy).min(0.0) - self.r
     }
 
-    /// The share of a pixel inside the shape, in eighths.
+    /// The share of a pixel inside the shape.
     pub fn cover(&self, px: usize, py: usize) -> f32 {
-        eighths(0.5 - self.dist(px, py))
+        (0.5 - self.dist(px, py)).clamp(0.0, 1.0)
     }
 
     /// The pixels the shape (grown by `pad`) touches, clipped to the canvas.
@@ -105,10 +117,6 @@ impl Shape {
         let y1 = ((self.y + self.h + pad + 1.0).ceil() as usize).min(img.h);
         (x0, y0, x1, y1)
     }
-}
-
-fn eighths(v: f32) -> f32 {
-    (v.clamp(0.0, 1.0) * 8.0).round() / 8.0
 }
 
 /// Fills the shape with a colour per pixel (gradients) at opacity `a`.
@@ -130,7 +138,7 @@ pub fn ring(img: &mut Img, s: Shape, width: f32, c: Rgb, a: f32) {
     for y in y0..y1 {
         for x in x0..x1 {
             let d = s.dist(x, y);
-            let cov = eighths(0.5 - d).min(eighths(0.5 + d + width));
+            let cov = (0.5 - d).min(0.5 + d + width).clamp(0.0, 1.0);
             if cov > 0.0 {
                 img.blend(x, y, c, cov * a);
             }
@@ -144,7 +152,7 @@ pub fn shadow(img: &mut Img, s: Shape, blur: f32, a: f32) {
     for y in y0..y1 {
         for x in x0..x1 {
             let t = (0.5 - s.dist(x, y) / blur).clamp(0.0, 1.0);
-            let k = (t * t * (3.0 - 2.0 * t) * 12.0).round() / 12.0;
+            let k = t * t * (3.0 - 2.0 * t);
             if k > 0.0 {
                 img.blend(x, y, [0, 0, 0], k * a);
             }
@@ -153,14 +161,13 @@ pub fn shadow(img: &mut Img, s: Shape, blur: f32, a: f32) {
 }
 
 /// A linear gradient from `a` to `b` along the direction `deg` (CSS: 0 = up, 90 = right) over
-/// the shape's box, in `steps` bands.
-pub fn gradient(s: Shape, deg: f32, a: Rgb, b: Rgb, steps: u32) -> impl Fn(usize, usize) -> Rgb {
+/// the shape's box.
+pub fn gradient(s: Shape, deg: f32, a: Rgb, b: Rgb) -> impl Fn(usize, usize) -> Rgb {
     let (dx, dy) = (deg.to_radians().sin(), -deg.to_radians().cos());
     let half = (s.w * dx.abs() + s.h * dy.abs()) / 2.0;
     let (cx, cy) = (s.x + s.w / 2.0, s.y + s.h / 2.0);
     move |x, y| {
         let t = (((x as f32 + 0.5 - cx) * dx + (y as f32 + 0.5 - cy) * dy) / half + 1.0) / 2.0;
-        let t = (t.clamp(0.0, 1.0) * steps as f32).round() / steps as f32;
-        mix(a, b, t)
+        mix(a, b, t.clamp(0.0, 1.0))
     }
 }
