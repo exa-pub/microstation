@@ -77,7 +77,7 @@ export const KV_MARK = new TextEncoder().encode('wifi=Guest session=fake');
  * A board's flash with MicroStation `old` in ota_0, `installed` in ota_1 (selected by otadata)
  * and saved settings in kv.
  */
-export function stationFlash(boardId, { old = '0.0.5', installed = '0.0.9' } = {}) {
+export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0' } = {}) {
   const l = LAYOUT[boardId];
   const flash = new Uint8Array(CHIPS[l.chip].flashBytes).fill(0xff);
   flash.set(mergedImage(boardId, old, 4096));
@@ -108,33 +108,41 @@ export function createFakePort(cfg, serial = null) {
   return port;
 }
 
-/** GitHub's answer for the repository's releases (the fields the Worker reads, plus noise). */
+const BOTH = ['core2-v13', 'epaper-1in54-v2'];
+
+/** The releases as they are on GitHub: tag → [boards with a full image]. */
+export const REAL_PLAN = { 'v0.2.0-rc.2': BOTH, 'v0.2.0-rc.1': BOTH, 'v0.1.1': BOTH, 'v0.1.0': BOTH, rc: BOTH };
+
+const DATES = {
+  'v0.2.0-rc.2': '2026-12-13T21:41:54Z', 'v0.2.0-rc.1': '2026-12-13T20:56:19Z', 'v0.1.1': '2026-12-13T20:15:51Z',
+  'v0.1.0': '2026-12-13T19:57:38Z', 'v0.0.9': '2026-12-01T09:00:00Z', rc: '2026-12-13T21:42:30Z', 'v0.3.0': '2026-12-14T10:00:00Z',
+};
+
+/**
+ * GitHub's answer for the repository's releases (the fields the Worker reads, plus noise): every
+ * tag of the assets, the rolling pre-release `rc` among them, and a draft.
+ */
 export function githubReleases(assets) {
-  const rel = (tag, date, extra = {}) => ({
-    tag_name: tag, name: tag, draft: false, prerelease: false, published_at: date, html_url: `https://github.com/x/${tag}`,
-    body: 'notes', author: { login: 'ci' },
+  const tags = [...new Set(Object.keys(assets).map((k) => k.split('/')[0]))];
+  const rel = (tag, extra = {}) => ({
+    tag_name: tag, name: tag, draft: false, prerelease: tag === 'rc' || tag.includes('-rc.'), published_at: DATES[tag],
+    html_url: `https://github.com/x/${tag}`, body: 'notes', author: { login: 'ci' },
     assets: Object.keys(assets).filter((k) => k.startsWith(tag + '/')).map((k) => ({ name: k.slice(tag.length + 1), size: assets[k].length, browser_download_url: 'https://example.invalid/' })),
     ...extra,
   });
-  return [
-    rel('rc', '2026-12-20T10:00:00Z', { prerelease: true }),
-    rel('v0.3.0', '2026-12-21T10:00:00Z', { draft: true }),
-    rel('v0.2.0-rc.2', '2026-12-19T10:00:00Z', { prerelease: true }),
-    rel('v0.1.0', '2026-12-13T19:57:38Z'),
-    rel('v0.0.9', '2026-12-01T09:00:00Z'),
-  ];
+  return [rel('v0.3.0', { draft: true }), ...tags.map((t) => rel(t))]
+    .sort((a, b) => (a.published_at < b.published_at ? 1 : -1));
 }
 
-/** Release assets by "tag/name": full images and checksums.txt (v0.0.9 has no e-paper image). */
-export async function releaseAssets() {
+/** Release assets by "tag/name": full images (the e-paper one a little smaller) and checksums.txt. */
+export async function releaseAssets(plan = REAL_PLAN) {
   const out = {};
-  const plan = { 'v0.2.0-rc.2': ['core2-v13', 'epaper-1in54-v2'], 'v0.1.0': ['core2-v13', 'epaper-1in54-v2'], 'v0.0.9': ['core2-v13'], rc: ['core2-v13'] };
   for (const [tag, boards] of Object.entries(plan)) {
     const version = tag === 'rc' ? '0.2.0-rc.2' : tag.slice(1);
     const lines = [];
     for (const b of boards) {
       const name = `${b}-${version}-full.bin`;
-      const img = mergedImage(b, version, 160 * 1024);
+      const img = mergedImage(b, version, (b === 'core2-v13' ? 164 : 150) * 1024);
       out[`${tag}/${name}`] = img;
       const d = new Uint8Array(await crypto.subtle.digest('SHA-256', img));
       lines.push(`${Array.from(d, (x) => x.toString(16).padStart(2, '0')).join('')}  ${name}`);
