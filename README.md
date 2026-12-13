@@ -48,8 +48,9 @@ The bots and chats are invented ([how these are made](tools/reel/README.md)).
 
 ## Install
 
-Download the image for your board from the
-[latest release](https://github.com/exa-pub/microstation/releases) and flash it:
+Open [flash.microstation.ai](https://flash.microstation.ai) in Chrome or Edge on a computer,
+plug the station in by USB and choose **Connect**, then **Install**. The guides cover the details
+and installing by hand:
 
 - [M5Stack Core2 v1.3](docs/install/core2-v13.md)
 - [Waveshare ESP32-S3-ePaper-1.54 V2](docs/install/epaper-1in54-v2.md)

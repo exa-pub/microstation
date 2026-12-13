@@ -20,6 +20,11 @@ changes are in the `.patch` file next to it.
 | wasmparser 0.228.0 | `firmware/vendor/wasmparser` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | the Bytecode Alliance contributors |
 | littlefs-rust-core 0.1.0 | `crates/vfs/vendor/littlefs-rust-core` | BSD-3-Clause (`LICENSE`) | Yona Appletree; a port of littlefs, © Arm Limited and the littlefs authors (`LICENSE.littlefs`) |
 
+## Installer page
+
+`web/flash/public`: esptool-js 0.7.1 (Apache-2.0, © Espressif; with pako and atob-lite: MIT,
+Zlib) and subsets of the fonts below.
+
 ## Code written after other projects
 
 | What | Where | Source | Licence |

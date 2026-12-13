@@ -4,36 +4,40 @@
 
 - The Waveshare ESP32-S3-ePaper-1.54, board revision **V2** (module ESP32-S3-PICO-1-N8R8,
   without touch), and a USB-C data cable.
-- A computer with [espflash](https://github.com/esp-rs/espflash) (`cargo install espflash`) or
-  Espressif's `esptool`.
+- A computer with Chrome or Edge.
 - A 2.4 GHz WiFi network (WPA/WPA2/WPA3-Personal), a phone with a browser, and a Grok account
   with bots.
 
-## Get the image
+## Install
 
-Download `epaper-1in54-v2-V-full.bin` (V: the version) from the latest release on the
-[Releases page](https://github.com/exa-pub/microstation/releases) and check it against
-`checksums.txt`. It is a merged image: the bootloader, the partition table and the application.
+1. Open [flash.microstation.ai](https://flash.microstation.ai) in Chrome or Edge on the computer.
+2. Plug the board in, choose **Connect** and pick the *USB JTAG/serial debug unit* port. The
+   page recognises the board by its chip.
+3. Keep the latest version and **Keep WiFi and sign-in**, then choose **Install**. The page checks
+   the image against the release's `checksums.txt`, writes it and restarts the board.
 
-## Flash it
+If the page reports that the board does not answer, enter the download mode by hand: unplug USB,
+hold **BOOT** (the upper button), plug USB in, release BOOT, and choose **Connect without reset**.
 
-The USB-C socket is the chip's own USB port, and the flashing tools reset the chip into its
-download mode through it:
+The image ends before the partition with the saved networks and the sign-in, so they stay.
+**Erase everything first** starts from scratch. Either way the factory firmware is replaced;
+Waveshare publishes its image if you want it back.
+
+### By hand
+
+Download `epaper-1in54-v2-V-full.bin` (V: the version) from the
+[Releases page](https://github.com/exa-pub/microstation/releases), check it against
+`checksums.txt` and write it at offset 0 with [espflash](https://github.com/esp-rs/espflash) or
+esptool, in the download mode as above if the tool cannot connect:
 
 ```sh
 espflash write-bin --chip esp32s3 0x0 epaper-1in54-v2-V-full.bin
-# or
 esptool.py --chip esp32s3 write_flash 0x0 epaper-1in54-v2-V-full.bin
 ```
 
-If the tool cannot connect, enter the download mode by hand. Unplug USB, hold **BOOT** (the
-upper button), plug USB in, release BOOT, and run the command again. When the write is done,
-unplug and replug USB to start MicroStation.
-
-Writing the image replaces the factory firmware; Waveshare publishes its factory image if you
-want it back. The image ends where the application ends: saved WiFi networks, the sign-in and
-the files lie beyond it and survive a later full-image flash. To start from scratch, erase the
-flash first (`espflash erase-flash`).
+If the tool cannot connect, unplug USB, hold **BOOT** (the upper button), plug USB in, release
+BOOT and run it again. Then unplug and replug USB to start MicroStation. Writing the image
+replaces the factory firmware; Waveshare publishes its factory image if you want it back.
 
 ## First start
 

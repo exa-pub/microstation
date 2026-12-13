@@ -150,8 +150,8 @@ jobs:
           } >>"$GITHUB_OUTPUT"
 
   # The host tests of every crate and tool (quick tier) in three parallel parts balanced by build
-  # time (tests/host.py shard), the WiFi page's end-to-end test and the documentation check (part
-  # 1). Compiling is most of the time: sccache keeps every crate's compiled output in the Actions
+  # time (tests/host.py shard), the WiFi and installer pages' tests and the documentation check
+  # (part 1). Compiling is most of the time: sccache keeps every crate's compiled output in the Actions
   # cache, keyed by its inputs, so a run rebuilds only what changed, also after a failed run.
   test:
     needs: version
@@ -193,6 +193,10 @@ jobs:
       - name: WiFi page (wasm build, node encoder, Rust receiver)
         if: matrix.shard == '1/3'
         run: web/wifi/test/run.sh
+
+      - name: Installer page (unit tests; the page in headless Chrome against a fake board)
+        if: matrix.shard == '1/3'
+        run: web/flash/test/run.sh
 
       - name: Compiler cache
         if: always()
