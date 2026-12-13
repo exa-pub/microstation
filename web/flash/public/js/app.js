@@ -241,7 +241,7 @@ function renderReleases() {
     chan.innerHTML = `<span class="chan${r.candidate ? ' rc' : ''}">${r.candidate ? 'RC' : 'Stable'}</span>`;
     const date = tr.insertCell();
     date.className = 'date';
-    date.textContent = formatDate(r.date);
+    date.textContent = formatDate(r.date, true); // (candidates and releases often share a day)
     const size = tr.insertCell();
     size.className = 'num';
     // the board's image; before a board is known, the range over the boards' images
@@ -342,9 +342,11 @@ const parseSize = (s) => {
   const m = /^(\d+)(KB|MB)$/.exec(s || '');
   return m ? +m[1] * (m[2] === 'MB' ? MB : 1024) : 0;
 };
-function formatDate(iso) {
+function formatDate(iso, withTime = false) {
   const d = iso ? new Date(iso) : null;
-  return d && !isNaN(d) ? d.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: '2-digit' }) : '—';
+  if (!d || isNaN(d)) return '—';
+  const day = d.toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: '2-digit' });
+  return withTime ? `${day}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : day;
 }
 
 // ---- connect

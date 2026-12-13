@@ -44,6 +44,11 @@ const SERIAL_SHIM = `
     removeEventListener(t, f) { window.__fake.serial && window.__fake.serial.removeEventListener(t, f); },
   } });`;
 
+// where the window's parts are: [x, y, width, height]
+const BOXES = `(() => { const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); };
+  return { title: r('.titlebar'), side: r('.sidebar'), status: r('.statusbar'), table: r('.table-wrap'), options: r('#options'), rcLabel: r('label.check') }; })()`;
+const diff = (a, b) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => `${k} ${a[k]} → ${b[k]}`).join('; ');
+
 const server = await serve();
 const browser = await launch();
 let failures = 0;
@@ -84,7 +89,8 @@ async function run({ width, height, dark, tag, checks }) {
   // 1 empty: releases, no device
   let page = await open();
   await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
-  C((await rowsText(page)) === '0.1.0* 0.0.9', 'empty: stable releases, newest selected, no draft, no rolling rc');
+  C((await rowsText(page)) === '0.1.1* 0.1.0', 'empty: stable releases, newest selected, no draft, no rolling rc');
+  C(await page.eval(`(() => { const s = document.querySelector('.statusbar').getBoundingClientRect(); return s.bottom === innerHeight && document.documentElement.scrollHeight === innerHeight; })()`), 'layout: the status bar ends at the window\'s bottom, nothing scrolls the page');
   C(await page.eval(`document.getElementById('install').disabled`), 'empty: Install is disabled');
   C(/^[\d.–]+ MB$/.test(await page.eval(`document.querySelector('#rows td.num').textContent`)), 'empty: image sizes shown before a board is known');
   await shot(page, '01-empty');
@@ -93,17 +99,28 @@ async function run({ width, height, dark, tag, checks }) {
   await connect(page, { board: 'core2-v13' });
   C(await page.eval(`window.__fake.filters.some((f) => f.usbVendorId === 0x303a) && window.__fake.filters.some((f) => f.usbVendorId === 0x1a86)`), 'connect: the port chooser filters by the boards\' USB ids');
   C((await page.eval(`document.getElementById('board').value`)) === 'core2-v13', 'connected: Core2 recognised by its chip');
-  C((await text(page, 'p-installed')).includes('0.0.9') && (await text(page, 'p-slot')) === 'ota_1', 'connected: installed 0.0.9, booting ota_1');
+  C((await text(page, 'p-installed')).includes('0.1.0') && (await text(page, 'p-slot')) === 'ota_1', 'connected: installed 0.1.0, booting ota_1');
+  C((await page.eval(`[...document.querySelectorAll('#rows tr')].map((r) => r.querySelector('td:nth-child(2)').textContent).join(' | ')`)) === '0.1.1Latest | 0.1.0Installed', 'connected: Latest and Installed marked');
   C((await text(page, 'p-mac')) === '••:••:••:••:12:34', 'connected: MAC masked');
   C((await text(page, 'p-flash')) === '16 MB', 'connected: flash size');
   C(!(await page.eval(`document.getElementById('install').disabled`)), 'connected: Install is enabled');
   await shot(page, '02-connected');
 
-  // 3 release candidates
+  // 3 release candidates; neither they nor the console move anything around them
+  const boxesBefore = await page.eval(BOXES);
   await page.click('#rc');
-  C((await rowsText(page)) === '0.2.0-rc.2 0.1.0* 0.0.9', 'rc on: candidates listed, the stable one stays selected');
+  C((await rowsText(page)) === '0.2.0-rc.2 0.2.0-rc.1 0.1.1* 0.1.0', 'rc on: candidates listed, the stable one stays selected');
+  C((await page.eval(`[...document.querySelectorAll('#rows .chan')].map((c) => c.textContent).join()`)) === 'RC,RC,Stable,Stable', 'rc on: channels');
+  const withRc = await page.eval(BOXES);
+  C(JSON.stringify(withRc) === JSON.stringify(boxesBefore), `layout: the RC toggle moves nothing ${diff(boxesBefore, withRc)}`);
   await shot(page, '03-rc');
   await page.click('#rc');
+  await page.click('#console-toggle');
+  const withConsole = await page.eval(BOXES);
+  const fixed = (b) => ({ title: b.title, status: b.status, side: b.side.slice(0, 3), table: b.table, options: b.options });
+  C(JSON.stringify(fixed(withConsole)) === JSON.stringify(fixed(boxesBefore)), `layout: the console resizes the panes and moves nothing ${diff(fixed(boxesBefore), fixed(withConsole))}`);
+  await shot(page, '03b-console');
+  await page.click('#console-toggle');
 
   // 4 installing (held at a block mid-way), 5 done: keep WiFi and sign-in
   await page.eval(`window.__fake.port.device.pauseAtBlock = 5`);
@@ -115,7 +132,7 @@ async function run({ width, height, dark, tag, checks }) {
   await page.eval(`window.__fake.port.device.paused.resume()`);
   await page.waitFor(`!document.getElementById('done').hidden || !document.getElementById('banner').hidden`, 30000);
   C(!(await page.eval(`document.getElementById('done').hidden`)), 'done: confirmation shown');
-  C(await flashEq(page, 'v0.1.0', 'core2-v13-0.1.0-full.bin'), 'done: the image is on the flash at 0x0');
+  C(await flashEq(page, 'v0.1.1', 'core2-v13-0.1.1-full.bin'), 'done: the image is on the flash at 0x0');
   C(await page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(0x820000, 0x820004)) === 'wifi'`), 'done (keep): kv untouched');
   C((await page.eval(`window.__fake.port.device.boots.join(',')`)).endsWith('rom,app'), 'done: the board booted into the firmware');
   C(await page.eval(`!window.__fake.port.isOpen`), 'done: the port is closed');
@@ -129,7 +146,7 @@ async function run({ width, height, dark, tag, checks }) {
   await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
   await connect(page, { board: 'epaper-1in54-v2' });
   C((await page.eval(`document.getElementById('board').value`)) === 'epaper-1in54-v2', 'S3: e-paper board recognised');
-  C((await rowsText(page)) === '0.1.0*', 'S3: only releases with an e-paper image');
+  C((await rowsText(page)) === '0.1.1* 0.1.0', 'S3: the releases with an e-paper image');
   await page.eval(`document.querySelector('input[name="mode"][value="erase"]').click()`);
   await shot(page, '06-s3-erase');
   await page.click('#install');

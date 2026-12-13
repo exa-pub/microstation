@@ -1,4 +1,10 @@
-# MicroStation
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+    <img src="docs/media/logo-light.svg" alt="" width="24" height="24">
+  </picture>
+  MicroStation
+</h1>
 
 A pocket client for your Grok bots on two small ESP32 boards: the M5Stack Core2 and the
 Waveshare ESP32-S3-ePaper-1.54. Call a bot by voice, read and answer your chats, dictate a

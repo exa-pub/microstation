@@ -15,7 +15,7 @@ import { md5Hex } from '../public/js/md5.js';
 import { FlashError, Station } from '../public/js/flasher.js';
 import worker, { assetUpstream, trimReleases } from '../worker/index.js';
 import {
-  KV_MARK, LAYOUT, FakeSerial, appImage, createFakePort, githubReleases, mergedImage, otadataEntry, releaseAssets,
+  KV_MARK, LAYOUT, FakeSerial, REAL_PLAN, appImage, createFakePort, githubReleases, mergedImage, otadataEntry, releaseAssets,
 } from './fixtures.mjs';
 
 const quiet = () => {};
@@ -38,18 +38,24 @@ test('version order: candidates before their release, numerically', () => {
 
 test('releases: drafts and the rolling rc are left out, newest first', async () => {
   const list = parseReleases(githubReleases(await releaseAssets()));
-  assert.deepEqual(list.map((r) => r.tag), ['v0.2.0-rc.2', 'v0.1.0', 'v0.0.9']);
-  assert.deepEqual(list.map((r) => r.candidate), [true, false, false]);
-  assert.equal(list[1].notes, 'https://github.com/exa-pub/microstation/releases/tag/v0.1.0');
+  assert.deepEqual(list.map((r) => r.tag), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
+  assert.deepEqual(list.map((r) => r.candidate), [true, true, false, false]);
+  // the promoted release sorts above its candidates
+  const promoted = parseReleases([...githubReleases(await releaseAssets()), { tag_name: 'v0.2.0', assets: [] }]);
+  assert.equal(promoted[0].tag, 'v0.2.0');
+  assert.equal(list[3].notes, 'https://github.com/exa-pub/microstation/releases/tag/v0.1.0');
   assert.deepEqual(parseReleases({ message: 'rate limited' }), []);
 });
 
 test('releases of a board: full image and checksums needed; candidates only when asked', async () => {
-  const list = parseReleases(githubReleases(await releaseAssets()));
-  assert.deepEqual(releasesForBoard(list, 'core2-v13').map((r) => r.tag), ['v0.1.0', 'v0.0.9']);
-  assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2').map((r) => r.tag), ['v0.1.0']);
-  assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2', { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.1.0']);
-  assert.equal(defaultRelease(releasesForBoard(list, 'core2-v13', { candidates: true })).tag, 'v0.1.0');
+  // (v0.0.9 has no e-paper image, v0.2.0-rc.1 none for the Core2)
+  const plan = { ...REAL_PLAN, 'v0.2.0-rc.1': ['epaper-1in54-v2'], 'v0.0.9': ['core2-v13'] };
+  const list = parseReleases(githubReleases(await releaseAssets(plan)));
+  assert.deepEqual(releasesForBoard(list, 'core2-v13').map((r) => r.tag), ['v0.1.1', 'v0.1.0', 'v0.0.9']);
+  assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2').map((r) => r.tag), ['v0.1.1', 'v0.1.0']);
+  assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2', { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
+  assert.deepEqual(releasesForBoard(list, 'core2-v13', { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.1.1', 'v0.1.0', 'v0.0.9']);
+  assert.equal(defaultRelease(releasesForBoard(list, 'core2-v13', { candidates: true })).tag, 'v0.1.1');
   const onlyRc = list.filter((r) => r.candidate);
   assert.equal(defaultRelease(onlyRc).tag, 'v0.2.0-rc.2');
   // a release without checksums.txt is not offered
@@ -123,15 +129,15 @@ function withFetch(fake, fn) {
 const ctx = { waitUntil() {} };
 const env = { ASSETS: { fetch: async () => new Response('asset') } };
 
-test('worker /api/releases: trimmed, cacheable, with a user agent; 502 when GitHub fails', async () => {
+test('worker /api/releases: trimmed, never cached by the browser, with a user agent; 502 when GitHub fails', async () => {
   const raw = githubReleases(await releaseAssets());
   let seen;
   await withFetch(async (url, init) => { seen = { url: String(url), init }; return new Response(JSON.stringify(raw)); }, async () => {
     const r = await worker.fetch(new Request('https://flash.microstation.ai/api/releases'), env, ctx);
     assert.equal(r.status, 200);
-    assert.match(r.headers.get('cache-control'), /max-age=300/);
+    assert.equal(r.headers.get('cache-control'), 'no-cache');
     const body = await r.json();
-    assert.deepEqual(body.map((x) => x.tag_name), ['v0.2.0-rc.2', 'v0.1.0', 'v0.0.9']);
+    assert.deepEqual(body.map((x) => x.tag_name), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
     assert.deepEqual(Object.keys(body[0]).sort(), ['assets', 'prerelease', 'published_at', 'tag_name']);
     assert.equal(seen.url, 'https://api.github.com/repos/exa-pub/microstation/releases?per_page=100');
     assert.equal(seen.init.headers['user-agent'], 'microstation-flash');
@@ -226,7 +232,7 @@ for (const [board, erase] of [['core2-v13', false], ['epaper-1in54-v2', false], 
     const l = LAYOUT[board];
     assert.equal(info.chipName, l.chip === 'esp32' ? 'ESP32' : 'ESP32-S3');
     assert.equal(info.flashSize, l.chip === 'esp32' ? '16MB' : '8MB');
-    assert.deepEqual(info.installed, { app: { version: '0.0.9', project: 'station-fw', date: '2026-12-13' }, slot: 'ota_1' });
+    assert.deepEqual(info.installed, { app: { version: '0.1.0', project: 'station-fw', date: '2026-12-13' }, slot: 'ota_1' });
     assert.match(info.mac, /^••:••:••:••:[0-9A-F]{2}:[0-9A-F]{2}$/);
     const img = mergedImage(board, '0.1.0', 50000);
     const phases = new Set();
@@ -258,7 +264,7 @@ test('flasher: bytes in odd bursts, larger and smaller than 255', async () => {
     const port = createFakePort({ board, bursty: true });
     const st = new Station(port, quiet);
     const info = await st.connect();
-    assert.equal(info.installed.app.version, '0.0.9');
+    assert.equal(info.installed.app.version, '0.1.0');
     const img = mergedImage(board, '0.1.0', 120000);
     await st.install(img, { erase: false, onProgress() {} });
     await st.restart();
