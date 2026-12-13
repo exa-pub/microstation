@@ -6,11 +6,6 @@ message, or just say "Hey Grok". The firmware is written from scratch in `no_std
 
 ![Both boards: home, the chats, a voice message, a call](docs/media/demo.gif)
 
-| M5Stack Core2 v1.3 | Waveshare ESP32-S3-ePaper-1.54 V2 |
-| --- | --- |
-| ![The chats on the Core2](docs/media/core2-v13-chats.png) | ![Home on the e-paper board](docs/media/epaper-1in54-v2-home.png) |
-| ![A call on the Core2](docs/media/core2-v13-call.png) | ![Push-to-talk on the e-paper board](docs/media/epaper-1in54-v2-talk.png) |
-
 The bots and chats are invented ([how these are made](tools/reel/README.md)).
 
 > MicroStation is an independent project, not affiliated with or endorsed by xAI, M5Stack,
