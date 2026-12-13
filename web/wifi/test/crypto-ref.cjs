@@ -14,12 +14,11 @@ const eph = Buffer.from(ephHex, 'hex');
 const ssid = Buffer.from(ssidHex || '', 'hex');
 const password = Buffer.from(pwHex || '', 'hex');
 
-// page key pair from the 32 secret bytes (clamping is done by X25519 itself)
-const pagePkRaw = crypto.createPublicKey(
-  crypto.createPrivateKey({ key: { kty: 'OKP', crv: 'X25519', d: b64u(eph), x: '' }, format: 'jwk' })
-).export({ format: 'jwk' }).x;
-const pagePk = Buffer.from(pagePkRaw, 'base64url');
-const priv = crypto.createPrivateKey({ key: { kty: 'OKP', crv: 'X25519', d: b64u(eph), x: pagePkRaw }, format: 'jwk' });
+// page key pair from the 32 secret bytes (clamping is done by X25519 itself): an X25519 PKCS#8
+// document is a fixed 16-byte prefix and the raw secret
+const PKCS8_X25519 = Buffer.from('302e020100300506032b656e04220420', 'hex');
+const priv = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_X25519, eph]), format: 'der', type: 'pkcs8' });
+const pagePk = Buffer.from(crypto.createPublicKey(priv).export({ format: 'jwk' }).x, 'base64url');
 const pub = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: b64u(devicePk) }, format: 'jwk' });
 const shared = crypto.diffieHellman({ privateKey: priv, publicKey: pub });
 
