@@ -630,6 +630,8 @@ impl Mic {
         });
         MIC_FRESH.store(true, Relaxed);
         PUMP_GAP_MAX_US.store(0, Relaxed);
+        #[cfg(feature = "bringup")]
+        crate::probe::callcap::mic_open(rate_hz);
         MIC_ON.store(true, Relaxed);
         if let Err(e) = engine_up().await {
             MIC_ON.store(false, Relaxed);
@@ -678,9 +680,12 @@ impl MicCapture<'_> {
                 #[cfg(feature = "bringup")]
                 if crate::probe::clip::mix(&mut mic[..n]) {
                     crate::probe::clip::ONSET.store(tap::len(), core::sync::atomic::Ordering::Relaxed);
+                    crate::probe::callcap::onset();
                 }
                 #[cfg(feature = "bringup")]
                 tap::note(&mic[..n], spk.as_deref().map(|s| &s[..n]));
+                #[cfg(feature = "bringup")]
+                crate::probe::callcap::audio(&mic[..n], spk.as_deref().map(|s| &s[..n]));
                 return Ok(n);
             }
             if STATE.load(Relaxed) != RUNNING {

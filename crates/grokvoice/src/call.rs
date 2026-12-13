@@ -1575,6 +1575,7 @@ impl<'b, S: Read + Write + RxOffload, R: Rng, P: PlayoutSink> CallSession<'b, S,
     /// Mutes or unmutes the microphone. On muting, half a second of silence is appended once
     /// so that the server VAD closes the turn (what the desktop does).
     pub async fn mute(&mut self, on: bool) -> Result<(), CallError> {
+        tracehook::ev(tracehook::kind::MUTE, 0, u32::from(on), 0, 0);
         if on && !self.muted && self.ready && self.ended.is_none() {
             let zeros = [0i16; 240];
             let mut left = self.wire_mic_rate as usize / 2;
@@ -2051,7 +2052,13 @@ impl<'b, S: Read + Write + RxOffload, R: Rng, P: PlayoutSink> CallSession<'b, S,
         let (kind, has_text) = (ev.kind, ev.has_text);
         let (item_id, response_id, id, code) = (&ev.item_id, &ev.response_id, &ev.id, &ev.code);
         let now = now_ms();
-        tracehook::ev(tracehook::kind::EVENT, 0, kind as u32, ev.samples as u32, 0);
+        tracehook::ev(
+            tracehook::kind::EVENT,
+            0,
+            kind as u32,
+            ev.samples as u32,
+            ev.ms.map_or(0, |ms| ms.saturating_add(1)),
+        );
         match kind {
             EventKind::SessionCreated | EventKind::SessionUpdated => {
                 if !self.ready {

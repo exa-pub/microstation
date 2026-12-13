@@ -49,6 +49,8 @@
 //!   `vol PERCENT` — the speaker's volume, in RAM only;
 //!   `uplink on|off` — the conversations' level control (`station::uplink`);
 //!   `wakebot NAME` — "Hey Grok" goes to that bot instead of the main one
+//! * `callcap on [SECS]` / `callcap stop` / `callcap dump` — a call's microphone, reference and
+//!   events for the host replay bench (`tools/callreplay`; `tools/hw/ws.py capture`)
 //! * `lag on` / `lag off` — how late each core's executor ran its timers (longest wait, waits
 //!   over 20 ms), as a log line once a second while it is on
 //! * `warns` — the last warnings and errors of the log, kept in RAM: what went wrong while no
@@ -561,6 +563,43 @@ pub async fn exec(line: &str) -> bool {
                 tracehook::ev(tracehook::kind::MARK, 0, dec(w.next()).unwrap_or(0), 0, 0)
             }
             _ => log::warn!("trace on [SECS] [K] | stop | dump | mark N | win EXTRA"),
+        },
+        // a call's capture for the replay bench (`crate::probe::callcap`, `tools/callreplay`):
+        // `callcap on [SECS]` (arm before the call; about 70 kB a second of PSRAM),
+        // `callcap stop`, `callcap dump` (`#C` lines; `tools/hw/ws.py capture LOG FILE`)
+        "callcap" => match w.next() {
+            Some("on") => {
+                let secs = dec(w.next()).unwrap_or(30).clamp(1, 120) as usize;
+                let caps = &board::CAPS;
+                let call = crate::probe::callcap::Call {
+                    mic_rate: 16_000,
+                    speaker_rate: 24_000,
+                    // (what `station::run` makes of the board for its calls)
+                    duplex: if caps.duplex_calls() { 2 } else { 0 },
+                    coupling_db: None,
+                    // (`CloudConfig::uplink_level` and `convo`'s `mic_chunk_ms`: the defaults)
+                    uplink_level: true,
+                    frame_ms: 40,
+                };
+                if crate::probe::callcap::arm(secs * 70_000, &call) {
+                    log::info!("callcap: armed for about {secs} s");
+                } else {
+                    log::warn!("callcap: no memory for {secs} s");
+                }
+            }
+            Some("stop") => {
+                let n = crate::probe::callcap::stop();
+                log::info!("callcap: stopped, {n} bytes");
+            }
+            Some("dump") => {
+                let cap = crate::probe::callcap::take();
+                if cap.is_empty() {
+                    log::warn!("callcap: nothing to dump");
+                } else {
+                    dump_b64("#C", cap.into_iter()).await;
+                }
+            }
+            _ => log::warn!("callcap on [SECS] | stop | dump"),
         },
         // `quiet on|off`: the UI leaves the level meters and its ticks alone (an A/B of what
         // drawing costs the network core through the shared cache)

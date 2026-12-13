@@ -1,0 +1,30 @@
+[package]
+name = "callreplay"
+version = "0.1.0"
+edition = "2021"
+description = "Replays a captured call through the station's uplink chain on the host, frame by frame, and measures it"
+license = "MIT"
+publish = false
+
+[dependencies]
+station = { path = "../../crates/station", default-features = false }
+convo = { path = "../../crates/convo", default-features = false }
+grokvoice = { path = "../../crates/grokvoice", default-features = false }
+audiokit = { path = "../../crates/audiokit", default-features = false }
+# the replay's own clock: virtual time, set from the capture
+embassy-time = { version = "0.5.2", features = ["tick-hz-1_000_000"] }
+embassy-time-driver = "0.2.3"
+embassy-futures = "0.1.2"
+embedded-io-async = "0.7.0"
+critical-section = { version = "1.2", features = ["std"] }
+# (the synthetic captures: the same samples on every host)
+libm = "0.2"
+
+# The echo canceller and the voice detectors are slow unoptimised (profiles apply only at a
+# workspace root; copy when joining one).
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.test.package."*"]
+opt-level = 2

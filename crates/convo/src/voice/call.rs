@@ -823,7 +823,7 @@ impl<'s, 'a, C: Connector, T: TokenStore, P: Platform> Conversations<'s, 'a, C, 
                         let real = p.pop(&mut block[..n]);
                         tracehook::ev(
                             tracehook::kind::PLAY_POP,
-                            0,
+                            p.level(),
                             n as u32,
                             p.len() as u32,
                             real as u32 | p.underruns() << 16,
