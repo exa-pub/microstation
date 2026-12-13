@@ -152,8 +152,9 @@ jobs:
 
   # The host tests of every crate and tool (quick tier) in three parallel parts balanced by build
   # time (tests/host.py shard), the WiFi and installer pages' tests and the documentation check
-  # (part 1). Compiling is most of the time: sccache keeps every crate's compiled output in the Actions
-  # cache, keyed by its inputs, so a run rebuilds only what changed, also after a failed run.
+  # (part 1). Compiling is most of the time: sccache keeps every crate's compiled output, keyed by
+  # its inputs, in a local directory that each part carries from run to run as one Actions cache
+  # archive (one download instead of a request per object), saved also after a failed run.
   test:
     needs: version
     strategy:
@@ -165,7 +166,8 @@ jobs:
     timeout-minutes: 60
     env:
       RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_DIR: /home/runner/.cache/sccache
+      SCCACHE_CACHE_SIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,6 +180,13 @@ jobs:
           rustup default stable
 
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      # the newest archive of this part; a new one is saved under this run's key at the end
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/sccache
+          key: sccache-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: sccache-${{ strategy.job-index }}-
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -202,6 +211,12 @@ jobs:
       - name: Compiler cache
         if: always()
         run: sccache --show-stats
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: /home/runner/.cache/sccache
+          key: sccache-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The production firmware of each board: full image (first install), application image,
   # update package and its manifest (what stations read from the latest release or from `rc`),
