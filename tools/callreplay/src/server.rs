@@ -110,7 +110,8 @@ impl embedded_io_async::Write for MemStream {
             let text = b[0] & 0x0F == 1;
             line.partial.drain(..at + len);
             if text {
-                line.sent.push(String::from_utf8_lossy(&payload).into_owned());
+                line.sent
+                    .push(String::from_utf8_lossy(&payload).into_owned());
             }
         }
         Ok(buf.len())
@@ -270,9 +271,13 @@ impl Events {
             3 => {
                 self.responses += 1;
                 let r = self.responses;
-                format!(r#"{{"type":"response.created","response":{{"id":"resp_{r}","status":"in_progress"}}}}"#)
+                format!(
+                    r#"{{"type":"response.created","response":{{"id":"resp_{r}","status":"in_progress"}}}}"#
+                )
             }
-            4 => format!(r#"{{"type":"response.done","response":{{"id":"resp_{r}","status":"completed"}}}}"#),
+            4 => format!(
+                r#"{{"type":"response.done","response":{{"id":"resp_{r}","status":"completed"}}}}"#
+            ),
             5 => {
                 let pcm = vec![0u8; samples as usize * 2];
                 format!(
@@ -280,16 +285,30 @@ impl Events {
                     b64(&pcm)
                 )
             }
-            6 => format!(r#"{{"type":"response.output_audio.done","response_id":"resp_{r}","item_id":"item_{r}"}}"#),
-            7 => format!(r#"{{"type":"response.output_audio_transcript.delta","response_id":"resp_{r}","item_id":"item_{r}","delta":"..."}}"#),
-            8 => format!(r#"{{"type":"response.output_audio_transcript.done","response_id":"resp_{r}","item_id":"item_{r}","transcript":"..."}}"#),
+            6 => format!(
+                r#"{{"type":"response.output_audio.done","response_id":"resp_{r}","item_id":"item_{r}"}}"#
+            ),
+            7 => format!(
+                r#"{{"type":"response.output_audio_transcript.delta","response_id":"resp_{r}","item_id":"item_{r}","delta":"..."}}"#
+            ),
+            8 => format!(
+                r#"{{"type":"response.output_audio_transcript.done","response_id":"resp_{r}","item_id":"item_{r}","transcript":"..."}}"#
+            ),
             9 => {
                 self.turns += 1;
                 let u = self.turns;
-                format!(r#"{{"type":"input_audio_buffer.speech_started","item_id":"user_{u}"{}}}"#, with_ms("audio_start_ms"))
+                format!(
+                    r#"{{"type":"input_audio_buffer.speech_started","item_id":"user_{u}"{}}}"#,
+                    with_ms("audio_start_ms")
+                )
             }
-            10 => format!(r#"{{"type":"input_audio_buffer.speech_stopped","item_id":"user_{u}"{}}}"#, with_ms("audio_end_ms")),
-            11 => format!(r#"{{"type":"conversation.item.input_audio_transcription.completed","item_id":"user_{u}","transcript":"..."}}"#),
+            10 => format!(
+                r#"{{"type":"input_audio_buffer.speech_stopped","item_id":"user_{u}"{}}}"#,
+                with_ms("audio_end_ms")
+            ),
+            11 => format!(
+                r#"{{"type":"conversation.item.input_audio_transcription.completed","item_id":"user_{u}","transcript":"..."}}"#
+            ),
             // (interim texts, failed transcriptions, items, tools, errors and pings change
             // nothing on the way up)
             _ => return None,

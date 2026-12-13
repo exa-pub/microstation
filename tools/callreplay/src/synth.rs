@@ -73,7 +73,9 @@ fn build(plan: Plan) -> Capture {
         .answers
         .iter()
         .map(|&(at, ms, _)| {
-            let end = plan.cut_at.filter(|&c| c > at && c < at + ms as f32 / 1000.0);
+            let end = plan
+                .cut_at
+                .filter(|&c| c > at && c < at + ms as f32 / 1000.0);
             Voice {
                 from: at,
                 ms: end.map_or(ms, |c| ((c - at) * 1000.0) as u32),
@@ -145,10 +147,17 @@ fn build(plan: Plan) -> Capture {
                 .get(i..(i + 320).min(n))
                 .map_or(0, audiokit::level::rms);
             // (queued: what has arrived and is not played yet)
-            let arrived = ((((t - began - 0.1) / 0.05).floor() + 1.0).max(0.0) as u32)
-                .min(pieces)
+            let arrived = ((((t - began - 0.1) / 0.05).floor() + 1.0).max(0.0) as u32).min(pieces)
                 * (SPK / 10);
-            ev(t, 1, kind::PLAY_POP, level, 480, arrived.min(total).saturating_sub(played), 480);
+            ev(
+                t,
+                1,
+                kind::PLAY_POP,
+                level,
+                480,
+                arrived.min(total).saturating_sub(played),
+                480,
+            );
             t += 0.02;
         }
         ev(t, 1, kind::PLAY_POP, 0, 480, 0, 0);
@@ -163,7 +172,10 @@ fn build(plan: Plan) -> Capture {
         ev(from, 2, kind::MIC_OPEN, 0, RATE as u32, 0, 0);
     }
     for &(from, to) in &plan.open {
-        let (a, z) = ((from * RATE as f32) as usize, ((to * RATE as f32) as usize).min(n));
+        let (a, z) = (
+            (from * RATE as f32) as usize,
+            ((to * RATE as f32) as usize).min(n),
+        );
         for start in (a..z).step_by(READ) {
             let end = (start + READ).min(z);
             let t = start as f32 / RATE as f32;

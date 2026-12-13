@@ -24,7 +24,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
-use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::{raw::CriticalSectionRawMutex, Mutex};
 
 pub const AUDIO: u8 = 0xA0;
 pub const MIC_OPEN: u8 = 0xA1;
@@ -127,7 +127,14 @@ fn put(kind: u8, x: u16, a: u32, b: u32, c: u32, pairs: Option<(&[i16], &[i16])>
 /// The microphone driver: a block as captured, and the reference at the same moments.
 pub fn audio(mic: &[i16], reference: Option<&[i16]>) {
     let n = mic.len().min(u16::MAX as usize);
-    put(AUDIO, n as u16, 0, 0, 0, Some((&mic[..n], reference.unwrap_or(&[]))));
+    put(
+        AUDIO,
+        n as u16,
+        0,
+        0,
+        0,
+        Some((&mic[..n], reference.unwrap_or(&[]))),
+    );
 }
 
 /// The microphone driver: a stream was opened at `rate`.

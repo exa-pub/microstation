@@ -70,7 +70,10 @@ fn the_synthetic_calls_measure_as_expected() {
     // half duplex: the frames of both turns went to the session, no gate
     let (out, m) = bench(&synth::half());
     assert!(m.frames > 200 && m.onsets[0].1.is_none(), "{}", m.report());
-    assert!(out.wire.iter().any(|w| w.contains("input_audio_buffer.append")));
+    assert!(out
+        .wire
+        .iter()
+        .any(|w| w.contains("input_audio_buffer.append")));
 }
 
 /// Recordings of real calls (`tools/hw/ws.py capture`), kept outside the repository: in
@@ -78,9 +81,8 @@ fn the_synthetic_calls_measure_as_expected() {
 /// reported; a `NAME.digest` next to `NAME.mscap` (the digest's hex) must match.
 #[test]
 fn the_recorded_calls_replay() {
-    let dir = std::env::var("CALLREPLAY_CAPTURES").unwrap_or_else(|_| {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../.target/captures").into()
-    });
+    let dir = std::env::var("CALLREPLAY_CAPTURES")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../.target/captures").into());
     let Ok(entries) = std::fs::read_dir(&dir) else {
         eprintln!("no recorded calls in {dir}: skipped");
         return;

@@ -23,12 +23,14 @@ use std::time::Instant as HostInstant;
 
 use audiokit::level::{rms, LevelMeter};
 use audiokit::turn::{Duplex, TurnConfig};
-use callaudio::MicFront;
-use grokvoice::call::{CallBuffers, CallConfig, CallEvent, CallSession, EndUserCredential, VoiceSecret};
-use grokvoice::turnlog::{self, What};
 use callaudio::echo::{Echo, GateEvent};
 use callaudio::uplink::Uplink;
 use callaudio::wire::{MicWire, WirePath, LEVEL, NEW, REOPENED};
+use callaudio::MicFront;
+use grokvoice::call::{
+    CallBuffers, CallConfig, CallEvent, CallSession, EndUserCredential, VoiceSecret,
+};
+use grokvoice::turnlog::{self, What};
 
 use crate::capture::{kind, Capture, Rec};
 use crate::clock;
@@ -313,10 +315,7 @@ impl Run<'_> {
                 let _ = clock::ready(self.call.mute(self.muted));
                 self.turns();
             }
-            kind::TURN => self
-                .out
-                .device_turns
-                .push((clock::now_us(), x, a, b)),
+            kind::TURN => self.out.device_turns.push((clock::now_us(), x, a, b)),
             kind::MIC_OPEN => self.mic_open(),
             kind::ONSET => self
                 .out
@@ -501,10 +500,14 @@ impl Run<'_> {
                 let mut pop = std::pin::pin!(self.wire.pop(&mut self.chars));
                 clock::poll_once(pop.as_mut())
             };
-            let std::task::Poll::Ready(f) = got else { break };
+            let std::task::Poll::Ready(f) = got else {
+                break;
+            };
             let t = HostInstant::now();
             let muted = self.muted;
-            self.front.meter.update_measured(f.samples as usize, f.peak, f.rms);
+            self.front
+                .meter
+                .update_measured(f.samples as usize, f.peak, f.rms);
             self.call
                 .caller_heard(f.speech && !muted, f.active && !muted, f.rms);
             let chars = &self.chars[..usize::from(f.chars).min(self.chars.len())];

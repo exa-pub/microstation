@@ -93,7 +93,9 @@ pub fn measure(o: &Outcome, rate: u32, full_duplex: bool) -> Metrics {
                     .iter()
                     .skip(b)
                     .position(|blk| blk.passed)
-                    .map_or(u32::MAX, |k| (k as u64 * 128 * 1000 / u64::from(rate)) as u32)
+                    .map_or(u32::MAX, |k| {
+                        (k as u64 * 128 * 1000 / u64::from(rate)) as u32
+                    })
             });
             let cut = o
                 .turns

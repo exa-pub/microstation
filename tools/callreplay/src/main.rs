@@ -21,8 +21,7 @@ fn main() {
             if let Some(dir) = args.get(2) {
                 std::fs::create_dir_all(dir).expect("the output directory");
                 let write = |name: &str, lines: &[String]| {
-                    std::fs::write(format!("{dir}/{name}"), lines.join("\n") + "\n")
-                        .expect("write")
+                    std::fs::write(format!("{dir}/{name}"), lines.join("\n") + "\n").expect("write")
                 };
                 write("wire.txt", &out.wire);
                 write("decisions.txt", &out.decisions);
@@ -31,7 +30,11 @@ fn main() {
         }
         Some("synth") if args.len() == 3 => {
             let Some(cap) = callreplay::synth::by_name(&args[1]) else {
-                eprintln!("callreplay: no synthetic capture {} (one of {:?})", args[1], callreplay::synth::NAMES);
+                eprintln!(
+                    "callreplay: no synthetic capture {} (one of {:?})",
+                    args[1],
+                    callreplay::synth::NAMES
+                );
                 exit(2)
             };
             std::fs::write(&args[2], cap.to_bytes()).expect("write");
