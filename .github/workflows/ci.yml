@@ -86,11 +86,21 @@ jobs:
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "### Version: \`$version\`" >>"$GITHUB_STEP_SUMMARY"
 
-  # The host tests of every crate and tool (quick tier), the WiFi page's end-to-end test, and the
-  # documentation check.
+  # The host tests of every crate and tool (quick tier) in three parallel parts balanced by build
+  # time (tests/host.py shard), the WiFi page's end-to-end test and the documentation check (part
+  # 1). Compiling is most of the time: sccache keeps every crate's compiled output in the Actions
+  # cache, keyed by its inputs, so a run rebuilds only what changed, also after a failed run.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
+    name: test (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,21 +111,27 @@ jobs:
           rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
           rustup default stable
 
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            .target/host-test
-          key: host-test-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: host-test-${{ runner.os }}-
+          key: host-crates-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: host-crates-
 
-      - name: Host tests and the documentation check
-        run: python3 tests/host.py
+      - name: Host tests
+        run: python3 tests/host.py shard ${{ matrix.shard }}
 
       - name: WiFi page (wasm build, node encoder, Rust receiver)
+        if: matrix.shard == '1/3'
         run: web/wifi/test/run.sh
+
+      - name: Compiler cache
+        if: always()
+        run: sccache --show-stats
 
   # The production firmware of each board: full image (first install), application image,
   # update package and its manifest (the station's, in the latest release), and the ELF for
