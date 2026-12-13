@@ -10,6 +10,8 @@ releases and their assets from GitHub for it, on the same origin.
 
 - The Worker passes through `checksums.txt` and the boards' `*-full.bin` of version tags only;
   the page checks the image against `checksums.txt` before writing.
+- Without Web Serial (Firefox, Safari) the window shows the releases with Connect disabled;
+  phones and windows below 960 px get one column about MicroStation instead.
 - "Keep WiFi and sign-in" writes the image alone: it ends before the `kv` partition.
 - `public/vendor/esptool-js-0.7.1/esptool.js` is the npm package's `bundle.js`, unchanged.
   The page drives the connection itself: time limits on every step, esptool's reset sequences

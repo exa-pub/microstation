@@ -3,7 +3,8 @@
 // checks of what the board ends up with.
 //
 //   node test/ui.mjs                     the checks, light theme, 1440×900
-//   node test/ui.mjs --shots DIR         also screenshots: both themes, 1440×900 and 1280×800
+//   node test/ui.mjs --shots DIR         also screenshots: both themes, 1440×900 and 1280×800,
+//                                        a narrow window, and phones (390×844, 412×915)
 import fs from 'node:fs';
 import { serve } from './server.mjs';
 import { launch } from './cdp.mjs';
@@ -72,6 +73,7 @@ async function run({ width, height, dark, tag, checks }) {
     await page.goto(server.url + '/');
     return page;
   };
+  const shown = (page, q) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(q)}); return !!e && e.getClientRects().length > 0; })()`);
   const text = (page, id) => page.eval(`document.getElementById(${JSON.stringify(id)}).textContent`);
   const rowsText = (page) => page.eval(`[...document.querySelectorAll('#rows tr')].map((r) => r.querySelector('.ver').textContent + (r.classList.contains('selected') ? '*' : '')).join(' ')`);
   const banner = (page) => page.eval(`document.getElementById('banner').hidden ? null : document.getElementById('banner').dataset.code`);
@@ -93,7 +95,11 @@ async function run({ width, height, dark, tag, checks }) {
   C(await page.eval(`(() => { const s = document.querySelector('.statusbar').getBoundingClientRect(); return s.bottom === innerHeight && document.documentElement.scrollHeight === innerHeight; })()`), 'layout: the status bar ends at the window\'s bottom, nothing scrolls the page');
   C(await page.eval(`document.getElementById('install').disabled`), 'empty: Install is disabled');
   C(/^[\d.–]+ MB$/.test(await page.eval(`document.querySelector('#rows td.num').textContent`)), 'empty: image sizes shown before a board is known');
+  C(await shown(page, '#intro') && (await page.eval(`document.getElementById('intro').textContent`)).includes('A pocket client for your Grok bots'), 'empty: the intro says what MicroStation is');
+  C(await page.eval(`document.querySelector('.sidebar').scrollHeight <= document.querySelector('.sidebar').clientHeight`), 'empty: the sidebar fits without scrolling');
+  C(!(await shown(page, '#serial-notice')) && !(await page.eval(`document.getElementById('connect').disabled`)), 'empty: with Web Serial, Connect is enabled and no notice');
   await shot(page, '01-empty');
+  const boxesEmpty = await page.eval(BOXES);
 
   // 2 Core2 connected: detected, installed version from ota_1
   await connect(page, { board: 'core2-v13' });
@@ -104,6 +110,9 @@ async function run({ width, height, dark, tag, checks }) {
   C((await text(page, 'p-mac')) === '••:••:••:••:12:34', 'connected: MAC masked');
   C((await text(page, 'p-flash')) === '16 MB', 'connected: flash size');
   C(!(await page.eval(`document.getElementById('install').disabled`)), 'connected: Install is enabled');
+  C(!(await shown(page, '#intro')) && await shown(page, '#device-info'), 'connected: the intro collapses, the device takes the sidebar');
+  const boxesConnected = await page.eval(BOXES);
+  C(JSON.stringify(boxesConnected) === JSON.stringify(boxesEmpty), `layout: connecting moves nothing ${diff(boxesEmpty, boxesConnected)}`);
   await shot(page, '02-connected');
 
   // 3 release candidates; neither they nor the console move anything around them
@@ -210,10 +219,47 @@ async function run({ width, height, dark, tag, checks }) {
   upstream.apiDown = false;
   await page.close();
 
+  // Firefox, Safari: the whole window with real releases; Connect and Install disabled, and why
   page = await open({ serial: false });
-  await page.waitFor(`document.body.classList.contains('no-serial')`);
-  C(await page.eval(`!document.getElementById('notice-unsupported').hidden`), 'no Web Serial: notice');
+  await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
+  C(await shown(page, '.window') && !(await shown(page, '#mobile')), 'no Web Serial: the window, not the phone page');
+  C((await rowsText(page)) === '0.1.1* 0.1.0', 'no Web Serial: the releases listed, newest selected');
+  C(await page.eval(`['connect', 'connect-more', 'install'].every((id) => document.getElementById(id).disabled)`), 'no Web Serial: Connect, its menu and Install are disabled');
+  C((await page.eval(`document.getElementById('connect-group').title`)).includes('Chrome or Edge'), 'no Web Serial: Connect explains itself in a tooltip');
+  C(await shown(page, '#serial-notice') && (await text(page, 'serial-notice')).includes('Installing needs Chrome or Edge on a computer'), 'no Web Serial: the notice in the sidebar');
+  C(await page.eval(`(() => { const n = document.getElementById('serial-notice'); const h = [...n.querySelectorAll('a')].map((a) => a.href);
+    return h.includes('https://www.google.com/chrome/') && h.some((x) => x.endsWith('/docs/install/core2-v13.md')) && h.some((x) => x.endsWith('/docs/install/epaper-1in54-v2.md')); })()`), 'no Web Serial: links to Chrome and both install guides');
+  C(await shown(page, '#intro') && !(await shown(page, '#boot-hint')), 'no Web Serial: the intro, no BOOT hint');
+  C(await page.eval(`document.querySelector('.sidebar').scrollHeight <= document.querySelector('.sidebar').clientHeight`), 'no Web Serial: the sidebar fits without scrolling');
+  C((await text(page, 'sb-msg')).includes('Chrome or Edge'), 'no Web Serial: the status bar says why');
+  C(page.errors.length === 0, `no Web Serial: no script errors ${page.errors.join('; ')}`);
   await shot(page, '12-no-web-serial');
+  await page.close();
+}
+
+// A phone, a tablet without Web Serial, or a narrow window: one column about MicroStation.
+async function small({ width, height, dark, touch, serial, tag, checks }) {
+  const C = checks ? (c, what) => check(c, `${tag}: ${what}`) : () => {};
+  const page = await browser.newPage({ width, height, dark, touch, scale: touch && shotsAt ? 2 : 1 });
+  await page.addInitScript(serial ? SERIAL_SHIM : 'delete Navigator.prototype.serial; delete navigator.serial;');
+  await page.goto(server.url + '/');
+  await page.waitFor(`!document.getElementById('m-latest').hidden`);
+  const shown = (q) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(q)}); return !!e && e.getClientRects().length > 0; })()`);
+  C(await shown('#mobile') && !(await shown('.window')), 'the phone page, not the window');
+  C(await page.eval(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#mobile *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5)`), 'nothing wider than the screen');
+  const body = await page.eval(`document.getElementById('mobile').innerText`);
+  C(['MicroStation', 'A pocket client for your Grok bots on M5Stack Core2 and Waveshare e-paper', 'Call a bot by voice', serial ? 'Installing needs a wider window' : 'Installing needs a computer', serial ? '960 pixels' : 'Chrome or Edge',
+    'M5Stack Core2 v1.3', 'Waveshare ESP32-S3-ePaper-1.54 V2', '0.1.1'].every((t) => body.includes(t)), 'what it is, the boards, that it needs a computer, the latest release');
+  C(await page.eval(`(() => { const h = [...document.querySelectorAll('#mobile a')].map((a) => a.href);
+    return h.includes('https://github.com/exa-pub/microstation') && h.includes('https://github.com/exa-pub/microstation#readme')
+      && h.some((x) => x.endsWith('/docs/install/core2-v13.md')) && h.some((x) => x.endsWith('/docs/install/epaper-1in54-v2.md')); })()`), 'links: GitHub, README, both install guides');
+  C(await page.eval(`[...document.querySelectorAll('#mobile a')].every((a) => a.getBoundingClientRect().height >= 40)`), 'links are tap-sized');
+  C((await shown('.m-widen')) === serial && (await shown('.m-no-serial')) === !serial, serial ? 'a narrow Chrome window: make it wider' : 'without Web Serial: a computer, not a wider window');
+  C(page.errors.length === 0, `no script errors ${page.errors.join('; ')}`);
+  if (shotsAt) {
+    await page.screenshot(`${shotsAt}/${tag}.png`, { full: true });
+    shotCount++;
+  }
   await page.close();
 }
 
@@ -226,13 +272,15 @@ try {
     console.log(`-- ${c.tag}`);
     await run({ ...c, checks: i === 0 });
   }
-  if (shotsAt) {
-    const page = await browser.newPage({ width: 900, height: 700 });
-    await page.addInitScript(SERIAL_SHIM);
-    await page.goto(server.url + '/');
-    await page.screenshot(`${shotsAt}/900x700-light-13-narrow.png`);
-    shotCount++;
-  }
+  console.log('-- phones, tablets, narrow windows');
+  const phones = shotsAt
+    ? [[390, 844], [412, 915]].flatMap(([w, h]) => [false, true].map((dark) => ({ width: w, height: h, dark, touch: true, serial: false, tag: `${w}x${h}-${dark ? 'dark' : 'light'}-phone` })))
+    : [{ width: 390, height: 844, dark: false, touch: true, serial: false, tag: '390x844-light-phone' }];
+  phones.push(
+    { width: 1024, height: 1366, dark: false, touch: true, serial: false, tag: '1024x1366-light-tablet' },
+    ...[false, true].map((dark) => ({ width: 900, height: 700, dark, touch: false, serial: true, tag: `900x700-${dark ? 'dark' : 'light'}-narrow` })),
+  );
+  for (const [i, c] of phones.entries()) await small({ ...c, checks: i === 0 || c.tag.includes('tablet') || i === phones.length - 2 });
 } finally {
   await browser.close();
   await server.close();
