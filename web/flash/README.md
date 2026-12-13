@@ -18,7 +18,8 @@ releases and their assets from GitHub for it, on the same origin.
 **Test:** `test/run.sh` runs the unit tests, then the page in headless Chrome against a fake board
 (`test/fake-esp.mjs`) and a mocked GitHub. With `--shots DIR` it also saves screenshots.
 
-**Deploy:** `./deploy.sh` deploys the page and the Worker as they are (no build step). It reads
+**Deploy:** CI deploys it with every merge to `main`; `./deploy.sh` does the same by hand: the
+page and the Worker as they are (no build step). It reads
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, or the file named by `CLOUDFLARE_ENV_FILE`.
 An optional Worker secret `GITHUB_TOKEN` (read-only) raises GitHub's API limit:
 `npx wrangler secret put GITHUB_TOKEN`.
