@@ -46,7 +46,7 @@ const SERIAL_SHIM = `
 
 // where the window's parts are: [x, y, width, height]
 const BOXES = `(() => { const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); };
-  return { title: r('.titlebar'), side: r('.sidebar'), status: r('.statusbar'), table: r('.table-wrap'), options: r('#options') }; })()`;
+  return { title: r('.titlebar'), side: r('.sidebar'), status: r('.statusbar'), table: r('.table-wrap'), options: r('#options'), rcLabel: r('label.check') }; })()`;
 const diff = (a, b) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => `${k} ${a[k]} → ${b[k]}`).join('; ');
 
 const server = await serve();

@@ -113,6 +113,7 @@ h1, h2, p { margin: 0; }
 .btn:hover:not(:disabled) { background: var(--hover); }
 .btn:disabled { color: var(--faint); }
 .btn.icon { width: 28px; padding: 0; }
+a.btn { text-decoration: none; cursor: pointer; }
 .btn.icon svg { width: 16px; height: 16px; }
 .btn.small { height: 24px; padding: 0 8px; font-size: 12px; }
 .btn.icon.small { width: 24px; padding: 0; }
@@ -232,8 +233,9 @@ input[type="radio"], input[type="checkbox"] { position: absolute; opacity: 0; wi
 :checked + .radio { border-color: var(--text); }
 :checked + .radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text); }
 :focus-visible + .radio, :focus-visible + .box { outline: 2px solid var(--focus); outline-offset: 1px; }
-.check { position: relative; display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: var(--muted); cursor: default; }
-.box { display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--control); }
+.check { position: relative; display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; font-weight: 400; color: var(--muted); cursor: default; }
+/* (vertical-align: the box's tick would otherwise move its baseline, and the label with it) */
+.box { flex: none; display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--control); }
 :checked + .box { border-color: var(--text); background: var(--text); }
 :checked + .box::after { content: ""; width: 7px; height: 4px; margin-top: -2px; border: solid var(--panel); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
 
