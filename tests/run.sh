@@ -15,7 +15,7 @@
 #
 #   tests/run.sh stage4          # stage 4 (production's timing: slow watch, burst answers, long commands; voice features)
 #
-#   tests/run.sh update          # firmware self-update: three images (1.4.0, 1.5.0, a crashing 1.6.0), their
+#   tests/run.sh update          # firmware self-update: four images (1.4.0, 1.5.0, 1.5.0-rc.1, a crashing 1.6.0), their
 #                                # packages (tools/fwpack) and a static update server (crates/fwupdate/emu/serve.py)
 #   tests/run.sh update rollback # only the update tests whose names contain one of the words
 #
@@ -59,16 +59,17 @@ if [ "$1" = update ]; then
         [ -f "$STATE/ca.pem" ] || "$FAKEGROK" ca --state-dir "$STATE" >/dev/null
         rm -rf "$UPD"
         mkdir -p "$UPD"
-        # Three versions of one tree. 1.6.0 panics when it is started on trial; 1.4.0 is built
-        # last: the tests start from its merged image. The ELF of every image is kept (crash
-        # decoding: xtensa-esp32-elf-addr2line -e tests/.cache/upd/station-fw-1.6.0.elf ...).
-        for spec in 1.6.0:1 1.5.0: 1.4.0:; do
+        # Four versions of one tree. 1.6.0 panics when it is started on trial; 1.5.0-rc.1 is a
+        # release candidate; 1.4.0 is built last: the tests start from its merged image. The ELF
+        # of every image is kept (crash decoding: xtensa-esp32-elf-addr2line -e
+        # tests/.cache/upd/station-fw-1.6.0.elf ...).
+        for spec in 1.6.0:1 1.5.0: 1.5.0-rc.1: 1.4.0:; do
             ver=${spec%%:*}
             crash=${spec##*:}
             echo "== firmware $ver (backend and time from fakegrok at $HOST:$PORT, updates from http://$HOST:$UPDATE_PORT)"
             (cd "$ROOT/firmware" && env -u CARGO_TARGET_DIR STATION_API_BASE="https://$HOST:$PORT" STATION_WEB_BASE="https://$HOST:$PORT" \
                 STATION_TEST_CA="$STATE/ca.pem" STATION_TIME_HOST="$HOST" STATION_TIME_PORT=$((PORT + 1)) STATION_TIME_PATH=/ \
-                STATION_FW_VERSION="$ver" STATION_UPDATE_URL="http://$HOST:$UPDATE_PORT/fw/core2-v13/manifest.json" \
+                STATION_FW_VERSION="$ver" STATION_UPDATE_URL="http://$HOST:$UPDATE_PORT/releases" \
                 STATION_UPDATE_FIRST_S=5 STATION_UPDATE_HEALTH_S=60 STATION_TEST_CRASH_ON_TRIAL="$crash" STATION_DIM=off \
                 OUT="target/firmware-upd-$ver.bin" ./build.sh)
             cp "$ROOT/firmware/target/xtensa-esp32-none-elf/release/station-fw" "$UPD/station-fw-$ver.elf"

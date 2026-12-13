@@ -542,7 +542,7 @@ mod tests {
     }
 
     fn entry(version: &str, extra: &str) -> String {
-        let n = Version::parse(version).unwrap().0;
+        let n = Version::parse(version).unwrap().numbers();
         format!(
             r#"{{"version":"{version}","url":"core2-v13-{version}.gbfw","size":{},"sha256":"{}"{extra}}}"#,
             1000 + n,
@@ -589,6 +589,42 @@ mod tests {
     }
 
     #[test]
+    fn candidates_order_before_their_release() {
+        let p = |t: &str| Version::parse(t).unwrap();
+        let rc = manifest(&[entry("1.5.0-rc.2", "")]);
+        // rc -> rc, release -> next candidate
+        assert_eq!(
+            pick(&rc, p("1.5.0-rc.1"), Origin::Auto),
+            Some(p("1.5.0-rc.2"))
+        );
+        assert_eq!(pick(&rc, V(1, 4, 0), Origin::Auto), Some(p("1.5.0-rc.2")));
+        assert_eq!(pick(&rc, p("1.5.0-rc.2"), Origin::Auto), None);
+        // never down: not from the release, not from a later candidate
+        assert_eq!(pick(&rc, V(1, 5, 0), Origin::Auto), None);
+        assert_eq!(pick(&rc, p("1.5.0-rc.10"), Origin::Auto), None);
+        // rc -> release; an older release is no step back for the automatic check
+        let stable = manifest(&[entry("1.4.0", ""), entry("1.5.0", "")]);
+        assert_eq!(
+            pick(&stable, p("1.5.0-rc.3"), Origin::Auto),
+            Some(V(1, 5, 0))
+        );
+        let stable = manifest(&[entry("1.4.0", "")]);
+        assert_eq!(pick(&stable, p("1.5.0-rc.3"), Origin::Auto), None);
+        // the newest of a mixed list, as semver orders it
+        let mixed = manifest(&[
+            entry("1.5.0", ""),
+            entry("1.5.0-rc.9", ""),
+            entry("1.5.0-rc.10", ""),
+        ]);
+        assert_eq!(pick(&mixed, V(1, 0, 0), Origin::Owner), Some(V(1, 5, 0)));
+        // a development build takes the release of its numbers
+        assert_eq!(
+            pick(&stable, p("1.4.0-g1a2b3c4"), Origin::Auto),
+            Some(V(1, 4, 0))
+        );
+    }
+
+    #[test]
     fn fields_are_read() {
         let m = manifest(&[entry(
             "1.4.0",
@@ -609,8 +645,8 @@ mod tests {
         .unwrap();
         assert_eq!(r.version, V(1, 4, 0));
         assert_eq!(r.min_from, V(1, 2, 0));
-        assert_eq!(r.size, 1000 + V(1, 4, 0).0);
-        assert_eq!(r.sha256[..4], V(1, 4, 0).0.to_be_bytes());
+        assert_eq!(r.size, 1000 + V(1, 4, 0).numbers());
+        assert_eq!(r.sha256[..4], V(1, 4, 0).numbers().to_be_bytes());
         assert_eq!(r.url.as_str(), "core2-v13-1.4.0.gbfw");
         assert_eq!(r.rollout, 100);
     }
@@ -628,7 +664,7 @@ mod tests {
         let m = manifest(&[entry("1.1.0", ""), entry("1.2.0", r#","rollout":30"#)]);
         let id = me(V(1, 0, 0));
         let sha = {
-            let n = V(1, 2, 0).0;
+            let n = V(1, 2, 0).numbers();
             let mut s = [0u8; 32];
             for c in s.chunks_mut(4) {
                 c.copy_from_slice(&n.to_be_bytes());

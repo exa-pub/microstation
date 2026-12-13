@@ -15,7 +15,9 @@
 //!  32     4    version (major << 24 | minor << 16 | patch)
 //!  36     4    minimum version this package may be installed from (0 = any)
 //!  40     4    image length in bytes
-//!  44     4    reserved, 0
+//!  44     1    the version's pre-release, !rank (0 = a release; `crate::Version`)
+//!  45     1    the same of the minimum version
+//!  46     2    reserved, 0
 //!  48    32    SHA-256 of the image
 //!  80    32    build tag, ASCII, NUL padded (shown to the user; not interpreted)
 //! 112    12    reserved, 0
@@ -193,8 +195,8 @@ impl Header {
         build.copy_from_slice(&b[80..112]);
         Ok(Header {
             board,
-            version: Version(le32(b, 32)),
-            min_from: Version(le32(b, 36)),
+            version: Version::from_parts(le32(b, 32), !b[44]),
+            min_from: Version::from_parts(le32(b, 36), !b[45]),
             image_len,
             sha256,
             build,
@@ -210,9 +212,12 @@ impl Header {
         b[6..8].copy_from_slice(&(HEADER_LEN as u16).to_le_bytes());
         b[12..16].copy_from_slice(&self.trailer_len.to_le_bytes());
         b[16..32].copy_from_slice(&self.board.0);
-        b[32..36].copy_from_slice(&self.version.0.to_le_bytes());
-        b[36..40].copy_from_slice(&self.min_from.0.to_le_bytes());
+        b[32..36].copy_from_slice(&self.version.numbers().to_le_bytes());
+        b[36..40].copy_from_slice(&self.min_from.numbers().to_le_bytes());
         b[40..44].copy_from_slice(&self.image_len.to_le_bytes());
+        // (inverted: a release writes the zero that readers before pre-releases wrote)
+        b[44] = !self.version.rank();
+        b[45] = !self.min_from.rank();
         b[48..80].copy_from_slice(&self.sha256);
         b[80..112].copy_from_slice(&self.build);
         let crc = crc32(&b[..124]);
@@ -385,6 +390,22 @@ mod tests {
         let mut other = bytes;
         other[..4].copy_from_slice(b"\x7fELF");
         assert_eq!(Header::parse(&other), Err(HeaderError::BadMagic));
+    }
+
+    #[test]
+    fn pre_releases_beside_the_numbers() {
+        // a release leaves bytes 44..48 zero, as headers before pre-releases had them
+        let bytes = header().encode();
+        assert_eq!(bytes[44..48], [0; 4]);
+        assert_eq!(bytes[32..36], 0x0104_0000u32.to_le_bytes());
+        let h = Header {
+            version: Version::rc(1, 5, 0, 3),
+            min_from: Version::parse("1.4.0-rc.1").unwrap(),
+            ..header()
+        };
+        let bytes = h.encode();
+        assert_eq!(bytes[32..36], 0x0105_0000u32.to_le_bytes());
+        assert_eq!(Header::parse(&bytes), Ok(h));
     }
 
     fn reseal(b: &mut [u8; HEADER_LEN]) {

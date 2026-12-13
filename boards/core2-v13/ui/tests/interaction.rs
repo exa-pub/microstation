@@ -1762,6 +1762,18 @@ fn update_rows_states_and_actions() {
         Some(Action::UpdateReinstall)
     );
     assert_eq!(s.select_text("Check now"), Some(Action::UpdateCheckNow));
+    // "Release candidates": off, switched on and off in place.
+    assert!(s.shows("Release candidates"));
+    assert_eq!(
+        s.select_text("Release candidates"),
+        Some(Action::SetUpdateCandidates(true))
+    );
+    assert!(s.shows("On"));
+    assert_eq!(
+        s.select_text("Release candidates"),
+        Some(Action::SetUpdateCandidates(false))
+    );
+    assert!(s.shows("Off"));
     // The rest of the page is still there (scrolled to on small screens).
     assert_eq!(s.select_text("Storage"), None);
     assert!(s.shows("1.2 / 8 MB"));

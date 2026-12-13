@@ -1,6 +1,8 @@
 # Firmware self-update on the M5Stack Core2 preset (run with --fw 1.4.0): mock network, virtual
 # time, the product's timing. About with the version and "Check now", the choice in Settings,
-# the question before the restart, the new firmware on trial and confirmed.
+# the question before the restart, the new firmware on trial and confirmed; then "Release
+# candidates" on, a candidate taken, and switched off again: the stable channel offers nothing
+# older.
 ap Home - -40
 
 # --- first boot: an open network, then the home clock
@@ -77,3 +79,58 @@ console fwupdate status
 wait-log 3000 "console: version: 1.5.0"
 wait-log 3000 "console: slot: ota_1"
 wait-log 3000 "console: mode: ask"
+console fwupdate status
+wait-log 3000 "console: channel: stable"
+
+# --- a candidate is out: the stable channel does not see it
+fw-publish rc 1.6.0-rc.1
+tap-text "Check now"
+wait-text 10000 "Up to date"
+expect-no-log "1.6.0-rc.1"
+
+# --- "Release candidates" on: "Check now" takes the candidate
+scroll-to-text "Release candidates"
+tap-text "Release candidates"
+wait 2500
+expect-log "station: settings saved"
+png core2_upd_9_candidates.png
+# (back to the top of the page)
+swipe 160 60 160 230
+swipe 160 60 160 230
+wait 1000
+tap-text "Check now"
+wait-log 60000 "fwupdate: 1.6.0-rc.1 staged in ota_0"
+wait-text 10000 "Restart to update to"
+tap-text "Later"
+wait-no-text 3000 "Restart to update to"
+tap-text "Ready: restart to update"
+wait-log 20000 "update: restarting into 1.6.0-rc.1"
+wait-log 20000 "hostsim: station restarts"
+wait-log 20000 "fwupdate: firmware 1.6.0-rc.1 on trial, boot 1 of 3"
+expect-fw ota_0 1.6.0-rc.1 trial
+wait-log 60000 "fwupdate: firmware 1.6.0-rc.1 confirmed"
+console fwupdate status
+wait-log 3000 "console: version: 1.6.0-rc.1"
+wait-log 3000 "console: channel: candidates"
+
+# --- switched off on the candidate: the stable 1.5.0 is older, nothing is offered
+wait-no-text 10000 "Updated to"
+key C
+wait-text 3000 "Brightness"
+scroll-to-text "About"
+tap-text "About"
+wait-text 3000 "Check now"
+expect-text "Version 1.6.0-rc.1"
+scroll-to-text "Release candidates"
+tap-text "Release candidates"
+wait 2500
+# (back to the top of the page)
+swipe 160 60 160 230
+swipe 160 60 160 230
+wait 1000
+tap-text "Check now"
+wait-text 10000 "Up to date"
+expect-no-text "Re-install"
+png core2_upd_10_candidates_off.png
+console fwupdate status
+wait-log 3000 "console: channel: stable"

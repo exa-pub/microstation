@@ -385,6 +385,7 @@ pub fn update(state: UpdateState) -> UpdateModel {
         board: "Waveshare ESP32-S3-ePaper-1.54 V2".into(),
         slot: "ota_0".into(),
         mode: UpdateMode::Ask,
+        candidates: false,
         state,
         reinstall: true,
     }
@@ -772,6 +773,16 @@ scenes! {
     "settings_about_page2", "About: page 2" => || {
         let mut p = base();
         p.screen = Screen::About { focus: 5 };
+        p
+    };
+    "settings_about_candidates", "About: a release candidate, candidates on" => || {
+        let mut p = base();
+        p.apply(Model::Update(Some(UpdateModel {
+            version: "1.5.0-rc.2".into(),
+            candidates: true,
+            ..update(UpdateState::UpToDate)
+        })));
+        p.screen = Screen::About { focus: 4 };
         p
     };
     "settings_skill", "Settings: bot skill" => || {

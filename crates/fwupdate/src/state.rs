@@ -88,7 +88,9 @@ impl State {
                 Origin::Owner => 1,
                 Origin::Bot => 2,
             };
-            b[8..12].copy_from_slice(&t.version.0.to_le_bytes());
+            b[8..12].copy_from_slice(&t.version.numbers().to_le_bytes());
+            // (pre-release ranks inverted: a release keeps the zero of older records)
+            b[69] = !t.version.rank();
             b[12..16].copy_from_slice(&t.image_len.to_le_bytes());
             b[16..20].copy_from_slice(&t.data_offset.to_le_bytes());
             b[24..56].copy_from_slice(&t.sha256);
@@ -97,7 +99,8 @@ impl State {
         if let Some(f) = &self.failed {
             b[6] = 1;
             b[7] = f.reason.to_u8();
-            b[56..60].copy_from_slice(&f.version.0.to_le_bytes());
+            b[56..60].copy_from_slice(&f.version.numbers().to_le_bytes());
+            b[70] = !f.version.rank();
             b[60..68].copy_from_slice(&f.sha8);
             b[68] = f.count;
         }
@@ -126,7 +129,7 @@ impl State {
             let mut sha256 = [0u8; 32];
             sha256.copy_from_slice(&b[24..56]);
             Target {
-                version: Version(le(8)),
+                version: Version::from_parts(le(8), !b[69]),
                 image_len: le(12),
                 data_offset: le(16),
                 sha256,
@@ -141,7 +144,7 @@ impl State {
             let mut sha8 = [0u8; 8];
             sha8.copy_from_slice(&b[60..68]);
             Failed {
-                version: Version(le(56)),
+                version: Version::from_parts(le(56), !b[70]),
                 sha8,
                 reason: RejectReason::from_u8(b[7]),
                 count: b[68],
@@ -196,5 +199,11 @@ mod tests {
         }
         assert_eq!(State::decode(&[0xFF; STATE_LEN]), None);
         assert_eq!(State::decode(&[0; STATE_LEN]), None);
+        // releases leave the bytes of the pre-release ranks zero, as older records have them
+        assert_eq!(bytes[69..71], [0, 0]);
+        let mut rc = s;
+        rc.target.as_mut().unwrap().version = Version::rc(1, 3, 0, 2);
+        rc.failed.as_mut().unwrap().version = Version::rc(1, 3, 0, 1);
+        assert_eq!(State::decode(&rc.encode()), Some(rc));
     }
 }

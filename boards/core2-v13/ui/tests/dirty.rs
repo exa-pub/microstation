@@ -227,6 +227,7 @@ fn random_model(r: &mut Rng) -> Model {
                 mode: [UpdateMode::Automatic, UpdateMode::Ask, UpdateMode::Off]
                     [r.below(3) as usize],
                 reinstall: r.below(2) == 0,
+                candidates: r.below(2) == 0,
                 ..update(
                     [
                         UpdateState::Idle,

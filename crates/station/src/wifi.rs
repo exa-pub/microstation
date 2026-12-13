@@ -526,6 +526,9 @@ impl<P: Platform> App<P> {
             .upd
             .mode
             .set(fwupdate::Mode::from_u8(self.settings.update_mode));
+        self.hub.upd.channel.set(fwupdate::Channel::from_candidates(
+            self.settings.update_candidates,
+        ));
         self.shared
             .volume
             .store(self.settings.volume, core::sync::atomic::Ordering::Relaxed);
@@ -1212,9 +1215,11 @@ impl<P: Platform> App<P> {
                 self.exit = Some(Exit::Reboot);
             }
             // the updater's: answered by its service (which runs with or without the cloud)
-            Action::SetUpdateMode(_) => {
+            Action::SetUpdateMode(_) | Action::SetUpdateCandidates(_) => {
                 self.hub.upd.on_action(&action);
                 self.settings.update_mode = self.hub.upd.mode.get().to_u8();
+                self.settings.update_candidates =
+                    self.hub.upd.channel.get() == fwupdate::Channel::Candidates;
                 self.cfg_changed();
             }
             other if self.hub.upd.on_action(&other) => {}

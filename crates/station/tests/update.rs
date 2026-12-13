@@ -104,21 +104,30 @@ impl Site {
         Site { port, state }
     }
 
-    fn manifest_url(&self) -> String {
-        format!("http://127.0.0.1:{}/fw/core2-v13/manifest.json", self.port)
+    fn manifest_url(&self, dir: &str) -> String {
+        format!("http://127.0.0.1:{}{dir}manifest.json", self.port)
     }
 
     /// Publish packages (version, seed of the image) and the manifest that lists them.
     fn publish(&self, releases: &[(&str, u64)]) {
+        self.publish_in(STABLE, releases);
+    }
+
+    /// The same for the candidates.
+    fn publish_rc(&self, releases: &[(&str, u64)]) {
+        self.publish_in(RC, releases);
+    }
+
+    fn publish_in(&self, dir: &str, releases: &[(&str, u64)]) {
         let mut s = self.state.lock().unwrap();
         for (version, seed) in releases {
             s.files.insert(
-                format!("/fw/core2-v13/core2-v13-{version}.gbfw"),
+                format!("{dir}core2-v13-{version}.gbfw"),
                 fw_package(&CORE2_V13, version, *seed),
             );
         }
         s.files.insert(
-            "/fw/core2-v13/manifest.json".into(),
+            format!("{dir}manifest.json"),
             fw_manifest(&CORE2_V13, releases).into_bytes(),
         );
     }
@@ -135,6 +144,10 @@ impl Site {
     }
 }
 
+/// Where the site keeps the stable releases and the candidates.
+const STABLE: &str = "/fw/core2-v13/";
+const RC: &str = "/fw/core2-v13/rc/";
+
 // ------------------------------------------------------------------------------------------
 // The lab
 
@@ -146,12 +159,24 @@ const OFF: u8 = 2;
 /// the timing shortened: first check a second after boot, restart two seconds after the last
 /// touch, a new firmware confirmed after two seconds.
 fn lab(permission: Permission, mode: u8, cloud: bool) -> (Lab, Site) {
+    lab_on("1.4.0", false, permission, mode, cloud)
+}
+
+/// The same with firmware `version` and "Release candidates" on or off.
+fn lab_on(
+    version: &str,
+    candidates: bool,
+    permission: Permission,
+    mode: u8,
+    cloud: bool,
+) -> (Lab, Site) {
     let site = Site::start();
     let mut lab = Lab::with(CORE2_V13, json!({}), permission);
-    lab.world.fw_install("1.4.0");
+    lab.world.fw_install(version);
     let ms = embassy_time::Duration::from_millis;
     let u = &mut lab.cfg.update;
-    u.url = leak(site.manifest_url());
+    u.url = leak(site.manifest_url(STABLE));
+    u.candidates_url = leak(site.manifest_url(RC));
     u.schedule.first_min_s = 1;
     u.schedule.first_max_s = 1;
     u.schedule.retry_base_s = 2;
@@ -176,6 +201,7 @@ fn lab(permission: Permission, mode: u8, cloud: bool) -> (Lab, Site) {
         let mut kv = lab.world.kv_dev();
         let mut s = Settings::load(&mut kv).await;
         s.update_mode = mode;
+        s.update_candidates = candidates;
         s.save_cfg(&mut kv).await.unwrap();
     });
     (lab, site)
@@ -323,7 +349,8 @@ fn an_automatic_update_restarts_into_the_new_firmware_and_confirms_it() {
         let text = status(&lab).await;
         assert_eq!(
             text,
-            "version: 1.5.0\nboard: core2-v13\nslot: ota_1\nmode: automatic\nstate: idle\n\
+            "version: 1.5.0\nboard: core2-v13\nslot: ota_1\nmode: automatic\nchannel: stable\n\
+             state: idle\n\
              last_check: up to date\n"
         );
         assert_eq!(lab.ok("cat /proc/fwupdate").await, text);
@@ -504,11 +531,15 @@ fn off_checks_nothing_until_check_now_which_offers_a_reinstall() {
 
 #[test]
 fn a_development_build_checks_only_when_asked() {
-    // (a pull request's build, `1.4.0-g1a2b3c4`: the firmware sets auto_check = false)
-    let (mut lab, site) = lab(Permission::Always, AUTOMATIC, false);
-    lab.cfg.update.auto_check = false;
+    // (a pull request's build; a local one is `1.4.0-dev`; with candidates on as well)
+    let (lab, site) = lab_on("1.4.0-g1a2b3c4", true, Permission::Always, AUTOMATIC, false);
     site.publish(&[("1.5.0", 5)]);
+    site.publish_rc(&[("1.5.0", 5)]);
     let out = lab.go(async |c| {
+        assert!(c
+            .wait_log("(a development build: no automatic check)", 5000)
+            .await
+            .is_some());
         home(c).await;
         c.sleep(4000).await;
         assert!(site.requests().is_empty(), "{:?}", site.requests());
@@ -530,9 +561,138 @@ fn a_development_build_checks_only_when_asked() {
     assert_eq!(
         site.requests(),
         [
-            ("/fw/core2-v13/manifest.json".to_string(), 0),
-            ("/fw/core2-v13/core2-v13-1.5.0.gbfw".to_string(), 0)
+            ("/fw/core2-v13/rc/manifest.json".to_string(), 0),
+            ("/fw/core2-v13/rc/core2-v13-1.5.0.gbfw".to_string(), 0)
         ]
+    );
+    lab.go(async |c| {
+        assert_eq!(running(&lab), (Slot::OTA1, v("1.5.0"), true));
+        assert!(c
+            .wait_log("fwupdate: firmware 1.5.0 confirmed", 30_000)
+            .await
+            .is_some());
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_candidate_follows_the_candidates_to_the_release() {
+    let (lab, site) = lab_on("1.5.0-rc.1", true, Permission::Always, AUTOMATIC, false);
+    site.publish(&[("1.4.0", 1)]);
+    site.publish_rc(&[("1.5.0-rc.2", 2)]);
+    // ---- rc.1 -> rc.2: a candidate checks by itself, on the candidates' manifest
+    let out = lab.go(async |c| {
+        assert_eq!(running(&lab), (Slot::OTA0, v("1.5.0-rc.1"), false));
+        home(c).await;
+        assert!(c
+            .wait_log("update: restarting into 1.5.0-rc.2", 30_000)
+            .await
+            .is_some());
+        until_restart(c).await
+    });
+    restarted(out);
+    assert_eq!(
+        site.requests(),
+        [
+            ("/fw/core2-v13/rc/manifest.json".to_string(), 0),
+            ("/fw/core2-v13/rc/core2-v13-1.5.0-rc.2.gbfw".to_string(), 0)
+        ]
+    );
+    // ---- rc.2 -> the release, which the candidates' manifest carries too
+    site.publish_rc(&[("1.5.0", 3)]);
+    let out = lab.go(async |c| {
+        assert_eq!(running(&lab), (Slot::OTA1, v("1.5.0-rc.2"), true));
+        assert!(c
+            .wait_log("fwupdate: firmware 1.5.0-rc.2 confirmed", 30_000)
+            .await
+            .is_some());
+        assert!(c
+            .wait_log("update: restarting into 1.5.0", 30_000)
+            .await
+            .is_some());
+        until_restart(c).await
+    });
+    restarted(out);
+    lab.go(async |c| {
+        assert_eq!(running(&lab), (Slot::OTA0, v("1.5.0"), true));
+        assert!(c
+            .wait_log("fwupdate: firmware 1.5.0 confirmed", 30_000)
+            .await
+            .is_some());
+        c.sleep(500).await;
+        assert_eq!(update_models(c).pop().unwrap().version, "1.5.0");
+    })
+    .unwrap();
+    assert!(
+        site.requests().iter().all(|(p, _)| p.starts_with(RC)),
+        "{:?}",
+        site.requests()
+    );
+}
+
+#[test]
+fn switched_off_on_a_candidate_it_waits_for_the_release() {
+    let (lab, site) = lab_on("1.5.0-rc.2", true, Permission::Always, AUTOMATIC, false);
+    site.publish(&[("1.4.0", 1)]);
+    site.publish_rc(&[("1.5.0-rc.2", 2)]);
+    let stored = || {
+        run(TimeMode::Virtual, async {
+            Settings::load(&mut lab.world.kv_dev())
+                .await
+                .update_candidates
+        })
+    };
+    lab.go(async |c| {
+        home(c).await;
+        // the first check finds the running candidate
+        assert!(
+            c.wait_until(10_000, || !site.requests().is_empty()).await,
+            "the first check"
+        );
+        c.sleep(1000).await;
+        assert_eq!(site.requests(), [(format!("{RC}manifest.json"), 0)]);
+        // ---- About: switch "Release candidates" off
+        open_about(c).await;
+        assert!(update_models(c).pop().unwrap().candidates);
+        assert!(c.scroll_to_text(T.upd_candidates).await, "the switch");
+        shot(c, "about_candidates_on");
+        assert!(c.tap_text(T.upd_candidates).await);
+        assert!(
+            c.wait_until(3000, || !update_models(c).pop().unwrap().candidates)
+                .await,
+            "the switch goes back to the UI"
+        );
+        c.sleep(3000).await;
+        // ---- a newer candidate is out; "Check now" reads the stable manifest: 1.4.0 is older
+        site.publish_rc(&[("1.5.0-rc.3", 3)]);
+        let before = site.requests().len();
+        assert!(c.scroll_to_text(T.upd_check).await);
+        assert!(c.tap_text(T.upd_check).await);
+        assert!(c.wait_text(T.upd_current, 10_000).await, "Up to date");
+        c.settle(1000).await;
+        assert_eq!(
+            site.requests()[before..],
+            [(format!("{STABLE}manifest.json"), 0)]
+        );
+        // (and nothing older is offered for a re-install)
+        assert!(!update_models(c).pop().unwrap().reinstall);
+    })
+    .unwrap();
+    assert!(!stored());
+    // ---- the release comes out: the next boot's check takes it
+    site.publish(&[("1.4.0", 1), ("1.5.0", 4)]);
+    let out = lab.go(async |c| {
+        home(c).await;
+        assert!(c
+            .wait_log("update: restarting into 1.5.0", 30_000)
+            .await
+            .is_some());
+        until_restart(c).await
+    });
+    restarted(out);
+    assert_eq!(
+        site.package_requests(),
+        [(format!("{STABLE}core2-v13-1.5.0.gbfw"), 0)]
     );
     lab.go(async |c| {
         assert_eq!(running(&lab), (Slot::OTA1, v("1.5.0"), true));
@@ -677,7 +837,7 @@ fn a_bot_install_is_confirmed_on_the_device() {
             .await;
         assert!(
             r.stdout.starts_with(
-                "version: 1.5.0\nboard: core2-v13\nslot: ota_1\nmode: off\nstate: idle\n"
+                "version: 1.5.0\nboard: core2-v13\nslot: ota_1\nmode: off\nchannel: stable\nstate: idle\n"
             ),
             "{r:?}"
         );
@@ -767,7 +927,7 @@ fn packages_that_do_not_belong_here_are_refused() {
         let text = sh("fwupdate").await.stdout;
         assert!(
             text.starts_with(
-                "version: 1.4.0\nboard: core2-v13\nslot: ota_0\nmode: off\nstate: idle\n"
+                "version: 1.4.0\nboard: core2-v13\nslot: ota_0\nmode: off\nchannel: stable\nstate: idle\n"
             ),
             "{text}"
         );

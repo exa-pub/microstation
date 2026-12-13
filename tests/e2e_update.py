@@ -4,15 +4,18 @@ second-stage bootloader, the real flash driver, real HTTP downloads from a stati
 (`crates/fwupdate/emu/serve.py`) that redirects as GitHub Releases do (two 302s, the second to
 a signed URL of about 1 KB), and `tools/fakegrok` as the backend and the bot.
 
-Three images are built from one tree (`tests/run.sh update`): 1.4.0 (the merged image every
-test starts from), 1.5.0, and 1.6.0 that panics when it is started on trial. Their packages and
-manifests are in tests/.cache/upd/. The update timing of the images is the product's, except
+Four images are built from one tree (`tests/run.sh update`): 1.4.0 (the merged image every
+test starts from), 1.5.0, its release candidate 1.5.0-rc.1, and 1.6.0 that panics when it is
+started on trial. Their packages and manifests are in tests/.cache/upd/; the server lays them out
+as GitHub's releases: the stable channel's manifest in `releases/latest/download/`, the
+candidates' in `releases/download/rc/`. The update timing of the images is the product's, except
 for the first check (5 s after boot instead of 2-10 min) and the trial's deadline (60 s instead
 of 10 min); a station restarts "when idle" as in the product (a minute after boot and after the
 last touch, half a minute after the bot's last request).
 
-Four scenarios: a real update, power cuts during the installation, a broken release that is
-undone by itself, a package the bot uploads with the confirmation on the device. (Resume after
+Five scenarios: a real update, power cuts during the installation, a broken release that is
+undone by itself, a package the bot uploads with the confirmation on the device, and "Release
+candidates": switched on, a candidate taken, switched off, the release taken over it. (Resume after
 dropped connections, Ask mode, refusals and "not idle" are covered on the host:
 crates/station/tests/update.rs.)
 
@@ -28,11 +31,13 @@ import e2e_cloud as cloud
 from e2e_cloud import expect
 from station import HOST_ADDR, ROOT, Failure, plain
 
-PORT_BASE = int(os.environ.get("UPDATE_EMU_PORT", "18190"))      # one emulator per test: +0 .. +3
+PORT_BASE = int(os.environ.get("UPDATE_EMU_PORT", "18190"))      # one emulator per test: +0 .. +4
 UPDATE_PORT = int(os.environ.get("UPDATE_PORT", "18198"))        # compiled into the images
 UPD = os.path.join(cloud.CACHE, "upd")                           # packages, manifests, ELF files
 SERVE = os.path.join(ROOT, "crates/fwupdate/emu/serve.py")
 VN, VN1, VN2 = "1.4.0", "1.5.0", "1.6.0"                         # running, newer, newer and broken
+VRC = "1.5.0-rc.1"                                               # the candidate of 1.5.0
+CHANNELS = {"stable": "releases/latest/download", "rc": "releases/download/rc"}
 SLOT_OFFSET = {"ota_0": "0x20000", "ota_1": "0x420000"}
 TS = r"INFO \((\d+)\) - "                                        # a log line's time stamp (ms since boot)
 
@@ -53,11 +58,12 @@ class Site:
     file behind two redirects as on GitHub."""
     def __init__(self, lab_dir):
         self.root = os.path.join(lab_dir, "www")
-        self.dir = os.path.join(self.root, "fw", "core2-v13")
-        os.makedirs(self.dir, exist_ok=True)
+        for path in CHANNELS.values():
+            os.makedirs(os.path.join(self.root, path), exist_ok=True)
         self.log_path = os.path.join(lab_dir, "requests.log")
         self.proc = None
-        self.publish(VN)                     # nothing newer than what runs
+        for channel in CHANNELS:
+            self.publish(VN, channel)        # nothing newer than what runs
         s = socket.socket()
         try:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -85,14 +91,16 @@ class Site:
             try: self.proc.wait(5)
             except subprocess.TimeoutExpired: self.proc.kill()
 
-    def publish(self, version):
-        """The manifest lists exactly this release (the package first, the manifest last)."""
+    def publish(self, version, channel="stable"):
+        """The channel's manifest lists exactly this release (the package first, the manifest
+        last; the package beside it, as the manifest names it relatively)."""
+        d = os.path.join(self.root, CHANNELS[channel])
         name = f"core2-v13-{version}.gbfw"
-        if not os.path.exists(os.path.join(self.dir, name)):
-            shutil.copyfile(os.path.join(UPD, name), os.path.join(self.dir, name))
-        tmp = os.path.join(self.dir, "manifest.tmp")
+        if not os.path.exists(os.path.join(d, name)):
+            shutil.copyfile(os.path.join(UPD, name), os.path.join(d, name))
+        tmp = os.path.join(d, "manifest.tmp")
         shutil.copyfile(os.path.join(UPD, f"manifest-{version}.json"), tmp)
-        os.replace(tmp, os.path.join(self.dir, "manifest.json"))
+        os.replace(tmp, os.path.join(d, "manifest-core2-v13.json"))
 
     def requests(self, what=""):
         """The server's log: [(path, from, status, bytes sent)] of the requests whose path
@@ -118,7 +126,7 @@ class Site:
 class Lab(s3.Lab):
     """The stage-3 lab on the 1.4.0 image, with the update source beside it."""
     def __init__(self, name, port, settings=()):
-        for f in (os.path.join(UPD, f"core2-v13-{v}.gbfw") for v in (VN, VN1, VN2)):
+        for f in (os.path.join(UPD, f"core2-v13-{v}.gbfw") for v in (VN, VN1, VN2, VRC)):
             if not os.path.exists(f): raise cloud.Skip(f"{f} is missing: run tests/run.sh update without SKIP_BUILD")
         super().__init__(name, port, settings=settings, prefix="upd_")
         try:
@@ -176,8 +184,8 @@ class Lab(s3.Lab):
             time.sleep(0.3)
 
     # ---------------------------------------------------------------- the steps of an update
-    def staged(self, version, since, timeout=2400):
-        ms, m = self.ms(rf"fwupdate: {re.escape(version)} staged in ota_1", since, timeout)
+    def staged(self, version, since, timeout=2400, slot="ota_1"):
+        ms, m = self.ms(rf"fwupdate: {re.escape(version)} staged in {slot}", since, timeout)
         return ms, m
 
     def switched(self, version, since, timeout=1200):
@@ -207,6 +215,28 @@ class Lab(s3.Lab):
         version_line = self.fake.ok("cat /proc/version")
         expect(f"MicroStation {version} " in version_line and version_line.rstrip().endswith(f"slot {slot}"), f"/proc/version: {version_line!r}")
         return st
+
+    def candidates(self, label, on):
+        """Home -> Settings -> About: switch "Release candidates" to `on`; back home once the
+        setting is saved."""
+        rig = self.rig
+        # (not open_settings: the list keeps its scroll position within a boot)
+        mark = rig.mark()
+        rig.key("C")
+        self.wait(r"ui: route Settings", mark, timeout=60)
+        rig.settle(5)
+        rig.scroll_to_text("About")
+        rig.tap_text("About")
+        rig.wait_text("Check now", timeout=60)
+        rig.scroll_to_text("Release candidates")
+        rig.settle(3)
+        mark = rig.mark()
+        rig.tap_text("Release candidates")
+        self.wait(r"station: settings saved", mark, timeout=120)
+        rig.shot(label)
+        self.back_home()
+        st = self.status()
+        expect(st.get("channel") == ("candidates" if on else "stable"), f"[{self.name}] channel after the switch: {st}")
 
     def about(self, label, version, slot, also=()):
         """Home -> Settings -> About: the board's name, the version line (and more) on the glass;
@@ -456,6 +486,53 @@ def test_d_bot_file(port):
         lab.expect_running(VN1, "ota_1")
         fake.ok("rm /home/new.gbfw")
         expect(site.packages() == [], f"the update source was asked for a package: {site.packages()}")
+        lab.finish()
+
+
+# ------------------------------------------------------------------------------------------ (e)
+@test
+def test_e_candidates(port):
+    """"Release candidates" on: the next boot's check reads the candidates' manifest and takes
+    1.5.0-rc.1 by itself. Switched off on the candidate: the stable channel has only the older
+    1.4.0 and nothing is offered; once 1.5.0 is out, the check takes it over the candidate."""
+    with Lab("e_candidates", port) as lab:
+        rig, fake, site = lab.rig, lab.fake, lab.site
+        lab.sign_in_and_come_online()
+        lab.expect_running(VN, "ota_0")
+        site.publish(VRC, "rc")
+        lab.candidates("candidates_on", True)
+        # ---- the first check of the new boot: the candidate
+        boot = lab.restart("the first check of the new boot reads the candidates' manifest")
+        lab.staged(VRC, boot)
+        restart = lab.switched(VRC, boot)
+        new = lab.trial(VRC, restart)
+        lab.confirmed(VRC, new)
+        lab.online(since=new)
+        st = lab.expect_running(VRC, "ota_1")
+        expect(st.get("channel") == "candidates", f"after the update: {st}")
+        lab.about("about_candidate", VRC, "ota_1", also=("Release candidates",))
+        expect([p for p, *_ in site.packages()] and all("/releases/download/rc/" in p for p, *_ in site.packages()),
+               f"the candidate comes from the rolling release: {site.packages()}")
+        # ---- switched off: the stable channel only has 1.4.0, which is older
+        lab.candidates("candidates_off", False)
+        asked = len(site.requests("manifest"))
+        out = lab.console("fwupdate check", timeout=300)
+        expect("console: fwupdate: exit 0" in out, f"fwupdate check: {out}")
+        st = lab.status()
+        expect(st.get("last_check") == "up to date" and st.get("state") == "idle", f"switched off on {VRC}: {st}")
+        later = site.requests("manifest")[asked:]
+        expect(later and all("/releases/latest/download/" in p for p, *_ in later), f"the manifests asked after the switch: {later}")
+        # ---- the release: in both channels, as the promote publishes it
+        site.publish(VN1)
+        site.publish(VN1, "rc")
+        boot = lab.restart("the first check of the new boot finds 1.5.0 over the candidate")
+        lab.staged(VN1, boot, slot="ota_0")
+        restart = lab.switched(VN1, boot)
+        new = lab.trial(VN1, restart, slot="ota_0")
+        lab.confirmed(VN1, new)
+        lab.online(since=new)
+        st = lab.expect_running(VN1, "ota_0")
+        expect(st.get("channel") == "stable", f"after the release: {st}")
         lab.finish()
 
 

@@ -895,27 +895,34 @@ impl Script {
                 }
             }
             "fw-publish" => {
-                // the mock network's update source: these releases and nothing else
-                if w.len() < 2 {
+                // the mock network's update source: these releases and nothing else, of the
+                // stable channel or (`fw-publish rc …`) of the candidates
+                let (dir, versions) = match w.get(1).map(String::as_str) {
+                    Some("rc") => ("rc/", &w[2..]),
+                    _ => ("", &w[1..]),
+                };
+                if versions.is_empty() {
                     return Err("fw-publish wants at least one version".into());
                 }
                 let board = stationsim::board_id(&world.caps);
                 let mut releases = Vec::new();
-                for version in &w[1..] {
+                for version in versions {
                     if stationsim::fw_version(version).is_none() {
-                        return Err(format!("{version:?} is not a version like 1.5.0"));
+                        return Err(format!(
+                            "{version:?} is not a version like 1.5.0 or 1.5.0-rc.1"
+                        ));
                     }
                     releases.push((version.as_str(), 1u64));
                 }
                 let mut net = world.net.borrow_mut();
                 for (version, seed) in &releases {
                     net.files.insert(
-                        update_site(world, &format!("{board}-{version}.gbfw")),
+                        update_site(world, &format!("{dir}{board}-{version}.gbfw")),
                         stationsim::fw_package(&world.caps, version, *seed),
                     );
                 }
                 net.files.insert(
-                    update_site(world, "manifest.json"),
+                    update_site(world, &format!("{dir}manifest.json")),
                     stationsim::fw_manifest(&world.caps, &releases).into_bytes(),
                 );
                 ok(String::new())

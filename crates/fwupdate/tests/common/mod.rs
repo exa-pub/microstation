@@ -271,8 +271,8 @@ impl Station {
     pub fn add_image(&mut self, version: Version, behaviour: Behaviour) -> Vec<u8> {
         let img = sim::test_image_versioned(
             CHIP,
-            version.0 as u64,
-            20_000 + (version.0 as usize % 7) * 4096,
+            version.numbers() as u64,
+            20_000 + (version.numbers() as usize % 7) * 4096,
             &version.to_string(),
         );
         self.images.push((version, img.clone(), behaviour));

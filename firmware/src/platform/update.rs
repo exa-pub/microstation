@@ -5,23 +5,24 @@
 //! `esp-bootloader-esp-idf` is used for the application descriptor only: its `Ota` types
 //! rewrite otadata entries with erase + write and know nothing of the trial record that
 //! `fwupdate` keeps there (crates/fwupdate/README.md).
-use fwupdate::{BootReport, Layout, PageBuf, Slot, Version};
+use fwupdate::{BootReport, Channel, Layout, PageBuf, Slot, Version};
 use station::UpdateParts;
 
 use super::flash::SafeFlash;
 use crate::board;
 
-/// The running firmware's version (`STATION_FW_VERSION`: the release's `0.3.1` in a CI build,
-/// `0.3.1-g1a2b3c4` in a pull request's, `<package version>-dev` in a local one): also what
-/// the application descriptor says, which is where `fwpack` takes a package's version from.
+/// The running firmware's version (`STATION_FW_VERSION`: the release's `0.3.1` or the
+/// candidate's `0.3.1-rc.2` in a CI build, `0.3.1-g1a2b3c4` in a pull request's,
+/// `<package version>-dev` in a local one): also what the application descriptor says, which is
+/// where `fwpack` takes a package's version from.
 pub const FW_VERSION_TEXT: &str = env!("STATION_FW_VERSION");
 pub const FW_VERSION: Version = Version::parse_or_panic(FW_VERSION_TEXT);
 
-/// Where updates come from: the project's latest GitHub Release
-/// (docs/decisions/firmware-updates.md). Each board's manifest is the release asset
-/// `manifest-<board id>.json`; it names its package by the release's versioned download URL
-/// (firmware/release.sh).
-pub const UPDATE_BASE: &str = "https://github.com/exa-pub/microstation/releases/latest/download";
+/// Where updates come from: the project's GitHub Releases (docs/decisions/firmware-updates.md),
+/// the latest one or the rolling `rc` by channel (`fwupdate::Channel`). Each board's manifest is
+/// the release asset `manifest-<board id>.json`; it names its package by the release's
+/// versioned download URL (firmware/release.sh).
+pub const RELEASES: &str = "https://github.com/exa-pub/microstation/releases";
 
 /// A test image that panics when it is started on trial (`STATION_TEST_CRASH_ON_TRIAL=1`):
 /// what the emulator's rollback test installs.
@@ -128,17 +129,22 @@ fn seconds(text: &str) -> Option<u32> {
 /// The update source and the timing of the service, from the build's environment.
 pub fn config() -> station::UpdateConfig {
     let mut cfg = station::UpdateConfig::default();
-    cfg.url = match env!("STATION_UPDATE_URL") {
-        "off" => "",
-        // this board's manifest in the latest release (made once, for the life of the station)
-        "" => alloc::boxed::Box::leak(
-            alloc::format!("{UPDATE_BASE}/manifest-{}.json", board::CAPS.id).into_boxed_str(),
-        ),
-        url => url,
+    let releases = match env!("STATION_UPDATE_URL") {
+        "off" => None,
+        "" => Some(RELEASES),
+        // tests: a server laid out as GitHub's releases
+        url => Some(url),
     };
-    // a development build is not replaced behind its owner's back: no periodic check
-    // ("Check now" still asks)
-    cfg.auto_check = !Version::is_development(FW_VERSION_TEXT);
+    if let Some(releases) = releases {
+        // this board's manifest per channel (made once, for the life of the station)
+        let manifest = |channel: Channel| -> &'static str {
+            let mut url = alloc::string::String::new();
+            let _ = channel.manifest_url(releases, board::CAPS.id, &mut url);
+            alloc::boxed::Box::leak(url.into_boxed_str())
+        };
+        cfg.url = manifest(Channel::Stable);
+        cfg.candidates_url = manifest(Channel::Candidates);
+    }
     // tests: the first check this many seconds after boot (default: 2 to 10 minutes)
     if let Some(first) = seconds(env!("STATION_UPDATE_FIRST_S")) {
         cfg.schedule.first_min_s = first;

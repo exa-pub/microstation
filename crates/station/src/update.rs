@@ -31,10 +31,9 @@ use embassy_sync::mutex::Mutex;
 use embassy_time::{with_timeout, Duration, Instant, Timer};
 use fwupdate::status::percent;
 use fwupdate::{
-    BoardId, BootReport, Command, ConfirmInstall, Event, FlashOp, Identity,
-    InstallRequest, LastCheck, Layout, Level, Mode, Now, Origin, Pacer, Phase, Relation,
-    Restart, Service, Slot, State, StateStore, Step, UpdateError,
-    Updater, Version, STATE_LEN,
+    BoardId, BootReport, Channel, Command, ConfirmInstall, Event, FlashOp, Identity,
+    InstallRequest, LastCheck, Layout, Level, Mode, Now, Origin, Pacer, Phase, Relation, Restart,
+    Service, Slot, State, StateStore, Step, UpdateError, Updater, Version, STATE_LEN,
 };
 use shell::{ByteSink, ExtArgs, ExternalCommand};
 use uimodel::{Action, Model, ToastKind, UpdateModel, UpdateQuestion, UpdateState};
@@ -88,7 +87,7 @@ pub struct UpdateParts<P: Platform> {
 }
 
 /// `board_name`: what the About page shows (`BoardCaps.name`; packages carry the id).
-fn model_of(v: &View, mode: Mode, board_name: &str) -> UpdateModel {
+fn model_of(v: &View, mode: Mode, channel: Channel, board_name: &str) -> UpdateModel {
     let p = &v.progress;
     let target = p.target.unwrap_or(Version::NONE);
     let state = if p.trial.is_some() {
@@ -126,6 +125,7 @@ fn model_of(v: &View, mode: Mode, board_name: &str) -> UpdateModel {
             Mode::Ask => uimodel::UpdateMode::Ask,
             Mode::Off => uimodel::UpdateMode::Off,
         },
+        candidates: channel == Channel::Candidates,
         state,
         // (the button's label names the running version: it is offered for that one only)
         reinstall: p.trial.is_none()
@@ -138,7 +138,7 @@ fn model_of(v: &View, mode: Mode, board_name: &str) -> UpdateModel {
 /// Tell the UI what the updater is doing, if that changed.
 async fn publish<P: Platform>(hub: &Hub<P>) {
     let Some(v) = hub.upd.view.get() else { return };
-    let model = model_of(&v, hub.upd.mode.get(), hub.caps.name);
+    let model = model_of(&v, hub.upd.mode.get(), hub.upd.channel.get(), hub.caps.name);
     if hub.upd.sent.borrow().as_ref() == Some(&model) {
         return;
     }
@@ -362,6 +362,10 @@ pub(crate) struct Ctl<P: Platform> {
     hub: Rc<Hub<P>>,
     core: Mutex<NoopRawMutex, Core<P>>,
     device_id: [u8; 6],
+    /// The source is asked on the schedule (Automatic and Ask). Not for a development build
+    /// (`Version::is_development`): whoever flashed it did so on purpose; only "Check now"
+    /// asks.
+    auto_check: bool,
     /// The shell's file tree, once there is one (for `fwupdate FILE` on the console).
     pub vfs: RefCell<Option<Rc<Vfs>>>,
 }
@@ -432,6 +436,7 @@ impl<P: Platform> Ctl<P> {
         let mut seed = [0u8; 4];
         hub.rng.borrow_mut().fill(&mut seed);
         let u = &hub.cfg.update;
+        let auto_check = !p.version.is_development();
         let svc = Service::new(u.schedule, u.health, u32::from_le_bytes(seed), uptime_s());
         hub.upd.view.set(Some(View {
             board: p.board,
@@ -449,7 +454,7 @@ impl<P: Platform> Ctl<P> {
             p.board,
             p.slot.label(),
             if u.url.is_empty() { "none" } else { u.url },
-            if u.auto_check {
+            if auto_check {
                 ""
             } else {
                 " (a development build: no automatic check)"
@@ -463,6 +468,7 @@ impl<P: Platform> Ctl<P> {
                 buf: p.buf,
             }),
             device_id: p.device_id,
+            auto_check,
             vfs: RefCell::new(None),
         }))
     }
@@ -836,13 +842,14 @@ async fn service<P: Platform>(hub: &Rc<Hub<P>>, ctl: &Ctl<P>) -> ! {
             }
             publish(hub).await;
         }
+        // "Release candidates" counts from the next check
+        let url = cfg.manifest(u.channel.get());
         // Without a source, or without the wall clock that certificate dates are checked
         // against, the periodic check stays away; a staged firmware is still switched to.
-        let no_source =
-            cfg.url.is_empty() || (cfg.url.starts_with("https://") && hub.now_unix().is_none());
+        let no_source = url.is_empty() || (url.starts_with("https://") && hub.now_unix().is_none());
         let mode = match u.mode.get() {
             Mode::Automatic if no_source && c.up.staged().is_none() => Mode::Off,
-            Mode::Automatic | Mode::Ask if !cfg.auto_check && c.up.staged().is_none() => Mode::Off,
+            Mode::Automatic | Mode::Ask if !ctl.auto_check && c.up.staged().is_none() => Mode::Off,
             mode => mode,
         };
         let now = Now {
@@ -858,7 +865,7 @@ async fn service<P: Platform>(hub: &Rc<Hub<P>>, ctl: &Ctl<P>) -> ! {
                 &mut c.up,
                 &now,
                 &mut http,
-                cfg.url,
+                url,
                 &ctl.device_id,
                 &mut c.buf,
                 &mut pacer,
@@ -984,8 +991,10 @@ mod tests {
             active: false,
             error: None,
         };
-        let state = |v: &View| model_of(v, Mode::Ask, "M5Stack Core2 v1.3").state;
-        let model = model_of(&view, Mode::Ask, "M5Stack Core2 v1.3");
+        let state = |v: &View| model_of(v, Mode::Ask, Channel::Stable, "M5Stack Core2 v1.3").state;
+        let model = model_of(&view, Mode::Ask, Channel::Stable, "M5Stack Core2 v1.3");
+        assert!(!model.candidates);
+        assert!(model_of(&view, Mode::Ask, Channel::Candidates, "").candidates);
         assert_eq!(
             (
                 model.version.as_str(),
@@ -1004,10 +1013,10 @@ mod tests {
         view.last_check = LastCheck::UpToDate;
         view.offer = Some((Version::new(1, 4, 0), Relation::Same));
         assert_eq!(state(&view), UpdateState::UpToDate);
-        assert!(model_of(&view, Mode::Ask, "").reinstall);
+        assert!(model_of(&view, Mode::Ask, Channel::Stable, "").reinstall);
         // (the button names the running version: an older release on offer is not it)
         view.offer = Some((Version::new(1, 3, 0), Relation::Older));
-        assert!(!model_of(&view, Mode::Ask, "").reinstall);
+        assert!(!model_of(&view, Mode::Ask, Channel::Stable, "").reinstall);
         view.progress.phase = Phase::Downloading;
         view.progress.target = Some(Version::new(1, 5, 0));
         (view.progress.written, view.progress.total) = (430, 1000);

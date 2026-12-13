@@ -424,6 +424,7 @@ fn every_action_of_the_keys_is_reachable_from_home() {
         "SkillRemove",
         "SetUtcOffset",
         "SetUpdateMode",
+        "SetUpdateCandidates",
         "UpdateCheckNow",
         "UpdateRestart",
         "UpdateReinstall",
