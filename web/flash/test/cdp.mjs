@@ -58,7 +58,8 @@ export async function launch() {
   await Promise.race([send('Browser.getVersion'), exited.then(() => { throw new Error('Chrome exited: ' + stderr.slice(-2000)); })]);
 
   return {
-    async newPage({ width = 1440, height = 900, dark = false } = {}) {
+    /** `touch`: a phone or tablet (touch screen, mobile viewport); `scale`: device pixel ratio. */
+    async newPage({ width = 1440, height = 900, dark = false, touch = false, scale = 1 } = {}) {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       const s = (method, params) => send(method, params, sessionId);
@@ -73,7 +74,8 @@ export async function launch() {
       await s('Page.enable');
       await s('Runtime.enable');
       await s('Log.enable');
-      await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: touch });
+      if (touch) await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
       await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
       const page = {
         errors, consoleLines,
@@ -101,9 +103,15 @@ export async function launch() {
         async click(selector) {
           await page.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('no ${selector}'); e.click(); return true; })()`);
         },
-        async screenshot(file) {
+        /** `full`: the whole page, not just the window. */
+        async screenshot(file, { full = false } = {}) {
           await new Promise((r) => setTimeout(r, 150));
-          const r = await s('Page.captureScreenshot', { format: 'png' });
+          let clip;
+          if (full) {
+            const { cssContentSize: c } = await s('Page.getLayoutMetrics');
+            clip = { x: 0, y: 0, width, height: Math.max(height, Math.ceil(c.height)), scale: 1 };
+          }
+          const r = await s('Page.captureScreenshot', { format: 'png', ...(clip ? { clip, captureBeyondViewport: true } : {}) });
           fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
         },
         async close() { await send('Target.closeTarget', { targetId }); },

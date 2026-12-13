@@ -6,6 +6,9 @@ import { FlashError, Station } from './flasher.js';
 
 const $ = (id) => document.getElementById(id);
 const MB = 1024 * 1024;
+// Firefox, Safari and phones lack Web Serial: the window shows what it would do, without Connect
+const SERIAL = 'serial' in navigator;
+const NO_SERIAL = 'Installing needs Chrome or Edge on a computer: this browser lacks Web Serial.';
 
 const state = {
   phase: 'idle', // idle | connecting | ready | installing | done
@@ -120,7 +123,7 @@ function renderConnection() {
     $('conn-text').textContent = 'No device';
   }
   btn.textContent = state.station ? 'Disconnect' : 'Connect…';
-  btn.disabled = state.phase === 'connecting' || state.phase === 'installing';
+  btn.disabled = !SERIAL || state.phase === 'connecting' || state.phase === 'installing';
   $('connect-more').disabled = btn.disabled || !!state.station;
 }
 
@@ -133,7 +136,7 @@ function usbName() {
 
 function renderDevice() {
   const d = state.device;
-  $('device-empty').hidden = !!d;
+  for (const id of ['intro', 'device-empty', 'start', 'boards']) $(id).hidden = !!d;
   $('device-info').hidden = !d;
   if (!d) return;
   const sel = $('board');
@@ -306,6 +309,7 @@ function installMode() {
 }
 
 function readyProblem() {
+  if (!SERIAL) return NO_SERIAL;
   if (!state.station) return 'Connect a station by USB to begin.';
   if (state.board.chip !== state.device.chipName) return 'Choose the board that matches the chip.';
   if (!state.release) return 'Choose a version.';
@@ -441,6 +445,17 @@ async function loadReleases() {
   }
   pickDefaultRelease();
   render();
+  renderLatest();
+}
+
+/** The phone layout's latest release: the newest stable one with an image for some board. */
+function renderLatest() {
+  const list = Array.isArray(state.releases) ? state.releases.filter((r) => !r.candidate && BOARDS.some((b) => r.assets.has(fullImageName(b.id, r.version.text)))) : [];
+  $('m-latest').hidden = !list.length;
+  if (!list.length) return;
+  $('m-latest-ver').textContent = list[0].version.text;
+  $('m-latest-date').textContent = formatDate(list[0].date);
+  $('m-latest-link').href = list[0].notes;
 }
 
 // ---- install
@@ -607,26 +622,36 @@ function setTheme(dark) {
 // ---- start
 
 function start() {
-  for (const a of document.querySelectorAll('.guide-core2')) a.href = boardById('core2-v13').docs;
-  for (const a of document.querySelectorAll('.guide-epaper')) a.href = boardById('epaper-1in54-v2').docs;
   setTheme(document.documentElement.getAttribute('data-theme') === 'dark');
   $('theme').addEventListener('click', () => {
     const dark = document.documentElement.getAttribute('data-theme') !== 'dark';
     setTheme(dark);
     try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch { /* private mode */ }
   });
-  if (!('serial' in navigator)) {
-    document.body.classList.add('no-serial');
-    $('notice-unsupported').hidden = false;
-    return;
+  for (const list of document.querySelectorAll('.board-list')) {
+    for (const b of BOARDS) {
+      const li = document.createElement('li');
+      li.innerHTML = `${b.icon}<b></b><span></span>`;
+      li.querySelector('b').textContent = b.name;
+      li.querySelector('span').textContent = `${b.chip} · ${b.flashBytes / MB} MB flash`;
+      if (list.classList.contains('board-cards')) {
+        li.insertAdjacentHTML('beforeend', '<a rel="noopener" target="_blank">Install guide</a>');
+        li.querySelector('a').href = b.docs;
+      }
+      list.append(li);
+    }
   }
-  const list = $('board-list');
-  for (const b of BOARDS) {
-    const li = document.createElement('li');
-    li.innerHTML = `${b.icon}<b></b><span></span>`;
-    li.querySelector('b').textContent = b.name;
-    li.querySelector('span').textContent = `${b.chip} · ${b.flashBytes / MB} MB flash`;
-    list.append(li);
+  if (!SERIAL) {
+    $('serial-notice').hidden = false;
+    $('empty-text').hidden = true;
+    $('boot-hint').hidden = true;
+    for (const id of ['connect-group', 'connect', 'connect-more', 'install']) $(id).title = NO_SERIAL;
+    $('connect').setAttribute('aria-describedby', 'serial-notice');
+    $('copy-url').addEventListener('click', () => {
+      navigator.clipboard.writeText(location.href.split('#')[0])
+        .then(() => { $('copy-url').textContent = 'Link copied'; })
+        .catch(() => { $('copy-url').textContent = location.host; });
+    });
   }
   $('connect').addEventListener('click', () => connect());
   const menu = $('connect-menu');
@@ -682,7 +707,7 @@ function start() {
     logCount = 0;
     $('log-count').textContent = '';
   });
-  navigator.serial.addEventListener('disconnect', (e) => {
+  if (SERIAL) navigator.serial.addEventListener('disconnect', (e) => {
     // while connecting or installing, the Station deals with it (it finds a re-created port again)
     if (!state.port || e.target !== state.port || state.phase === 'installing' || state.phase === 'connecting') return;
     log('The device was unplugged.', true);
