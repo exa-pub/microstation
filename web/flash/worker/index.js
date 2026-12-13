@@ -58,7 +58,7 @@ async function releases(url, env, ctx) {
   const lastGoodKey = new Request(`${url.origin}/api/releases?last-good`);
   if (cache) {
     const hit = await cache.match(key);
-    if (hit) return hit;
+    if (hit) return forBrowser(hit);
   }
   const headers = { accept: 'application/vnd.github+json', 'user-agent': UA, 'x-github-api-version': '2022-11-28' };
   if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
@@ -70,7 +70,7 @@ async function releases(url, env, ctx) {
   }
   if (!upstream || !upstream.ok) {
     const stale = cache && (await cache.match(lastGoodKey));
-    if (stale) return stale;
+    if (stale) return forBrowser(stale);
     return text(502, `GitHub answered ${upstream ? upstream.status : 'nothing'}`);
   }
   const body = JSON.stringify(trimReleases(await upstream.json()));
@@ -78,7 +78,16 @@ async function releases(url, env, ctx) {
   if (cache) {
     ctx.waitUntil(Promise.all([cache.put(key, fresh.clone()), cache.put(lastGoodKey, json(body, LAST_GOOD_TTL))]));
   }
-  return fresh;
+  return forBrowser(fresh);
+}
+
+// The list is cached here, at the edge; the browser asks every time. (A max-age the browser sees
+// is raised by the zone's Browser Cache TTL, hours by default, and a page then misses new
+// releases.)
+function forBrowser(r) {
+  const out = new Response(r.body, r);
+  out.headers.set('cache-control', 'no-cache');
+  return out;
 }
 
 async function asset(url, ctx) {

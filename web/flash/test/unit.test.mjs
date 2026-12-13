@@ -123,13 +123,13 @@ function withFetch(fake, fn) {
 const ctx = { waitUntil() {} };
 const env = { ASSETS: { fetch: async () => new Response('asset') } };
 
-test('worker /api/releases: trimmed, cacheable, with a user agent; 502 when GitHub fails', async () => {
+test('worker /api/releases: trimmed, never cached by the browser, with a user agent; 502 when GitHub fails', async () => {
   const raw = githubReleases(await releaseAssets());
   let seen;
   await withFetch(async (url, init) => { seen = { url: String(url), init }; return new Response(JSON.stringify(raw)); }, async () => {
     const r = await worker.fetch(new Request('https://flash.microstation.ai/api/releases'), env, ctx);
     assert.equal(r.status, 200);
-    assert.match(r.headers.get('cache-control'), /max-age=300/);
+    assert.equal(r.headers.get('cache-control'), 'no-cache');
     const body = await r.json();
     assert.deepEqual(body.map((x) => x.tag_name), ['v0.2.0-rc.2', 'v0.1.0', 'v0.0.9']);
     assert.deepEqual(Object.keys(body[0]).sort(), ['assets', 'prerelease', 'published_at', 'tag_name']);
