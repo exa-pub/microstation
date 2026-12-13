@@ -28,16 +28,16 @@ fn main() {
         ("STATION_SONIC_URL", ""),
         // ---- firmware self-update
         // the version of this image (application descriptor, About, the update check): the
-        // CI sets the release's (`0.3.1`, `0.3.1-g1a2b3c4` for a pull request); a local build
-        // is a development build of the package version. The emulator tests build several
-        // versions from one tree.
+        // CI sets the release's or the candidate's (`0.3.1`, `0.3.1-rc.2`; `0.3.1-g1a2b3c4` for
+        // a pull request); a local build is a development build of the package version. The
+        // emulator tests build several versions from one tree.
         (
             "STATION_FW_VERSION",
             concat!(env!("CARGO_PKG_VERSION"), "-dev"),
         ),
-        // the update manifest; "" = this board's in the latest GitHub Release (platform/update.rs:
-        // https://github.com/exa-pub/microstation/releases/latest/download/manifest-<board>.json),
-        // "off" = no update source
+        // where the update manifests are: a releases URL laid out as GitHub's
+        // (`<url>/latest/download/manifest-<board>.json`, `<url>/download/rc/…`); "" = the
+        // project's GitHub Releases (platform/update.rs), "off" = no update source
         ("STATION_UPDATE_URL", ""),
         // tests: seconds from boot to the first check, seconds a new firmware gets to prove
         // itself ("" = the product's timing), and "1" = panic when started on trial

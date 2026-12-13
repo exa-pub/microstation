@@ -25,7 +25,7 @@
 //!  12  confirmed (0xFF -> 0x00 once the image has proved healthy)
 //!  13  rejected  (0xFF -> reason code when the image is given up)
 //!  14  reported  (0xFF -> 0x00 once the station has recorded the rollback)
-//!  15  0xFF
+//!  15  the version's pre-release rank (0xFF = a release; `crate::Version`)
 //!  16  version of the image (4)
 //!  20  tries allowed (1)   21  expected health level (1)   22  check (2): CRC of the fixed bytes
 //! ```
@@ -214,7 +214,7 @@ impl Entry {
         let max_tries = b[20];
         let used = self.word(8).count_zeros() as u8;
         Some(Trial {
-            version: Version(self.word(16)),
+            version: Version::from_parts(self.word(16), b[15]),
             max_tries,
             expect: b[21],
             used,
@@ -230,7 +230,8 @@ impl Entry {
         match trial {
             Some(t) => {
                 b[4..8].copy_from_slice(&TRIAL_MAGIC);
-                b[16..20].copy_from_slice(&t.version.0.to_le_bytes());
+                b[15] = t.version.rank();
+                b[16..20].copy_from_slice(&t.version.numbers().to_le_bytes());
                 b[20] = t.max_tries.clamp(1, 32);
                 b[21] = t.expect;
                 let check = label_check(&b);
@@ -577,4 +578,29 @@ pub fn activate<F: MultiwriteNorFlash>(
 ) -> Result<(), SlotError> {
     settle(flash, layout, running)?;
     select(flash, layout, running.other(), Some(trial))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_trial_record_keeps_the_pre_release() {
+        let trial = |version| {
+            Entry::compose(
+                7,
+                Some(TrialParams {
+                    version,
+                    max_tries: 3,
+                    expect: 2,
+                }),
+            )
+        };
+        // a release leaves byte 15 erased, as records before pre-releases had it
+        let e = trial(Version::new(1, 5, 0));
+        assert_eq!(e.0[15], 0xFF);
+        assert_eq!(e.trial().unwrap().version, Version::new(1, 5, 0));
+        let rc = Version::rc(1, 5, 0, 4);
+        assert_eq!(trial(rc).trial().unwrap().version, rc);
+    }
 }

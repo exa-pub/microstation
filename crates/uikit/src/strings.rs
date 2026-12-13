@@ -261,6 +261,7 @@ strings! {
     upd_ready: "Ready: restart to update";
     upd_verifying: "Verifying new firmware";
     upd_reinstall: "Re-install";
+    upd_candidates: "Release candidates";
     upd_restart_q: "Restart to update to";
     upd_restart: "Restart";
     upd_later: "Later";

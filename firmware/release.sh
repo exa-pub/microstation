@@ -1,21 +1,21 @@
 #!/bin/sh
-# The release files of one board, as the CI publishes them (.github/workflows/ci.yml,
-# docs/development.md):
+# The release files of one board; the CI publishes all but the application image, with the
+# ELFs of both boards in one zip (.github/workflows/ci.yml, docs/development.md):
 #
 #   ./release.sh BOARD VERSION OUTDIR
 #
 #   BOARD     the board's id (`BoardCaps.id`): core2-v13 or epaper-1in54-v2
-#   VERSION   0.3.1 (a release) or 0.3.1-g1a2b3c4 (a pull request: a development build); a
-#             leading v is dropped
+#   VERSION   0.3.1 (a release), 0.3.1-rc.2 (a candidate) or 0.3.1-g1a2b3c4 (a pull request: a
+#             development build); a leading v is dropped
 #   OUTDIR    receives, with ID the board id and V the version:
 #     ID-V-full.bin   merged image (bootloader, partition table, application): first install,
 #                     written at 0x0 (espflash write-bin 0x0 FILE)
 #     ID-V-app.bin    the application image alone (an OTA slot's contents)
 #     ID-V.gbfw       the update package (tools/fwpack)
 #     ID-V.elf        the program with its symbols, for crash backtraces (addr2line)
-#     manifest-ID.json  the update manifest: what stations find in the latest release
-#                     (.../releases/latest/download/manifest-ID.json); it names the package by
-#                     this release's own URL, which stays valid when a newer release is out
+#     manifest-ID.json  the update manifest: what stations find in the latest release or in
+#                     the rolling `rc` (.../releases/latest/download/manifest-ID.json); it names
+#                     the package by this release's own URL, valid when a newer one is out
 #
 # The build is the production one: this board's default update address (platform/update.rs),
 # nothing from the build machine's environment that tests use.

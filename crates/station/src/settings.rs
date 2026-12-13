@@ -59,6 +59,8 @@ pub struct Settings {
     pub wake: crate::wake::WakeSettings,
     /// "Firmware updates": `fwupdate::Mode` as a number (0 = Automatic, 1 = Ask, 2 = Off).
     pub update_mode: u8,
+    /// "Release candidates" (off by default).
+    pub update_candidates: bool,
     /// Saved networks, most recently used first.
     pub networks: Vec<SavedNetwork>,
 }
@@ -72,6 +74,7 @@ impl Default for Settings {
             utc_offset_min: 0,
             wake: crate::wake::WakeSettings::default(),
             update_mode: 0,
+            update_candidates: false,
             networks: Vec::new(),
         }
     }
@@ -126,6 +129,10 @@ impl Settings {
             if b.len() >= 8 {
                 self.update_mode = fwupdate::Mode::from_u8(b[7]).to_u8();
             }
+            // ... and "Release candidates" (bit 0; a record without it: off)
+            if b.len() >= 9 {
+                self.update_candidates = b[8] & 1 != 0;
+            }
         }
     }
 
@@ -150,6 +157,7 @@ impl Settings {
                     | self.wake.sensitivity.min(2) << 1
                     | (self.wake.message as u8) << 3,
                 self.update_mode,
+                self.update_candidates as u8,
             ],
         )
         .await
@@ -272,6 +280,12 @@ mod tests {
             s.decode_cfg(&[VERSION, 40, 50, 1, 60, 0, 0x81, stored]);
             assert_eq!(s.update_mode, read);
         }
+        // "Release candidates": off unless stored on
+        assert!(!s.update_candidates);
+        s.decode_cfg(&[VERSION, 40, 50, 1, 60, 0, 0x81, 1, 1]);
+        assert!(s.update_candidates && s.update_mode == 1);
+        s.decode_cfg(&[VERSION, 40, 50, 1, 60, 0, 0x81, 1, 0]);
+        assert!(!s.update_candidates);
     }
 
     #[test]

@@ -14,12 +14,11 @@ use embedded_io_async::{ErrorType, Read};
 use fwupdate::image::{CHIP_ESP32, CHIP_ESP32S3};
 use fwupdate::sim::{Power, SimFlash, SimStore, block_on, bootloader, test_image_versioned};
 use fwupdate::{
-    BoardId, BootReport, Config, HttpClient, Identity, Layout, Level, NoPacing, Origin, PageBuf,
-    Region, Response, Updater, Version, boot_check,
+    BoardId, BootReport, Channel, Config, HttpClient, Identity, Layout, Level, NoPacing, Origin,
+    PageBuf, Region, Response, Updater, Version, boot_check,
 };
 
-/// The project's releases (firmware/src/platform/update.rs: `UPDATE_BASE`; firmware/release.sh:
-/// `RELEASES`).
+/// The project's releases (firmware/src/platform/update.rs and firmware/release.sh: `RELEASES`).
 const REPO: &str = "https://github.com/exa-pub/microstation/releases";
 
 const LAYOUT: Layout = Layout {
@@ -37,12 +36,12 @@ const LAYOUT: Layout = Layout {
 };
 
 /// GitHub Releases as the station's HTTP client sees them once it has followed the redirects:
-/// `latest/download/NAME` is the newest release's asset, `download/TAG/NAME` that release's;
-/// ranges are honoured; anything else is a 404.
+/// `latest/download/NAME` is the newest release's asset (never a pre-release's),
+/// `download/TAG/NAME` that release's; ranges are honoured; anything else is a 404.
 #[derive(Default)]
 struct GitHub {
-    /// (tag, assets by name), oldest first.
-    releases: Vec<(String, HashMap<String, Vec<u8>>)>,
+    /// (tag, pre-release, assets by name), oldest first.
+    releases: Vec<(String, bool, HashMap<String, Vec<u8>>)>,
     /// The URLs asked for.
     requests: Vec<String>,
 }
@@ -50,22 +49,29 @@ struct GitHub {
 impl GitHub {
     /// A release with the files of `dir` as its assets, as the CI uploads them.
     fn publish(&mut self, tag: &str, dir: &Path) {
-        let mut assets = HashMap::new();
+        self.publish_as(tag, false, dir);
+    }
+
+    /// A pre-release, or the files of `dir` replacing those of the same name in one (`rc`).
+    fn publish_as(&mut self, tag: &str, pre: bool, dir: &Path) {
+        if !self.releases.iter().any(|r| r.0 == tag) {
+            self.releases.push((tag.to_string(), pre, HashMap::new()));
+        }
+        let assets = &mut self.releases.iter_mut().find(|r| r.0 == tag).unwrap().2;
         for file in std::fs::read_dir(dir).unwrap() {
             let file = file.unwrap().path();
             let name = file.file_name().unwrap().to_str().unwrap().to_string();
             assets.insert(name, std::fs::read(&file).unwrap());
         }
-        self.releases.push((tag.to_string(), assets));
     }
 
     fn asset(&self, url: &str) -> Option<&Vec<u8>> {
         let rest = url.strip_prefix(REPO)?;
         let (tag, name) = match rest.strip_prefix("/latest/download/") {
-            Some(name) => (self.releases.last()?.0.as_str(), name),
+            Some(name) => (self.releases.iter().rfind(|r| !r.1)?.0.as_str(), name),
             None => rest.strip_prefix("/download/")?.split_once('/')?,
         };
-        let (_, assets) = self.releases.iter().find(|r| r.0 == tag)?;
+        let (_, _, assets) = self.releases.iter().find(|r| r.0 == tag)?;
         assets.get(name)
     }
 }
@@ -166,7 +172,7 @@ fn a_station_updates_from_the_latest_github_release() {
     github.publish("v0.3.0", &release(&dir, "0.3.0"));
 
     // each release: per board a package and a manifest that lists it alone, by its own URL
-    let mut names: Vec<_> = github.releases[1].1.keys().cloned().collect();
+    let mut names: Vec<_> = github.releases[1].2.keys().cloned().collect();
     names.sort();
     assert_eq!(
         names,
@@ -294,8 +300,8 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
     let firmware = read("firmware/src/platform/update.rs");
     assert!(
-        firmware.contains(&format!("\"{REPO}/latest/download\""))
-            && firmware.contains(r#""{UPDATE_BASE}/manifest-{}.json", board::CAPS.id"#)
+        firmware.contains(&format!("pub const RELEASES: &str = \"{REPO}\";"))
+            && firmware.contains("channel.manifest_url(releases, board::CAPS.id, &mut url)")
             && firmware.contains("board: board::CAPS.id,"),
         "firmware/src/platform/update.rs: the manifest and the packages by the board's id"
     );
@@ -353,4 +359,94 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         ci.contains(&format!("board: [{ids}]")),
         ".github/workflows/ci.yml: the matrix builds {ids}"
     );
+}
+
+/// The two channels on the releases the CI makes: candidates are pre-releases, their manifests
+/// also in the rolling pre-release `rc`; a promoted candidate is the latest release and goes to
+/// `rc` as well.
+#[test]
+fn candidates_follow_the_rolling_rc_release_and_stable_stations_do_not_see_them() {
+    let dir = workdir("channels");
+    let mut github = GitHub::default();
+    github.publish("v0.2.0", &release(&dir, "0.2.0"));
+    let rc1 = release(&dir, "0.3.0-rc.1");
+    github.publish_as("v0.3.0-rc.1", true, &rc1);
+    github.publish_as("rc", true, &rc1);
+    let url = |channel: Channel| {
+        let mut s = String::new();
+        channel.manifest_url(REPO, "core2-v13", &mut s).unwrap();
+        s
+    };
+    let offer = |github: &mut GitHub, channel: Channel, running: &str| {
+        let mut flash = SimFlash::new(0x40000);
+        flash.load(
+            LAYOUT.slots[0].offset,
+            &test_image_versioned(CHIP_ESP32, 1, 20_000, running),
+        );
+        let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).expect("boots");
+        let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
+        let me = Identity {
+            board: BoardId::new("core2-v13").unwrap(),
+            chip_id: CHIP_ESP32,
+            running: Version::parse(running).unwrap(),
+        };
+        let mut buf = PageBuf::new();
+        block_on(async {
+            let mut up = Updater::open(
+                &mut flash,
+                SimStore::new(Power::new()),
+                LAYOUT,
+                Config::new(me),
+                boot.slot,
+                report,
+            )
+            .await;
+            up.check(github, &url(channel), Origin::Auto, b"device", &mut buf)
+                .await
+                .unwrap()
+                .map(|o| {
+                    (
+                        o.release.version.to_string(),
+                        o.release.url.as_str().to_string(),
+                    )
+                })
+        })
+    };
+    let rc_package = format!("{REPO}/download/v0.3.0-rc.1/core2-v13-0.3.0-rc.1.gbfw");
+    // stable stations see the release only; candidate stations the candidate, by its own URL
+    assert_eq!(
+        offer(&mut github, Channel::Stable, "0.1.0").unwrap().0,
+        "0.2.0"
+    );
+    assert_eq!(
+        offer(&mut github, Channel::Candidates, "0.2.0"),
+        Some(("0.3.0-rc.1".into(), rc_package))
+    );
+    // switched off on the candidate: the release is older, nothing is offered
+    assert_eq!(offer(&mut github, Channel::Stable, "0.3.0-rc.1"), None);
+    // the next candidate, then the promoted release: in `rc` too
+    let rc2 = release(&dir, "0.3.0-rc.2");
+    github.publish_as("v0.3.0-rc.2", true, &rc2);
+    github.publish_as("rc", true, &rc2);
+    assert_eq!(
+        offer(&mut github, Channel::Candidates, "0.3.0-rc.1")
+            .unwrap()
+            .0,
+        "0.3.0-rc.2"
+    );
+    let stable = release(&dir, "0.3.0");
+    github.publish("v0.3.0", &stable);
+    github.publish_as("rc", true, &stable);
+    for (channel, running) in [
+        (Channel::Candidates, "0.3.0-rc.2"),
+        (Channel::Stable, "0.3.0-rc.1"),
+        (Channel::Stable, "0.2.0"),
+    ] {
+        assert_eq!(
+            offer(&mut github, channel, running).unwrap().0,
+            "0.3.0",
+            "{channel:?} from {running}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

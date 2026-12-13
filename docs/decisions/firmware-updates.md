@@ -10,6 +10,9 @@ Stations fetch updates from the project's GitHub Releases, with no host of our o
 https://github.com/exa-pub/microstation/releases/latest/download/manifest-<board>.json
 ```
 
+With "Release candidates" on, `download/rc` replaces `latest/download`
+([channels](release-channels.md)).
+
 `<board>` is the board's id (`BoardCaps.id`): `core2-v13` or `epaper-1in54-v2`. Each release has one manifest per board
 (`firmware/release.sh`), listing that release alone by its versioned URL
 (`.../releases/download/vX.Y.Z/<board>-X.Y.Z.gbfw`): a download begun before a newer release
@@ -50,13 +53,14 @@ end (the first in 2035) are replaced by an ordinary update.
 
 ## Versions
 
-The tag `vX.Y.Z` is the firmware's `X.Y.Z` (About, application descriptor, package header).
-Pull requests build `X.Y.Z-g<sha>`, local builds `<version>-dev`: development builds, never
-published; a station running one does not check by itself ("Check now" still works).
+The tag `vX.Y.Z` (or `vX.Y.Z-rc.N`) is the firmware's version without the `v` (About,
+application descriptor, package header). Channels, ordering and development builds:
+[release-channels.md](release-channels.md).
 
 ## Rollback
 
 A bad release is fixed forward with a new patch release. To stop it from spreading at once,
-mark the previous release as the latest (`gh release edit vPREV --latest`). Stations then find
-the older manifest, and the automatic path does not go back. Stations that already took the bad
+mark the previous release as the latest (`gh release edit vPREV --latest`) and, if `rc` holds
+it, upload the previous manifests there (`gh release upload rc manifest-*.json --clobber`).
+Stations then find the older manifest, and the automatic path does not go back. Stations that already took the bad
 release go back by themselves if it does not prove healthy.

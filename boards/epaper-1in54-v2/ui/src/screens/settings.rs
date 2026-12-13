@@ -230,6 +230,8 @@ pub(crate) fn about_rows(p: &Paper) -> Vec<(String, String, Option<&'static str>
                     Some("Install"),
                 ));
             }
+            let on = if u.candidates { "On" } else { "Off" };
+            rows.push(("Release candidates".into(), on.into(), Some("Change")));
         }
         None => rows.push((format!("Version {}", s.version), String::new(), None)),
     }

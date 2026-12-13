@@ -9,8 +9,8 @@ use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant};
 use fwupdate::{
-    Failed, LastCheck, Mode, Origin, Phase, Progress, Relation, State, StatusText, UpdateError,
-    Version,
+    Channel, Failed, LastCheck, Mode, Origin, Phase, Progress, Relation, State, StatusText,
+    UpdateError, Version,
 };
 use uimodel::{Action, Model, UpdateModel};
 
@@ -50,6 +50,8 @@ pub(crate) struct UpdHub {
     pub view: Cell<Option<View>>,
     /// The Settings choice.
     pub mode: Cell<Mode>,
+    /// "Release candidates": which manifest the next check reads.
+    pub channel: Cell<Channel>,
     /// "Look again": a setting changed, the user asked for something.
     pub poke: Signal<NoopRawMutex, ()>,
     /// Finished ticks that did something (a check answered, a download ended, …).
@@ -86,6 +88,7 @@ impl UpdHub {
         Self {
             view: Cell::new(None),
             mode: Cell::new(Mode::Automatic),
+            channel: Cell::new(Channel::Stable),
             poke: Signal::new(),
             events: Cell::new(0),
             check_now: Cell::new(false),
@@ -140,6 +143,7 @@ impl UpdHub {
                 uimodel::UpdateMode::Ask => Mode::Ask,
                 uimodel::UpdateMode::Off => Mode::Off,
             }),
+            Action::SetUpdateCandidates(on) => self.channel.set(Channel::from_candidates(*on)),
             _ => return false,
         }
         self.poke.signal(());
@@ -225,6 +229,7 @@ impl UpdHub {
                         board: v.board,
                         progress: v.progress,
                         mode: self.mode.get(),
+                        channel: self.channel.get(),
                         last_check: v.last_check,
                     }
                 );
@@ -300,6 +305,9 @@ mod tests {
         assert_eq!((u.restart.get(), u.owner_go.get()), (Some(true), true));
         assert!(u.on_action(&Action::SetUpdateMode(uimodel::UpdateMode::Off)));
         assert_eq!(u.mode.get(), Mode::Off);
+        assert_eq!(u.channel.get(), Channel::Stable);
+        assert!(u.on_action(&Action::SetUpdateCandidates(true)));
+        assert_eq!(u.channel.get(), Channel::Candidates);
         // requests of the bot: in flight until the last one has ended
         u.bot_request(true);
         u.bot_request(true);

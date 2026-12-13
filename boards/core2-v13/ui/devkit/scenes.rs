@@ -648,6 +648,7 @@ pub fn update(state: UpdateState) -> UpdateModel {
         board: "M5Stack Core2 v1.3".into(),
         slot: "ota_0".into(),
         mode: UpdateMode::Automatic,
+        candidates: false,
         state,
         reinstall: false,
     }
@@ -1427,6 +1428,19 @@ pub const SCENES: &[Scene] = &[
                 ..update(UpdateState::Failed(
                     "Last update failed: 1.5.0 did not start properly".into(),
                 ))
+            })));
+            s.select_text("About");
+        },
+    },
+    Scene {
+        name: "about_candidates",
+        build: |s| {
+            // A release candidate that follows the candidates.
+            open_settings(s);
+            s.model(Model::Update(Some(UpdateModel {
+                version: "1.5.0-rc.2".into(),
+                candidates: true,
+                ..update(UpdateState::UpToDate)
             })));
             s.select_text("About");
         },

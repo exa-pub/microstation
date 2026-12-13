@@ -29,8 +29,9 @@ Add `-p <port>` (espflash) or `--port <port>` (esptool) if more than one serial 
 present. The tools reset the board into its download mode by themselves. The board restarts
 into MicroStation when the write is done.
 
-Writing the full image replaces everything on the flash, including saved WiFi networks and
-the sign-in. Do it again only to reinstall from scratch.
+The image ends where the application ends: saved WiFi networks, the sign-in and the files lie
+beyond it and survive a later full-image flash. To start from scratch, erase the flash first
+(`espflash erase-flash`).
 
 ## First start
 
@@ -55,7 +56,8 @@ The power button on the left side switches the board on with a short press and o
 
 The station checks the latest GitHub release every 12 hours; Settings → About shows the version and
 "Check now". Updates install into the second app slot and roll back by themselves if the new
-firmware does not start.
+firmware does not start. "Release candidates" there also takes pre-releases
+([channels](../decisions/release-channels.md)).
 
 ## Troubleshooting
 

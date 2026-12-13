@@ -16,6 +16,7 @@
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
+pub mod channel;
 pub mod crc;
 pub mod health;
 pub mod image;
@@ -33,6 +34,7 @@ pub mod status;
 pub mod updater;
 pub mod version;
 
+pub use channel::{Channel, RC_RELEASE};
 pub use health::{HealthConfig, HealthMonitor, Level, Verdict};
 pub use install::{FlashOp, NoPacing, Pacer, PageBuf, Step};
 pub use manifest::{ManifestError, Release, Url, rollout_bucket};
@@ -47,7 +49,7 @@ pub use updater::{
     Approved, Config, ConfirmInstall, HttpClient, InstallRequest, Offer, Progress, Response,
     TrialInfo, UpdateError, Updater,
 };
-pub use version::Version;
+pub use version::{Rank, Version};
 
 #[cfg(feature = "std")]
 mod std_errors {

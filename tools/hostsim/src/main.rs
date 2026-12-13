@@ -47,8 +47,9 @@ usage:
                                    the setting `build.url` is absent
       --fw VERSION                 the station can update itself: a firmware flash chip with
                                    VERSION (1.4.0) in its first slot
-      --update-url URL             the update manifest (default with --fw: the mock network's
-                                   http://update.sim/fw/BOARD/manifest.json, see `fw-publish`)
+      --update-url URL             the update manifest, whatever the channel (default with --fw:
+                                   the mock network's http://update.sim/fw/BOARD/manifest.json and
+                                   .../fw/BOARD/rc/manifest.json for candidates, see `fw-publish`)
       --log                        print the station's log to stderr
   hostsim qr FILE.png              print the contents of the QR code in a screenshot
   hostsim find-text FILE.png TEXT  print where TEXT is in a screenshot: x y w h per line
@@ -344,14 +345,16 @@ fn run(o: Opts) -> Result<u8, String> {
             return Err(format!("--fw wants a version like 1.4.0, got {version:?}"));
         }
         world.fw_install(version);
-        cfg.update.url = match &o.update_url {
-            Some(url) => leak(url),
+        let board = stationsim::board_id(&world.caps);
+        match &o.update_url {
+            Some(url) => cfg.update.url = leak(url),
             // (the mock network serves what `fw-publish` put there)
-            None => leak(&format!(
-                "http://update.sim/fw/{}/manifest.json",
-                stationsim::board_id(&world.caps)
-            )),
-        };
+            None => {
+                cfg.update.url = leak(&format!("http://update.sim/fw/{board}/manifest.json"));
+                cfg.update.candidates_url =
+                    leak(&format!("http://update.sim/fw/{board}/rc/manifest.json"));
+            }
+        }
     } else if o.update_url.is_some() {
         return Err("--update-url needs --fw (a station that can update itself)".into());
     }

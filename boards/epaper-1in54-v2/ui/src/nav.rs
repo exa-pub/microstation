@@ -429,6 +429,13 @@ impl Paper {
                         Some("Check") => self.emit(Action::UpdateCheckNow),
                         Some("Restart") => self.emit(Action::UpdateRestart(true)),
                         Some("Install") => self.emit(Action::UpdateReinstall),
+                        Some("Change") => {
+                            if let Some(u) = &mut self.data.update {
+                                u.candidates = !u.candidates;
+                                let on = u.candidates;
+                                self.emit(Action::SetUpdateCandidates(on));
+                            }
+                        }
                         _ => {}
                     },
                 }

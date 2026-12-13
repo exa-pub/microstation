@@ -615,6 +615,8 @@ pub struct UpdateModel {
     pub slot: String,
     /// When updates are installed (Settings → "Firmware updates").
     pub mode: UpdateMode,
+    /// "Release candidates": the station also takes pre-releases (off by default).
+    pub candidates: bool,
     /// What the updater is doing.
     pub state: UpdateState,
     /// Offer "Re-install <version>" on About (a check found nothing newer).
@@ -1205,6 +1207,9 @@ pub enum Action {
     /// Change when updates are installed: apply and persist it. The UI
     /// already shows the new value.
     SetUpdateMode(UpdateMode),
+    /// Switch "Release candidates": apply and persist it; it counts from
+    /// the next check. The UI already shows the new value.
+    SetUpdateCandidates(bool),
     /// Answer to [`UpdateQuestion::Install`] (`true` = install).
     InstallAnswer(bool),
     /// "OK" on an [`UpdateQuestion::Notice`].

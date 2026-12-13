@@ -1,12 +1,19 @@
-# CI: version → host tests and the firmware of both boards in parallel → release (push to main
-# only, once everything has passed): tag, GitHub Release (stations update from its assets), the
-# WiFi page.
+# CI: version → host tests and the firmware of both boards in parallel → publish, once
+# everything has passed. Two release channels (docs/decisions/release-channels.md):
 #
-# Version = latest vX.Y.Z tag + bump based on conventional commits since that tag:
-#   `type!:` / `BREAKING CHANGE:` → major (minor before 1.0), `feat:` → minor, anything else → patch.
-# No tags yet → v0.1.0. Pull requests get a -g<sha> suffix: a development build, never released
-# and never offered as an update (the station does not check by itself when it runs one).
-# The firmware shows the version without the v (About, `uname`); the tag keeps it.
+# * Push to main → a release candidate `vX.Y.Z-rc.N` (job `candidate`): tag, GitHub
+#   pre-release, and the manifests of the rolling pre-release `rc` (what stations with
+#   "Release candidates" on look at; never marked latest).
+# * "Run workflow" (workflow_dispatch) → promote a candidate (job `promote`): input its tag, the
+#   newest by default. Its commit is tested and built again as `vX.Y.Z` (same code, same build
+#   time; only the version differs), published as the latest release, given to `rc` too unless a
+#   later candidate is out, and the WiFi page is deployed.
+#
+# X.Y.Z = the last stable tag vX.Y.Z + a bump from the conventional commits since then:
+#   `type!:` / `BREAKING CHANGE:` → major (minor before 1.0), `feat:` → minor, anything else →
+#   patch. No stable tag yet → 0.1.0. N = the highest rc number of X.Y.Z + 1.
+# Pull requests get X.Y.Z-g<sha>: a development build, never released; the station does not
+# check for updates by itself when it runs one. The firmware shows the version without the v.
 #
 # Not run here: the emulator suites (tests/run.sh: m5emu with the station's patches, minutes to
 # hours; run once per release cut, docs/development.md), the slow host suites (`host.py all`)
@@ -19,6 +26,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      rc:
+        description: Promote this release candidate (vX.Y.Z-rc.N); empty = the newest
+        required: false
+        default: ""
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -43,6 +56,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      # the commit to build: the candidate's on promote, empty = the event's own
+      ref: ${{ steps.version.outputs.ref }}
+      # the stable release the notes of a promoted one start from
+      notes_from: ${{ steps.version.outputs.notes_from }}
+      # this version's manifests go to the rolling release `rc` (nothing newer is out)
+      rc_manifests: ${{ steps.version.outputs.rc_manifests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,44 +72,89 @@ jobs:
         shell: bash
         env:
           PR_SHA: ${{ github.event.pull_request.head.sha }}
+          RC_INPUT: ${{ inputs.rc }}
         run: |
           set -euo pipefail
-          semver_re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
-          glob='v[0-9]*.[0-9]*.[0-9]*'
+          stable_re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+          rc_re='^v([0-9]+)\.([0-9]+)\.([0-9]+)-rc\.([0-9]+)$'
+          fail() { echo "::error::$1"; exit 1; }
+          stable_tags() { git tag --list 'v*' | grep -E "$stable_re" | sort -V || true; }
+          rc_tags() { git tag --list 'v*-rc.*' | grep -E "$rc_re" | sort -V || true; }
+          newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
+          ref="" notes_from=""
 
-          # Re-run of an already released commit: keep its version.
-          version="$(git tag --points-at HEAD --list "$glob" | grep -E "$semver_re" | sort -V | tail -n1 || true)"
-
-          if [ -z "$version" ]; then
-            base="$(git describe --tags --abbrev=0 --match "$glob" --exclude '*-*' HEAD 2>/dev/null || true)"
-            if [[ "$base" =~ $semver_re ]]; then
-              major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
-              subjects="$(git log --format=%s "$base..HEAD")"
-              bodies="$(git log --format=%b "$base..HEAD")"
-              if grep -qiE '^[a-z]+(\([^)]*\))?!:' <<<"$subjects" || grep -qE '^BREAKING[ -]CHANGE:' <<<"$bodies"; then
-                if [ "$major" -eq 0 ]; then version="v0.$((minor + 1)).0"; else version="v$((major + 1)).0.0"; fi
-              elif grep -qiE '^feat(\([^)]*\))?:' <<<"$subjects"; then
-                version="v$major.$((minor + 1)).0"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || fail "promote runs on main"
+            rc="${RC_INPUT:-$(rc_tags | tail -n1)}"
+            [[ "$rc" =~ $rc_re ]] || fail "not a release candidate tag: '$rc'"
+            core="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            ref="$(git rev-parse -q --verify "refs/tags/$rc^{commit}")" || fail "no tag $rc"
+            released="$(git rev-parse -q --verify "refs/tags/$core^{commit}" || true)"
+            [ -z "$released" ] || [ "$released" = "$ref" ] || fail "$core is already released from another commit"
+            last="$(stable_tags | grep -vxF "$core" | tail -n1 || true)"
+            [ -z "$last" ] || newer "$core" "$last" || fail "$core is not newer than the latest release $last"
+            # the same build as the candidate: its toolchain pins are this workflow's
+            pins='^  (ESPUP_VERSION|ESPUP_SHA256|ESP_TOOLCHAIN|ESPFLASH_VERSION|ESPFLASH_SHA256):'
+            diff <(git show "$ref:.github/workflows/ci.yml" | grep -E "$pins") \
+              <(grep -E "$pins" .github/workflows/ci.yml) || fail "the toolchain pins changed since $rc: promote a later candidate"
+            version="$core" notes_from="$last"
+            # `rc` gets the release unless a candidate of a later version is out
+            newest="$(rc_tags | tail -n1)"
+            if newer "${newest%-rc.*}" "$core"; then rc_manifests=false; else rc_manifests=true; fi
+            echo "### Promote \`$rc\` → \`$version\` (commit \`${ref:0:7}\`)" >>"$GITHUB_STEP_SUMMARY"
+          else
+            # Re-run of a commit that already has its candidate: keep its version.
+            version=""
+            [ -n "$PR_SHA" ] || version="$(git tag --points-at HEAD --list 'v*-rc.*' | grep -E "$rc_re" | sort -V | tail -n1 || true)"
+            if [ -z "$version" ]; then
+              base="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' HEAD 2>/dev/null || true)"
+              if [[ "$base" =~ $stable_re ]]; then
+                major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+                subjects="$(git log --format=%s "$base..HEAD")"
+                bodies="$(git log --format=%b "$base..HEAD")"
+                if grep -qiE '^[a-z]+(\([^)]*\))?!:' <<<"$subjects" || grep -qE '^BREAKING[ -]CHANGE:' <<<"$bodies"; then
+                  if [ "$major" -eq 0 ]; then core="v0.$((minor + 1)).0"; else core="v$((major + 1)).0.0"; fi
+                elif grep -qiE '^feat(\([^)]*\))?:' <<<"$subjects"; then
+                  core="v$major.$((minor + 1)).0"
+                else
+                  core="v$major.$minor.$((patch + 1))"
+                fi
               else
-                version="v$major.$minor.$((patch + 1))"
+                core="v0.1.0"
               fi
-            else
-              version="v0.1.0"
+              if [ -n "$PR_SHA" ]; then
+                version="$core-g${PR_SHA:0:7}"
+              else
+                n="$(rc_tags | sed -n "s/^${core//./\\.}-rc\.//p" | sort -n | tail -n1)"
+                n=$(( ${n:-0} + 1 ))
+                # (the firmware orders rc.1 to rc.254)
+                [ "$n" -le 254 ] || fail "$core has 254 candidates: promote one"
+                version="$core-rc.$n"
+              fi
             fi
+            # a re-run must not put an older candidate back into `rc`
+            rc_manifests=true
+            if [[ "$version" =~ $rc_re ]]; then
+              newest="$(rc_tags | tail -n1)"
+              if [ -n "$newest" ] && newer "$newest" "$version"; then rc_manifests=false; fi
+              if git rev-parse -q --verify "refs/tags/${version%-rc.*}" >/dev/null; then rc_manifests=false; fi
+            fi
+            echo "### Version: \`$version\`" >>"$GITHUB_STEP_SUMMARY"
           fi
 
-          if [ -n "$PR_SHA" ]; then
-            version="$version-g${PR_SHA:0:7}"
-          fi
-
-          echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "### Version: \`$version\`" >>"$GITHUB_STEP_SUMMARY"
+          {
+            echo "version=$version"
+            echo "ref=$ref"
+            echo "notes_from=$notes_from"
+            echo "rc_manifests=$rc_manifests"
+          } >>"$GITHUB_OUTPUT"
 
   # The host tests of every crate and tool (quick tier) in three parallel parts balanced by build
   # time (tests/host.py shard), the WiFi page's end-to-end test and the documentation check (part
   # 1). Compiling is most of the time: sccache keeps every crate's compiled output in the Actions
   # cache, keyed by its inputs, so a run rebuilds only what changed, also after a failed run.
   test:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.ref }}
           persist-credentials: false
 
       - name: Rust toolchain
@@ -134,8 +199,8 @@ jobs:
         run: sccache --show-stats
 
   # The production firmware of each board: full image (first install), application image,
-  # update package and its manifest (the station's, in the latest release), and the ELF for
-  # crash backtraces.
+  # update package and its manifest (what stations read from the latest release or from `rc`),
+  # and the ELF for crash backtraces.
   firmware:
     needs: version
     strategy:
@@ -147,6 +212,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.ref }}
           persist-credentials: false
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -212,7 +278,8 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  release:
+  # Push to main: the release candidate.
+  candidate:
     needs: [version, test, firmware]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: release
@@ -220,9 +287,65 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write # tag and GitHub Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: firmware-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Release assets
+        run: |
+          set -euo pipefail
+          # the full images, the update packages and manifests, both boards' ELFs in one archive
+          # (the application images stay out: the packages carry them)
+          rm -f dist/*-app.bin
+          (cd dist && zip -q -m "debug-symbols-${VERSION#v}.zip" -- *.elf && sha256sum -- * > checksums.txt)
+          ls -l dist/
+
+      - name: GitHub pre-release
+        run: |
+          set -euo pipefail
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists, skipping."
+            exit 0
+          fi
+          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" \
+            --generate-notes --prerelease --latest=false
+          echo "### Pre-release \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: The rolling release rc
+        if: needs.version.outputs.rc_manifests == 'true'
+        run: |
+          set -euo pipefail
+          # its manifests only; they name the packages by their own release's URL
+          gh release view rc >/dev/null 2>&1 || gh release create rc --target "$GITHUB_SHA" \
+            --title "Release candidates" --prerelease --latest=false \
+            --notes "The update manifests of the newest build, candidate or release (docs/decisions/release-channels.md)."
+          gh release upload rc dist/manifest-*.json --clobber
+          echo "### \`rc\` → \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
+
+  # "Run workflow": a candidate becomes the release.
+  promote:
+    needs: [version, test, firmware]
+    if: github.event_name == 'workflow_dispatch'
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # tag and GitHub Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.ref }}
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -231,20 +354,39 @@ jobs:
           path: dist/
           merge-multiple: true
 
-      - name: GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
+      - name: Release assets
         run: |
           set -euo pipefail
-          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # the full images, the update packages and manifests, both boards' ELFs in one archive
+          # (the application images stay out: the packages carry them)
+          rm -f dist/*-app.bin
+          (cd dist && zip -q -m "debug-symbols-${VERSION#v}.zip" -- *.elf && sha256sum -- * > checksums.txt)
+          ls -l dist/
+
+      - name: GitHub Release
+        env:
+          REF: ${{ needs.version.outputs.ref }}
+          NOTES_FROM: ${{ needs.version.outputs.notes_from }}
+        run: |
+          set -euo pipefail
+          if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release $VERSION already exists, skipping."
             exit 0
           fi
-          (cd dist && sha256sum -- * > checksums.txt)
-          gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --latest
+          gh release create "$VERSION" dist/* --target "$REF" --title "$VERSION" \
+            --generate-notes ${NOTES_FROM:+--notes-start-tag "$NOTES_FROM"} --latest
           echo "### Released \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: The rolling release rc
+        if: needs.version.outputs.rc_manifests == 'true'
+        run: |
+          set -euo pipefail
+          # its manifests only; they name the packages by their own release's URL
+          gh release view rc >/dev/null 2>&1 || gh release create rc --target "$GITHUB_SHA" \
+            --title "Release candidates" --prerelease --latest=false \
+            --notes "The update manifests of the newest build, candidate or release (docs/decisions/release-channels.md)."
+          gh release upload rc dist/manifest-*.json --clobber
+          echo "### \`rc\` → \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Deploy the WiFi page
         env:

@@ -227,12 +227,12 @@ impl Default for IdleConfig {
 /// on a station whose platform hands over [`crate::UpdateParts`].
 #[derive(Debug, Clone)]
 pub struct UpdateConfig {
-    /// The update manifest (`https://…/manifest.json`); empty = no update source (packages
-    /// can still be installed from a file).
+    /// The update manifest of stable releases (`https://…/manifest.json`); empty = no update
+    /// source (packages can still be installed from a file).
     pub url: &'static str,
-    /// The source is asked on the schedule (Automatic and Ask). `false` for a development
-    /// build (`fwupdate::Version::is_development`): only "Check now" asks it.
-    pub auto_check: bool,
+    /// The manifest of release candidates ("Release candidates" on); empty = `url` whatever
+    /// the setting.
+    pub candidates_url: &'static str,
     /// When the update source is asked.
     pub schedule: ScheduleConfig,
     /// When a new firmware counts as healthy.
@@ -249,11 +249,21 @@ pub struct UpdateConfig {
     pub restart_notice: Duration,
 }
 
+impl UpdateConfig {
+    /// The manifest the station reads on `channel`.
+    pub fn manifest(&self, channel: fwupdate::Channel) -> &'static str {
+        match channel {
+            fwupdate::Channel::Candidates if !self.candidates_url.is_empty() => self.candidates_url,
+            _ => self.url,
+        }
+    }
+}
+
 impl Default for UpdateConfig {
     fn default() -> Self {
         Self {
             url: "",
-            auto_check: true,
+            candidates_url: "",
             schedule: ScheduleConfig::default(),
             health: HealthConfig::default(),
             idle: IdleConfig::default(),

@@ -69,6 +69,8 @@ enum Ab {
     /// What the updater is doing (activatable when an update is ready).
     State,
     Reinstall,
+    /// The switch "Release candidates".
+    Candidates,
     /// Row `n` of `Settings::about_rows`.
     Info(usize),
 }
@@ -206,19 +208,20 @@ impl Settings {
     }
 
     /// The rows of the About page while the station can update itself.
-    fn about_items(&self) -> Option<([Ab; 8], usize)> {
+    fn about_items(&self) -> Option<([Ab; 9], usize)> {
         let u = self.update.as_ref()?;
         let all = [
             Some(Ab::Version),
             Some(Ab::Check),
             (u.state != UpdateState::Idle).then_some(Ab::State),
             u.reinstall.then_some(Ab::Reinstall),
+            Some(Ab::Candidates),
             Some(Ab::Info(1)),
             Some(Ab::Info(2)),
             Some(Ab::Info(3)),
             Some(Ab::Info(4)),
         ];
-        let mut v = [Ab::Version; 8];
+        let mut v = [Ab::Version; 9];
         let mut n = 0;
         for a in all.into_iter().flatten() {
             v[n] = a;
@@ -530,7 +533,10 @@ impl Screen for Settings {
                 }
             }
             id if id >= Z_ROW && self.page == Page::About => {
-                let (Some(u), Some((items, n))) = (&self.update, self.about_items()) else {
+                let Some((items, n)) = self.about_items() else {
+                    return Out::NONE;
+                };
+                let Some(u) = self.update.as_mut() else {
                     return Out::NONE;
                 };
                 match items[..n].get((id - Z_ROW) as usize) {
@@ -538,6 +544,10 @@ impl Screen for Settings {
                     Some(Ab::Reinstall) => Out::act(Action::UpdateReinstall),
                     Some(Ab::State) if matches!(u.state, UpdateState::Ready { .. }) => {
                         Out::act(Action::UpdateRestart(true))
+                    }
+                    Some(Ab::Candidates) => {
+                        u.candidates = !u.candidates;
+                        Out::act(Action::SetUpdateCandidates(u.candidates))
                     }
                     _ => Out::HANDLED,
                 }
@@ -1020,6 +1030,15 @@ impl Screen for Settings {
                                 Ab::Reinstall => {
                                     rw.title = &again;
                                     rw.trail = Some((Icon::Download, th.text_dim));
+                                }
+                                Ab::Candidates => {
+                                    rw.title = t.upd_candidates;
+                                    let on = if u.candidates { t.set_on } else { t.set_off };
+                                    if r.w < 260 {
+                                        rw.sub = on;
+                                    } else {
+                                        rw.value = on;
+                                    }
                                 }
                                 Ab::Info(j) => {
                                     self.about_rows(env, &mut |k, name, v| {

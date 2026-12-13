@@ -3,9 +3,9 @@
 
 use core::fmt;
 
-use crate::Version;
 use crate::state::Phase;
 use crate::updater::Progress;
+use crate::{Channel, Version};
 
 /// The Settings choice "Firmware updates".
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -120,6 +120,7 @@ pub enum LastCheck {
 /// board: core2-v13
 /// slot: ota_0
 /// mode: automatic
+/// channel: stable
 /// state: downloading 1.5.0 (43%)
 /// last_check: update 1.5.0 available
 /// last_failed: 1.4.9 did not start properly
@@ -129,6 +130,7 @@ pub struct StatusText<'a> {
     pub board: &'a str,
     pub progress: Progress,
     pub mode: Mode,
+    pub channel: Channel,
     pub last_check: LastCheck,
 }
 
@@ -156,6 +158,7 @@ impl fmt::Display for StatusText<'_> {
                 Mode::Off => "off",
             }
         )?;
+        writeln!(f, "channel: {}", self.channel.label())?;
         f.write_str("state: ")?;
         let target = p.target.unwrap_or(Version::NONE);
         match (p.trial, p.phase) {
@@ -248,11 +251,12 @@ mod tests {
                 }),
             },
             mode: Mode::Automatic,
+            channel: Channel::Stable,
             last_check: LastCheck::Available(Version::new(1, 5, 0)),
         };
         assert_eq!(
             s.to_string(),
-            "version: 1.4.0\nboard: core2-v13\nslot: ota_0\nmode: automatic\n\
+            "version: 1.4.0\nboard: core2-v13\nslot: ota_0\nmode: automatic\nchannel: stable\n\
              state: downloading 1.5.0 (43%)\nlast_check: update 1.5.0 available\n\
              last_failed: 1.4.9 did not start properly\n"
         );
@@ -265,10 +269,13 @@ mod tests {
         });
         s.progress.failed = None;
         s.mode = Mode::Off;
+        s.channel = Channel::Candidates;
+        s.progress.running = Version::rc(1, 5, 0, 2);
         s.last_check = LastCheck::Never;
         let text = s.to_string();
         assert!(text.contains("state: verifying the new firmware (boot 1 of 3)"));
         assert!(text.contains("mode: off") && !text.contains("last_failed"));
+        assert!(text.contains("version: 1.5.0-rc.2\n") && text.contains("channel: candidates\n"));
         assert_eq!(percent(0, 0), 0);
         assert_eq!(percent(4_000_000, 4_000_000), 100);
         assert_eq!(percent(u32::MAX, u32::MAX), 100);
