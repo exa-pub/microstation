@@ -12,7 +12,7 @@ Start with [docs/architecture.md](docs/architecture.md) and
   building firmware. `firmware/rust-toolchain.toml` pins rustc 1.97
   ([why](docs/decisions/esp-hal-pinned.md)).
 - **espflash** 4.x; **cmake** and **ninja** (MbedTLS is built from source).
-- **Stable Rust** for host crates and tools, **python3** for tests, **node** for `web/wifi`.
+- **Stable Rust** for host crates and tools, **python3** for tests, **node** for `web/wifi` and `web/flash` (whose tests also need Chrome or Chromium).
 
 ## Build
 

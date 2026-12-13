@@ -1,37 +1,30 @@
 # Install on the M5Stack Core2 v1.3
 
+> **Recommended:** install from [flash.microstation.ai](https://flash.microstation.ai) in Chrome or
+> Edge. This page covers installing by hand.
+
 ## What you need
 
 - An M5Stack Core2 **v1.3** (with the AXP192 power chip; v1.1 has another one and does not
   run this firmware) and a USB-C data cable.
-- A computer with [espflash](https://github.com/esp-rs/espflash) (`cargo install espflash`) or
-  Espressif's `esptool`.
+- A computer with [espflash](https://github.com/esp-rs/espflash) or esptool.
 - A 2.4 GHz WiFi network (WPA/WPA2/WPA3-Personal), a phone with a browser, and a Grok account
   with bots.
 
-## Get the image
+## Install by hand
 
-Download `core2-v13-V-full.bin` (V: the version) from the latest release on the
-[Releases page](https://github.com/exa-pub/microstation/releases) and check it against
-`checksums.txt`. It is a merged image: the bootloader, the partition table and the application.
-
-## Flash it
-
-Connect the Core2 by USB and write the image at offset 0:
+Download `core2-v13-V-full.bin` (V: the version) from the
+[Releases page](https://github.com/exa-pub/microstation/releases), check it against
+`checksums.txt` and write it at offset 0:
 
 ```sh
 espflash write-bin 0x0 core2-v13-V-full.bin
-# or
 esptool.py --chip esp32 write_flash 0x0 core2-v13-V-full.bin
 ```
 
 Add `-p <port>` (espflash) or `--port <port>` (esptool) if more than one serial port is
-present. The tools reset the board into its download mode by themselves. The board restarts
-into MicroStation when the write is done.
-
-The image ends where the application ends: saved WiFi networks, the sign-in and the files lie
-beyond it and survive a later full-image flash. To start from scratch, erase the flash first
-(`espflash erase-flash`).
+present. The image ends before the partition with the saved networks and the sign-in, so they
+stay; `espflash erase-flash` first starts from scratch.
 
 ## First start
 
@@ -61,7 +54,7 @@ firmware does not start. "Release candidates" there also takes pre-releases
 
 ## Troubleshooting
 
-- **Nothing happens after the flash:** press the reset button on the bottom of the board, or
+- **Nothing happens after the install:** press the reset button on the bottom of the board, or
   unplug and replug USB.
 - **The station does not hear the password:** turn the phone's volume up and hold it closer.
   In a noisy room, use the page's "classic sound" link.

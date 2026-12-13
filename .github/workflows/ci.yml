@@ -3,7 +3,8 @@
 #
 # * Push to main → a release candidate `vX.Y.Z-rc.N` (job `candidate`): tag, GitHub
 #   pre-release, and the manifests of the rolling pre-release `rc` (what stations with
-#   "Release candidates" on look at; never marked latest).
+#   "Release candidates" on look at; never marked latest), and the installer
+#   flash.microstation.ai is deployed (it lists the releases itself).
 # * "Run workflow" (workflow_dispatch) → promote a candidate (job `promote`): input its tag, the
 #   newest by default. Its commit is tested and built again as `vX.Y.Z` (same code, same build
 #   time; only the version differs), published as the latest release, given to `rc` too unless a
@@ -150,9 +151,9 @@ jobs:
           } >>"$GITHUB_OUTPUT"
 
   # The host tests of every crate and tool (quick tier) in three parallel parts balanced by build
-  # time (tests/host.py shard), the WiFi page's end-to-end test and the documentation check (part
-  # 1). Compiling is most of the time: sccache keeps every crate's compiled output, keyed by its
-  # inputs, in a local directory that each part carries from run to run as one Actions cache
+  # time (tests/host.py shard), the WiFi and installer pages' tests and the documentation check
+  # (part 1). Compiling is most of the time: sccache keeps every crate's compiled output, keyed by
+  # its inputs, in a local directory that each part carries from run to run as one Actions cache
   # archive (one download instead of a request per object), saved also after a failed run.
   test:
     needs: version
@@ -202,6 +203,10 @@ jobs:
       - name: WiFi page (wasm build, node encoder, Rust receiver)
         if: matrix.shard == '1/3'
         run: web/wifi/test/run.sh
+
+      - name: Installer page (unit tests; the page in headless Chrome against a fake board)
+        if: matrix.shard == '1/3'
+        run: web/flash/test/run.sh
 
       - name: Compiler cache
         if: always()
@@ -343,6 +348,21 @@ jobs:
             --notes "The update manifests of the newest build, candidate or release (docs/decisions/release-channels.md)."
           gh release upload rc dist/manifest-*.json --clobber
           echo "### \`rc\` → \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
+
+      # the installer lists the releases itself; it goes live with every merge
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          persist-credentials: false
+
+      - name: Deploy the installer (flash.microstation.ai)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npm install --global --no-fund --no-audit "wrangler@$WRANGLER_VERSION"
+          WRANGLER=wrangler src/web/flash/deploy.sh
 
   # "Run workflow": a candidate becomes the release.
   promote:

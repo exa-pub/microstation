@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Install the MicroStation firmware on an M5Stack Core2 or a Waveshare ESP32-S3 e-paper board from Chrome or Edge.">
+<title>MicroStation Flasher</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<script src="js/theme.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<!-- no Web Serial, or a window too narrow: one notice instead of the tool -->
+<div class="screen-notice" id="notice-unsupported" hidden>
+  <div class="notice-box">
+    <svg class="notice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="1.5"/><path d="M8 20h8M12 16.5V20"/></svg>
+    <h1>MicroStation Flasher needs Chrome or Edge on a computer</h1>
+    <p>It writes the firmware over Web Serial, which this browser does not offer. Firefox, Safari and browsers on phones and tablets lack it.</p>
+    <p class="notice-alt">To install without a browser, use esptool or espflash: see the guide for the <a class="guide-core2" href="#">M5Stack Core2</a> or the <a class="guide-epaper" href="#">Waveshare e-paper board</a>.</p>
+  </div>
+</div>
+<div class="screen-notice narrow-notice">
+  <div class="notice-box">
+    <svg class="notice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="1.5"/><path d="M8 20h8M12 16.5V20M7 10.25h10M7 10.25l2-2M7 10.25l2 2M17 10.25l-2-2M17 10.25l-2 2"/></svg>
+    <h1>MicroStation Flasher needs Chrome or Edge on a computer</h1>
+    <p>Make the window at least 960 pixels wide. Phones and tablets cannot flash a station.</p>
+    <p class="notice-alt">To install without a browser, use esptool or espflash: see the guide for the <a class="guide-core2" href="#">M5Stack Core2</a> or the <a class="guide-epaper" href="#">Waveshare e-paper board</a>.</p>
+  </div>
+</div>
+
+<div class="window" id="app">
+  <header class="titlebar">
+    <div class="app-title">
+      <svg class="logo" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="4" fill="currentColor"/><path d="M5 8.5v3M8.3 6v8M11.7 7.5v5M15 9v2" stroke="var(--logo-ink)" stroke-width="1.9" stroke-linecap="round"/></svg>
+      <span>MicroStation Flasher</span>
+    </div>
+    <div class="titlebar-right">
+      <div class="conn" id="conn" data-state="none" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="conn-text">No device</span></div>
+      <div class="split" id="connect-group">
+        <button class="btn split-main" id="connect" type="button">Connect…</button>
+        <button class="btn icon split-more" id="connect-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="connect-menu" aria-label="More ways to connect">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+        </button>
+        <div class="menu" id="connect-menu" role="menu" hidden>
+          <button class="menu-item" id="connect-noreset" type="button" role="menuitem">
+            <b>Connect without reset</b>
+            <span>For a board held in download mode: BOOT pressed while plugging it in</span>
+          </button>
+        </div>
+      </div>
+      <button class="btn icon" id="theme" type="button" aria-label="Switch to dark theme" title="Theme">
+        <svg class="i-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z"/></svg>
+        <svg class="i-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar" aria-labelledby="device-head">
+      <div class="pane-head"><h2 id="device-head">Device</h2></div>
+
+      <div class="device-empty" id="device-empty">
+        <p class="empty-title">No device connected</p>
+        <p class="empty-text">Plug the station into this computer with a USB-C data cable, then choose <b>Connect</b>. The board is recognised by its chip.</p>
+        <div class="sub-head">Supported boards</div>
+        <ul class="board-list" id="board-list"></ul>
+        <p class="empty-text side-hint">E-paper board not answering? Hold BOOT while you plug it in, release it, then choose <b>Connect without reset</b> from the menu next to <b>Connect</b>.</p>
+      </div>
+
+      <div class="device-info" id="device-info" hidden>
+        <div class="field">
+          <label for="board">Board</label>
+          <select id="board"></select>
+          <p class="field-note" id="board-note"></p>
+        </div>
+        <dl class="props" id="props">
+          <dt>Chip</dt><dd class="mono" id="p-chip"></dd>
+          <dt>Flash</dt><dd class="mono" id="p-flash"></dd>
+          <dt>MAC</dt><dd class="mono" id="p-mac"></dd>
+          <dt>USB</dt><dd class="mono" id="p-usb"></dd>
+          <dt>Installed</dt><dd id="p-installed"></dd>
+          <dt>Boot slot</dt><dd class="mono" id="p-slot"></dd>
+        </dl>
+        <a class="side-link" id="guide" href="#" rel="noopener" target="_blank">Install guide for this board</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="banner" id="banner" role="alert" hidden>
+        <svg class="banner-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M8 4.8v3.8"/><circle cx="8" cy="11.1" r=".4" fill="currentColor"/></svg>
+        <div class="banner-text"><b id="banner-title"></b><span id="banner-body"></span></div>
+        <button class="btn small" id="banner-action" type="button" hidden></button>
+        <button class="btn small" id="banner-action2" type="button" hidden></button>
+        <button class="btn icon small" id="banner-close" type="button" aria-label="Dismiss">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+        </button>
+      </div>
+
+      <section class="firmware" id="firmware" aria-labelledby="fw-head">
+        <div class="pane-head">
+          <h2 id="fw-head">Firmware</h2>
+          <span class="pane-note" id="fw-note"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="releases">
+            <colgroup><col class="c-sel"><col class="c-ver"><col class="c-chan"><col class="c-date"><col class="c-size"><col class="c-notes"></colgroup>
+            <thead>
+              <tr>
+                <th scope="col"><span class="visually-hidden">Selected</span></th>
+                <th scope="col">Version</th>
+                <th scope="col">Channel</th>
+                <th scope="col">Released</th>
+                <th scope="col" class="num">Size</th>
+                <th scope="col" class="th-right"><label class="check"><input type="checkbox" id="rc"><span class="box" aria-hidden="true"></span>Show release candidates</label></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="table-empty" id="rows-empty" hidden></p>
+        </div>
+
+        <div class="group" role="radiogroup" aria-labelledby="options-head">
+          <div class="group-title" id="options-head">Options</div>
+          <div class="listbox" id="options">
+            <label class="radio-row">
+              <input type="radio" name="mode" value="keep" checked>
+              <span class="radio" aria-hidden="true"></span>
+              <span class="rr-title">Keep WiFi and sign-in</span>
+              <span class="rr-text" id="keep-text">Writes the firmware image only. Saved networks, the sign-in and apps stay on the board.</span>
+            </label>
+            <label class="radio-row">
+              <input type="radio" name="mode" value="erase">
+              <span class="radio" aria-hidden="true"></span>
+              <span class="rr-title">Erase everything first</span>
+              <span class="rr-text" id="erase-text">Erases the whole flash before writing: WiFi, sign-in, apps and files are gone.</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="group" id="details" hidden>
+          <div class="group-title">Details</div>
+          <dl class="props plan" id="plan"></dl>
+        </div>
+      </section>
+
+      <section class="done" id="done" hidden aria-live="polite">
+        <div class="done-head">
+          <svg class="done-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M5.4 8.2l1.8 1.8 3.5-3.7"/></svg>
+          <div>
+            <h2 id="done-title">Installed</h2>
+            <p id="done-text"></p>
+          </div>
+        </div>
+        <dl class="props done-props" id="done-props"></dl>
+        <div class="group next">
+          <div class="group-title">First start</div>
+          <p>The station lists the WiFi networks it sees. Pick yours and scan the QR code on its screen: it opens <a href="https://wifi.microstation.ai/" rel="noopener" target="_blank">wifi.microstation.ai</a>, where you type the password. Then confirm the sign-in code on your phone.</p>
+          <p class="muted" id="done-hint"></p>
+        </div>
+        <div class="done-actions">
+          <button class="btn" id="again" type="button">Flash another station</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <section class="console" id="console" aria-label="Console" hidden>
+    <div class="console-head">
+      <span class="console-title">Console</span>
+      <span class="console-actions">
+        <button class="btn small ghost" id="copy-log" type="button">Copy</button>
+        <button class="btn small ghost" id="clear-log" type="button">Clear</button>
+        <button class="btn icon small ghost" id="close-console" type="button" aria-label="Hide the console">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+        </button>
+      </span>
+    </div>
+    <pre class="log" id="log" tabindex="0"></pre>
+  </section>
+
+  <footer class="statusbar">
+    <div class="progress" id="progress" aria-hidden="true"><i id="bar"></i></div>
+    <button class="sb-btn" id="console-toggle" type="button" aria-controls="console" aria-expanded="false">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.2"/><path d="M4.6 6.4L6.6 8l-2 1.6M8.2 10h3"/></svg>
+      Console<span class="sb-count" id="log-count"></span>
+    </button>
+    <div class="sb-main">
+      <span class="sb-msg" id="sb-msg"></span>
+      <ol class="stages" id="stages" hidden>
+        <li data-stage="download">Download</li>
+        <li data-stage="check">Verify checksum</li>
+        <li data-stage="erase">Erase</li>
+        <li data-stage="write">Write</li>
+        <li data-stage="verify">Verify</li>
+        <li data-stage="restart">Restart</li>
+      </ol>
+    </div>
+    <span class="sb-meta mono" id="sb-meta"></span>
+    <button class="btn primary" id="install" type="button" disabled>Install</button>
+  </footer>
+</div>
+</body>
+</html>

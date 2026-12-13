@@ -1,0 +1,14 @@
+# The installer page on Cloudflare: static assets (public/) and a Worker for the two endpoints
+# that reach GitHub (worker/index.js). Deploy: ./deploy.sh
+name = "microstation-flash"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [
+  { pattern = "flash.microstation.ai", custom_domain = true },
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/fw/*"]

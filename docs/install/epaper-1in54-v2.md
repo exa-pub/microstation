@@ -1,39 +1,33 @@
 # Install on the Waveshare ESP32-S3-ePaper-1.54 V2
 
+> **Recommended:** install from [flash.microstation.ai](https://flash.microstation.ai) in Chrome or
+> Edge. This page covers installing by hand.
+
 ## What you need
 
 - The Waveshare ESP32-S3-ePaper-1.54, board revision **V2** (module ESP32-S3-PICO-1-N8R8,
   without touch), and a USB-C data cable.
-- A computer with [espflash](https://github.com/esp-rs/espflash) (`cargo install espflash`) or
-  Espressif's `esptool`.
+- A computer with [espflash](https://github.com/esp-rs/espflash) or esptool.
 - A 2.4 GHz WiFi network (WPA/WPA2/WPA3-Personal), a phone with a browser, and a Grok account
   with bots.
 
-## Get the image
+## Install by hand
 
-Download `epaper-1in54-v2-V-full.bin` (V: the version) from the latest release on the
-[Releases page](https://github.com/exa-pub/microstation/releases) and check it against
-`checksums.txt`. It is a merged image: the bootloader, the partition table and the application.
-
-## Flash it
-
-The USB-C socket is the chip's own USB port, and the flashing tools reset the chip into its
-download mode through it:
+Download `epaper-1in54-v2-V-full.bin` (V: the version) from the
+[Releases page](https://github.com/exa-pub/microstation/releases), check it against
+`checksums.txt` and write it at offset 0:
 
 ```sh
 espflash write-bin --chip esp32s3 0x0 epaper-1in54-v2-V-full.bin
-# or
 esptool.py --chip esp32s3 write_flash 0x0 epaper-1in54-v2-V-full.bin
 ```
 
-If the tool cannot connect, enter the download mode by hand. Unplug USB, hold **BOOT** (the
-upper button), plug USB in, release BOOT, and run the command again. When the write is done,
-unplug and replug USB to start MicroStation.
+If the tool cannot connect, unplug USB, hold **BOOT** (the upper button), plug USB in, release
+BOOT and run it again. Then unplug and replug USB to start MicroStation.
 
-Writing the image replaces the factory firmware; Waveshare publishes its factory image if you
-want it back. The image ends where the application ends: saved WiFi networks, the sign-in and
-the files lie beyond it and survive a later full-image flash. To start from scratch, erase the
-flash first (`espflash erase-flash`).
+The image ends before the partition with the saved networks and the sign-in, so they stay;
+`espflash erase-flash` first starts from scratch. The factory firmware is replaced either way;
+Waveshare publishes its image if you want it back.
 
 ## First start
 
