@@ -1,0 +1,63 @@
+# Development: test, flash, release
+
+Toolchain and commands: [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Test tiers
+
+1. **Host tests**, `python3 tests/host.py`: before every commit. `all` adds the slow suites.
+2. **hostsim**, `tools/hostsim`: the whole station on the host, both boards, scripted, in
+   virtual time or against `tools/fakegrok`. Use it before the emulator.
+3. **Emulator**, `tests/run.sh [cloud|stage3|stage4|update]`: the real Core2 image in
+   [m5emu](https://github.com/exa-pub/m5emu). About an hour; **once per release cut**. A
+   single test only for a problem that exists on the device and not on the host. m5emu does
+   not model the S3, the Core2's shared audio pin, cache misses or watchdogs: compare
+   instruction counts, not times.
+   m5emu must have the fixes this firmware relies on: coprocessor enable after reset, TIMG
+   alarms and level interrupts, I2S descriptor write-back and TX idle, 16-bit mono receive
+   order, and the WiFi MAC's receive descriptor list (`M5EMU` names the binary).
+4. **Boards**: radio timing, flash stalls, audio through air, the e-paper panel.
+
+A failing snapshot test writes the new picture and names it; the crate's tests say how to
+accept it. A screen change comes with its new pictures.
+
+## Flashing
+
+**Flash the application slot only.** `kv`, `nvs` and `storage` hold the user's networks,
+sign-in and files; a full image or `erase-flash` wipes them.
+
+- **Core2:** `espflash flash --erase-parts otadata --chip esp32 --flash-size 16mb
+  --partition-table partitions.csv target/xtensa-esp32-none-elf/release/station-fw`.
+- **Waveshare:** `./flash-ws.sh MAC` after `./build.sh epaper-1in54-v2`.
+- **Always erase `otadata`.** A board that updated itself may boot `ota_1` and keep running
+  the old image after a cable flash ([why](decisions/ota-rollback.md)). Check the boot line:
+  `boot: slot ota_0, firmware X.Y.Z`.
+
+## Consoles
+
+- **Waveshare: only `tools/hw/ws.py run|send|reset|quit`.** Other monitors toggle the modem
+  lines, reset the chip and can leave it in a download-mode loop.
+- Core2: `tools/hw/ser.py`, or `espflash monitor` (resets the board).
+- Production images log `MEM`, `STACK` and `RADIO` heartbeats.
+
+## Builds that never ship
+
+`bringup` (bench console, trace), `console-probe` (emulator probes) and `prof` (sampling
+profiler: emulator only; it crashes real boards within hours). A Waveshare `bringup` image
+needs `partitions-8mb-dev.csv`. Build-time settings are `STATION_*` environment variables,
+read in `firmware/build.rs` and the crates (`git grep STATION_`).
+
+## Crash reports
+
+A panic prints a message and addresses; only the ELF of exactly that build decodes them
+(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Releases attach the ELF.
+
+## Release cut
+
+Every push to `main` that passes CI is a release (`.github/workflows/ci.yml`). The release job
+runs in the GitHub environment `release`, whose secrets `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` deploy the WiFi setup page; nothing else needs a secret. Before merging:
+
+1. `python3 tests/host.py all` and `firmware/check.sh`;
+2. the emulator suites, once;
+3. on each board: first boot (WiFi by sound, sign-in), a chat, a call, an update from the
+   previous release.

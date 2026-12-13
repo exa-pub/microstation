@@ -1,0 +1,16 @@
+--- a/esp-radio-rtos-driver/src/timer.rs
++++ b/esp-radio-rtos-driver/src/timer.rs
+@@ -361,7 +361,12 @@
+                                     timer_task,
+                                     queue_ptr.as_ptr().cast(),
+                                     task_priority,
+-                                    None,
++                                    // Pinned to the first core, where the radio's other
++                                    // thread and its interrupts are. esp-rtos 0.4.0 can run
++                                    // a thread that is not pinned on both cores' stacks
++                                    // during a context switch (esp-rs/esp-hal#6490); later
++                                    // releases pin this thread (esp-rs/esp-hal#6646).
++                                    Some(0),
+                                     8192,
+                                 );
+                             }

@@ -1,0 +1,229 @@
+# Stage 2 on the M5Stack Core2 preset (touch) against fakegrok, over TLS: sign-in, the skill
+# ("Yes"), the station as the bot's computer, a power cycle, sign-out.
+#
+# Wants a fresh `fakegrok serve` (one registered computer), `fakegrok` on the PATH and
+# FAKEGROK_CONTROL (the control URL; `--var` or the environment), and hostsim's
+# --api/--web/--ca/--time pointing at that fakegrok. See README.md.
+ap Lab - -50
+
+# --- boot -> WiFi: an open network, one tap
+wait-text 8000 "Lab"
+tap-text "Lab"
+wait-log 10000 "wifi: connected"
+
+# --- sign-in: the QR code is the login URL the station logged, the code is the server's
+wait-log 20000 "signin: code ready: "
+wait-text 5000 "Grok sign-in"
+qr 5000
+expect-qr $rest
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+set code $out
+host echo $code | cut -d- -f1
+expect-text $out
+host echo $code | cut -d- -f2
+expect-text $out
+png core2_cloud_1_signin.png
+host fakegrok ctl approve $code
+wait-log 20000 "cloud: signed in"
+
+# --- the skill question: Yes -> every bot of the user gets the station's skill
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+png core2_cloud_2_skill.png
+tap-text "Yes"
+wait-log 20000 "skill: microstation-"
+host fakegrok ctl get /control/skills
+expect-out "# MicroStation (M5Stack Core2"
+expect-out "Applies only to the computer labelled"
+expect-out "- device: screenshot tap swipe key"
+expect-out "bot_box_"
+
+# --- home, and online as a computer
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+wait-text 5000 "Chats"
+expect-no-text "Grok sign-in"
+png core2_cloud_3_home.png
+
+# --- the bot is refused until the user allows it: Settings -> Bot access -> Allow
+host fakegrok ctl exec -- true || echo "refused: $$?"
+expect-out "refused: 125"
+key C
+wait-text 3000 "Brightness"
+scroll-to-text "Bot access"
+tap-text "Bot access"
+wait-text 3000 "How should the station"
+tap-text "Allow"
+wait-no-text 3000 "How should the station"
+expect-text "Allow"
+host fakegrok ctl computers
+expect-out "\"permission\": \"always\""
+key A
+wait-log 3000 "ui: route Home"
+
+# --- the emulated shell
+host fakegrok ctl exec -- 'ls -la /'
+expect-out "README.md"
+expect-out "API.md"
+expect-out "home"
+expect-out "tmp"
+host fakegrok ctl exec -- 'cat /README.md'
+expect-out "/dev/screen.png"
+host fakegrok ctl exec -- help
+expect-out "MicroStation shell"
+expect-out "screenshot"
+host fakegrok ctl exec -- nosuchcommand || echo "exit $$?"
+expect-out "exit 127"
+
+# --- a heredoc written to the flash, read back by the shell and by a Read request
+host fakegrok ctl exec -- "$(printf 'cat > /home/note.txt <<EOF\nline one\nline two\nEOF\nwc -l < /home/note.txt')"
+expect-out "2"
+host fakegrok ctl read /home/note.txt
+expect-out "line one"
+expect-out "line two"
+host fakegrok ctl ls /home
+expect-out "note.txt"
+
+# --- sound through the shell: a tone, a second from the microphone, played back
+host fakegrok ctl exec -- 'tone 880 200 && rec /tmp/a.wav 1 && play /tmp/a.wav && wc -c < /tmp/a.wav'
+expect-out "32044"
+expect-log "audio: recording"
+expect-log "audio: playing at 16000 Hz"
+
+# --- the station speaks: `say` asks the speech service and returns when the speaker has
+# played the clip. As PCM (fakegrok's voice: 880 Hz beeps, 160 ms on, 90 ms off; 60 ms of it
+# for a character): three seconds at the clip's 24 kHz, a second of the original in it ...
+host fakegrok ctl config tts_format=wav >/dev/null
+make-wav said_beeps.wav 24000 beeps:880:3000:160:90:9000
+speaker-mark
+host fakegrok ctl exec -- 'say The quick brown fox jumps over the lazy dog today.'
+expect-log "speech: Say: 50 characters = 3000 ms of Wav"
+speaker-wav said.wav
+expect-out "at 24000 Hz in 1 playback(s)"
+wav-info said.wav
+expect-num $wav_sound_ms >= 2850
+expect-num $wav_sound_ms <= 3100
+expect-num $wav_hz >= 877
+expect-num $wav_hz <= 883
+expect-num $wav_rms >= 4000
+expect-num $wav_rms <= 6000
+wav-find said.wav said_beeps.wav 1000
+expect-num $corr >= 0.95
+# ... and as MP3, which is what production sends (fakegrok's frames are silent: the decoder
+# makes three seconds of silence of them)
+host fakegrok ctl config tts_format=mp3 >/dev/null
+speaker-mark
+host fakegrok ctl exec -- 'say The quick brown fox jumps over the lazy dog today.'
+expect-log "speech: Say: 50 characters = 3000 ms of Mp3"
+speaker-wav said_mp3.wav
+expect-out "at 24000 Hz in 1 playback(s)"
+wav-info said_mp3.wav
+expect-num $wav_ms >= 2950
+expect-num $wav_ms <= 3100
+expect-num $wav_peak == 0
+# nothing to say is a usage error; the tone after it shows that the speaker is free
+host fakegrok ctl exec -- 'say' || echo "exit $$?"
+expect-out "exit 2"
+host fakegrok ctl exec -- 'tone 660 100'
+
+# --- 2 MiB up to the flash and down again, byte-exact
+host head -c 2097152 /dev/urandom > big.bin
+sha256 big.bin
+set sum $out
+host fakegrok ctl upload big.bin /home/big.bin
+host fakegrok ctl exec -- 'sha256sum /home/big.bin'
+expect-out $sum
+host fakegrok ctl download /home/big.bin big_back.bin
+sha256 big_back.bin
+expect-out $sum
+
+# --- the bot looks at the screen: /dev/screen.png is what is on the glass
+# (the clock on the screen must not tick between the two pictures)
+host s=$$(date +%S); [ $$s -lt 45 ] || sleep 17
+# (and the banner of the last request is gone after 1.5 s)
+wait 2500
+png core2_cloud_4_glass.png
+host fakegrok ctl download /dev/screen.png core2_cloud_4_dev.png
+png-equal core2_cloud_4_glass.png core2_cloud_4_dev.png
+
+# --- and `screenshot` shows what the user sees while the bot works: the "Bot runs" banner
+host fakegrok ctl request '{"kind":"shell","request_id":"shot","command":"sleep 1; screenshot /tmp/s.png; sleep 3"}'
+wait-text 5000 "Bot runs"
+wait 2000
+png core2_cloud_5_glass.png
+host fakegrok ctl result shot --wait-ms 20000
+expect-out "\"exit_code\": 0"
+host fakegrok ctl download /tmp/s.png core2_cloud_5_dev.png
+png-equal core2_cloud_5_glass.png core2_cloud_5_dev.png
+
+# --- the bot operates the device: a tap on the gear opens Settings, key A goes back
+host fakegrok ctl exec -- 'tap 300 14'
+wait-log 3000 "ui: route Settings"
+wait-text 3000 "Brightness"
+png core2_cloud_6_tapped.png
+host fakegrok ctl exec -- 'key A'
+wait-log 3000 "ui: route Home"
+wait-text 3000 "Chats"
+
+# --- a long command is cancelled
+host fakegrok ctl request '{"kind":"shell","request_id":"nap","command":"sleep 60"}'
+wait-log 5000 "Run \"sleep 60\""
+wait 500
+host fakegrok ctl cancel nap
+host fakegrok ctl result nap --wait-ms 10000
+expect-out "\"state\": \"done\""
+expect-out "\"aborted\": true"
+wait-log 5000 "finished"
+
+# --- the watch stream breaks: the station reconnects and serves the next request
+host fakegrok ctl drop-watch
+wait-log 5000 "cloud: reconnecting"
+host fakegrok ctl exec -- 'echo after the drop'
+expect-out "after the drop"
+
+# --- the access token expires: the computer channel (its own credential) goes on ...
+host fakegrok ctl log --path /oauth/token
+expect-no-out "/oauth/token"
+host fakegrok ctl expire-access
+host fakegrok ctl exec -- 'echo after the expiry'
+expect-out "after the expiry"
+
+# --- power cycle: still signed in (... and the first user call refreshes the token), no
+# sign-in screen, online again, the files are still there
+restart
+wait-log 20000 "cloud: signed in"
+wait-log 10000 "ui: route Home"
+host fakegrok ctl wait-online
+expect-no-log "ui: route SignIn"
+expect-no-log "ui: route Skill"
+expect-no-text "Grok sign-in"
+host fakegrok ctl log --path /oauth/token
+expect-out "/oauth/token"
+host fakegrok ctl exec -- 'cat /home/note.txt; sha256sum /home/big.bin'
+expect-out "line two"
+expect-out $sum
+png core2_cloud_7_after_restart.png
+
+# --- sign out in Settings -> Account: the skill is removed from the bots, the sign-in screen
+# is back with a new code
+key C
+wait-text 3000 "Brightness"
+tap-text "Account"
+wait-text 3000 "Signed in as"
+expect-text "station@example.invalid"
+tap-text "Sign out"
+wait-text 3000 "Cancel"
+png core2_cloud_8_sign_out.png
+# the confirming button, next to "Cancel"
+tap-row "Cancel" 232
+wait-log 20000 "cloud: signed out"
+wait-log 20000 "signin: code ready: "
+wait-text 5000 "Grok sign-in"
+png core2_cloud_9_signed_out.png
+host fakegrok ctl get /control/skills
+expect-out "\"remove\":3"
+expect-no-out "# MicroStation ("
+
+# --- the station kept every rule of the protocol
+host fakegrok ctl violations --fail
+quit

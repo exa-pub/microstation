@@ -1,0 +1,35 @@
+// Error detail attached to Connect errors (detail type name "aiserver.v1.ErrorDetails").
+//
+// Trimmed: the Error enum keeps only the values a client acts on, and CustomErrorDetails keeps title/detail. Unknown enum numbers survive decoding as raw integers.
+
+syntax = "proto3";
+package aiserver.v1;
+
+message ErrorDetails {
+  enum Error {
+    ERROR_UNSPECIFIED = 0;
+    ERROR_BAD_API_KEY = 1;
+    ERROR_NOT_LOGGED_IN = 2;
+    ERROR_FREE_USER_USAGE_LIMIT = 9;
+    ERROR_PRO_USER_USAGE_LIMIT = 10;
+    // The x-cursor-client-version is too old for the server.
+    ERROR_OUTDATED_CLIENT = 30;
+    ERROR_RESOURCE_EXHAUSTED = 41;
+    // 46..49: "unauthenticated" errors that concern a GitHub credential, not the user's token;
+    // they must not trigger a token refresh.
+    ERROR_GITHUB_NO_USER_CREDENTIALS = 46;
+    ERROR_GITHUB_USER_NO_ACCESS = 47;
+    ERROR_GITHUB_APP_NO_ACCESS = 48;
+    ERROR_GITHUB_MULTIPLE_OWNERS = 49;
+    ERROR_RATE_LIMITED = 50;
+  }
+  Error error = 1;
+  CustomErrorDetails details = 2;
+  optional bool is_expected = 3;
+}
+
+// Upstream has fields 3..10 (buttons, plan choices, analytics); omitted.
+message CustomErrorDetails {
+  string title = 1;
+  string detail = 2;
+}

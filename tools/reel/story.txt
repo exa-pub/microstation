@@ -1,0 +1,22 @@
+# The README demo: scenes of both boards side by side, and the stills.
+#   size W H | fps N
+#   scene SECONDS CORE2_V13 EPAPER     each MARK[+SECONDS][*SPEED]: the capture's mark (capture.py),
+#                                  the time after it the scene starts at, the playback speed
+#   still FILE BOARD SPEC          one device (core2-v13, epaper-1in54-v2), cut out
+size 800 470
+fps 10
+# home, then the chats (the e-paper board steps its focus to Messages) and Research's chat
+scene 1.2 home+0.5 home+0.5
+scene 2.2 bots bots*1.4
+scene 2.2 chat chat*1.2
+# a voice message: dictation on the Core2, push-to-talk to the main bot on the e-paper board
+scene 3.6 talk*1.25 talk+0.6*1.4
+scene 2.8 send*2 talk+5*0.4
+# a call: calling, the question, the bot's answer with its caption, hang up
+scene 1.4 call call
+scene 3.4 ask+0.8*1.2 ask+0.8*1.2
+scene 1.8 hangup hangup+0.7
+still core2-v13-chats.png core2-v13 bots+1.5
+still core2-v13-call.png core2-v13 speaking+2.5
+still epaper-1in54-v2-home.png epaper-1in54-v2 home
+still epaper-1in54-v2-talk.png epaper-1in54-v2 talk+4.5

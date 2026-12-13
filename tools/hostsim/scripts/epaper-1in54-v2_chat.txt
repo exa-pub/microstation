@@ -1,0 +1,254 @@
+# Stage 3 on the Waveshare ESP32-S3-ePaper-1.54 preset (200x200 mono, slow refresh, two
+# buttons, no touch, the e-paper frontend `boards/epaper-1in54-v2/ui`) against fakegrok, over TLS: the
+# Messages list, a chat with a live message, push-to-talk (BOOT held on Home: one unary
+# request, the message to the main bot, its reply shown and spoken), a full-duplex voice call
+# from a chat with what the microphone heard and the speaker played, and the bot's computer
+# channel working meanwhile.
+# Key A = BOOT (upper: up, twice: back, held: Home; on Home push-to-talk while held), key B =
+# PWR (lower: down, twice: select); `choose TEXT` steps the focus down to TEXT and selects it.
+#
+# Wants a fresh `fakegrok serve`, `fakegrok` on the PATH and FAKEGROK_CONTROL (the control URL;
+# `--var` or the environment), and hostsim's --api/--web/--ca/--time pointing at that fakegrok.
+# See README.md.
+ap Lab - -50
+
+# --- the account: three bots (chat_seed.json), put there before the station connects. The
+# main bot comes first, then the one that wrote last: Research, with three unread messages
+host now=$$(date +%s); sed -e "s/@JUST_NOW@/$$((now - 600))000/g" -e "s/@DAY_AGO@/$$((now - 86400))000/g" "$SCRIPT_DIR/chat_seed.json" > seed.json
+host fakegrok ctl post /control/chats/seed "$$(cat seed.json)"
+expect-out "\"seeded\":3"
+# (the caller of this script takes its time before it speaks: no greeting by the bot meanwhile)
+host fakegrok ctl config voice_first_grace_ms=60000 >/dev/null
+
+# --- boot -> the buttons card -> WiFi -> sign-in -> the skill question ("Not now") -> home
+wait-text 8000 "twice to go on"
+key B
+key B
+wait-text 8000 "Lab"
+key B
+key B
+wait-log 10000 "wifi: connected"
+wait-log 20000 "signin: code ready: "
+qr 8000
+expect-qr $rest
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+host fakegrok ctl approve $out
+wait-log 20000 "cloud: signed in"
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+choose "Not now"
+wait-log 5000 "skill: declined"
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+set machine $out
+
+# --- (a) home knows about the unread messages (the Messages row); Messages is the list to
+# read from (Chats is the one to call from)
+wait-text 10000 "3 new"
+png epaper_chat_1_home.png
+choose "Messages"
+wait-log 5000 "ui: route Bots"
+wait-text 8000 "Research"
+expect-text "Found 4 sources"
+expect-text "Hello from Grok"
+expect-text "The hall light is off"
+# the order: Grok (main), Research (wrote ten minutes ago), House
+find-text "Grok"
+set top $y
+find-text "Research"
+set middle $y
+find-text "House"
+expect-num $top < $middle
+expect-num $middle < $y
+# the unread mark: a dot at the right end of Research's row, none in House's
+find-text "Research"
+ink 172 $y 20 30
+expect-num $out > 20
+find-text "House"
+ink 172 $y 20 30
+expect-num $out == 0
+png epaper_chat_2_bots.png
+# a bot writes while the list is on the screen: its preview changes, its row gets the mark
+host fakegrok ctl say bot_home "The door is open"
+wait-text 8000 "The door is open"
+expect-no-text "The hall light is off"
+find-text "House"
+ink 172 $y 20 30
+expect-num $out > 20
+
+# --- open Research (down one, PWR twice): its transcript, and the chat is marked read on the
+# server
+host fakegrok ctl agents | grep -A12 '"bot_research"' | grep unread_count
+expect-out "\"unread_count\": 3"
+choose "Research"
+wait-log 5000 "ui: route Chat"
+wait-text 8000 "Found 4"
+expect-text "Find audio notes"
+expect-text "Looking into"
+wait 600
+png epaper_chat_3_chat.png
+host fakegrok ctl agents | grep -A12 '"bot_research"' | grep unread_count
+expect-out "\"unread_count\": 0"
+# the bot writes on its own: the row appears
+host fakegrok ctl say bot_research "See the wiki"
+wait-text 8000 "See the wiki"
+png epaper_chat_4_live.png
+
+# --- (b) push-to-talk: BOOT held leaves the chat for Home; held there, it records. The
+# microphone hears a sentence (silence, 1.3 s of voice, silence) while BOOT is held for three
+# seconds (recording from 0.6 s on); the release sends it; the recogniser's answer goes to the
+# main bot, whose reply is shown and spoken
+key A 800
+wait-log 5000 "ui: route Home"
+host fakegrok ctl stt-script "Water the plants"
+host fakegrok ctl post /control/chats/script '{"agent_id":"bot_grok_main","text":"Noted: Friday at nine.","delay_ms":500}'
+make-wav said.wav 16000 silence:800 voice:1300:7 silence:3000
+wait 1500
+mic-wav said.wav
+key A 3000
+wait-log 5000 "talk: recording a message"
+wait-log 5000 "talk: asking the speech service"
+wait-text 10000 "Water the plants"
+png epaper_chat_5_heard.png
+# it went as one unary request, and the recogniser got what the microphone heard
+host fakegrok ctl get '/control/log?path=TranscribeAudio&headers=0'
+expect-out "\"http_version\":\"HTTP/1.1\""
+expect-out "\"status\":200"
+host fakegrok ctl audio
+expect-out "\"source\": \"transcribe_audio\""
+expect-out "\"transcript\": \"Water the plants\""
+host fakegrok ctl audio-get last heard_stt.wav
+wav-info heard_stt.wav
+expect-num $wav_rate == 16000
+expect-num $wav_sound_ms >= 1250
+expect-num $wav_sound_ms <= 1350
+wav-find heard_stt.wav said.wav
+expect-num $corr >= 0.95
+# the server has it, word for word, from this station, for the main bot
+host fakegrok ctl get '/control/chats/sent?wait_ms=10000'
+expect-out "\"text\":\"Water the plants\""
+host fakegrok ctl sent
+expect-out $machine
+expect-out "bot_grok_main"
+# the reply: on the glass, then spoken
+wait-text 15000 "Friday at nine."
+wait-log 20000 "speech: Reply:"
+wait 600
+png epaper_chat_6_answer.png
+host fakegrok ctl transcript bot_grok_main
+expect-out "Water the plants"
+expect-out "Friday at nine."
+# a press stops the replies (the bot may still add to its answer until it falls silent); the
+# text stays, and the next press closes the answer
+key B
+wait-log 5000 "speech: the replies of bot 1 end (stopped by the user)"
+wait 600
+key B
+wait-text 8000 "Call Grok"
+png epaper_chat_7_home.png
+
+# --- (c) a call from Research's chat (PWR twice there), full duplex on this board: the
+# microphone and the speaker stay open for the whole call (the mock microphone hears the
+# speaker, and the station's echo control keeps the bot's voice out of what it sends). The
+# user asks (0.9 s of voice), the bot answers with three seconds of its voice (fakegrok's:
+# 880 Hz beeps, 160 ms on, 90 ms off).
+choose "Messages"
+wait-log 5000 "ui: route Bots"
+wait-text 8000 "Research"
+choose "Research"
+wait-log 5000 "ui: route Chat"
+wait-text 8000 "See the wiki"
+host fakegrok ctl voice-script '{"user_transcript":"What is the weather?","reply_transcript":"Sunny, plus five.","reply_ms":3000}'
+make-wav ask.wav 16000 silence:800 voice:900:3 silence:600
+make-wav beeps.wav 24000 beeps:880:3000:160:90:9000
+speaker-mark
+key B
+key B
+wait-log 5000 "chat: call began"
+wait-log 5000 "ui: route Call"
+wait-text 10000 "Your turn"
+wait 1000
+png epaper_chat_10_call.png
+mic-wav ask.wav
+wait-log 10000 "call: BotSpeaking"
+png epaper_chat_11_speaking.png
+# the bot has said it (the microphone was open throughout: one recording)
+wait-log 15000 "call: the answer"
+# its words are on the glass
+wait-text 8000 "plus five."
+# what the speaker played is the bot's voice: three seconds at 880 Hz, at the level it was
+# sent with, and a second of the original is in it sample for sample
+speaker-wav played.wav
+wav-info played.wav
+expect-num $wav_sound_ms >= 2850
+expect-num $wav_sound_ms <= 3100
+expect-num $wav_hz >= 877
+expect-num $wav_hz <= 883
+expect-num $wav_rms >= 4000
+expect-num $wav_rms <= 6000
+wav-find played.wav beeps.wav 1000
+expect-num $corr >= 0.95
+# hang up (BOOT twice): back in the chat, which has a row for the call
+key A
+key A
+wait-log 10000 "chat: call ended"
+wait-text 10000 "Voice chat"
+wait 600
+png epaper_chat_12_call_row.png
+# the voice socket: one turn, closed by the station, and the question is in what it received
+host fakegrok ctl calls
+expect-out "\"path\": \"/v1/realtime\""
+expect-out "\"turns\": 1"
+# (the bot's echo never reached the server: it did not interrupt itself)
+expect-out "\"interruptions\": 0"
+expect-out "\"closed_by\": \"client\""
+expect-out "\"close_code\": 1000"
+expect-out "input_audio_buffer.speech_started"
+expect-out "response.output_audio.delta"
+host fakegrok ctl audio
+expect-out "\"source\": \"voice_call\""
+host fakegrok ctl audio-get last heard_call.wav
+wav-info heard_call.wav
+expect-num $wav_rate == 16000
+wav-find heard_call.wav ask.wav
+expect-num $corr >= 0.9
+# the call record the station stored, and the chat row the server made of it
+host fakegrok ctl get /control/voice/records
+expect-out "\"agent_id\":\"bot_research\""
+expect-out "\"ending\":\"hung-up\""
+expect-out "caller-speech-started"
+expect-out "agent-speech-stopped"
+host fakegrok ctl transcript bot_research
+expect-out "voice-call"
+
+# --- (d) the chat is open, and the bot's computer still answers
+host fakegrok ctl exec --approve -- 'echo hi'
+expect-out "hi"
+wait-log 5000 "Run \"echo hi\""
+wait-log 5000 "finished (ok: true)"
+host fakegrok ctl exec --approve -- 'cat /README.md'
+expect-out "/dev/screen.png"
+# and the chat is as alive as before the call: a message arrives, and is read (it counts as
+# read once it has been on the screen for a second and a half)
+host fakegrok ctl say bot_research "Anything else?"
+wait-text 8000 "Anything"
+wait 3000
+host fakegrok ctl agents | grep -A12 '"bot_research"' | grep unread_count
+expect-out "\"unread_count\": 0"
+
+# --- back (BOOT twice): the list, then home; only House's message is unread now. (A press
+# within 300 ms of a double press is a triple's third: nothing. Hence the wait.)
+key A
+key A
+wait-log 5000 "ui: route Bots"
+wait-text 8000 "The door is open"
+wait 600
+key A
+key A
+wait-log 5000 "ui: route Home"
+wait-text 8000 "1 new"
+png epaper_chat_13_home.png
+
+# --- (e) the station kept every rule of the protocol
+host fakegrok ctl violations --fail
+quit

@@ -1,0 +1,118 @@
+--- a/wasmparser/Cargo.toml
++++ b/wasmparser/Cargo.toml
+@@ -68,19 +68,6 @@
+ name = "wasmparser"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "simple"
+-path = "examples/simple.rs"
+-
+-[[test]]
+-name = "big-module"
+-path = "tests/big-module.rs"
+-
+-[[bench]]
+-name = "benchmark"
+-path = "benches/benchmark.rs"
+-harness = false
+-
+ [dependencies.bitflags]
+ version = "2.4.1"
+ 
+@@ -106,25 +93,6 @@
+ optional = true
+ default-features = false
+ 
+-[dev-dependencies.anyhow]
+-version = "1.0.58"
+-
+-[dev-dependencies.criterion]
+-version = "0.5.1"
+-default-features = false
+-
+-[dev-dependencies.env_logger]
+-version = "0.11"
+-
+-[dev-dependencies.log]
+-version = "0.4.17"
+-
+-[dev-dependencies.once_cell]
+-version = "1.13.0"
+-
+-[dev-dependencies.rayon]
+-version = "1.3"
+-
+ [lints.clippy]
+ clone_on_copy = "warn"
+ manual_strip = "warn"
+@@ -136,4 +104,6 @@
+ priority = -1
+ 
+ [lints.rust]
++# microstation: a vendored dependency is built without the lint cap of a registry crate
++warnings = { level = "allow", priority = -2 }
+ unsafe_code = "deny"
+--- a/wasmparser/src/features.rs
++++ b/wasmparser/src/features.rs
+@@ -78,8 +78,9 @@
+                 /// Returns whether this feature is enabled in this feature set.
+                 #[inline]
+                 pub fn $field(&self) -> bool {
++                    // microstation: see `COMPILED_IN` below
+                     #[cfg(feature = "features")]
+-                    { self.contains(WasmFeatures::$const) }
++                    { COMPILED_IN.contains(WasmFeatures::$const) && self.contains(WasmFeatures::$const) }
+                     #[cfg(not(feature = "features"))]
+                     { $default }
+                 }
+@@ -322,6 +323,27 @@
+     }
+ }
+ 
++/// microstation patch (the only change to this crate, see `../wasmparser.patch`).
++///
++/// The proposals this build of the crate can enable at all. Upstream decides every proposal at
++/// run time from the `WasmFeatures` value, which keeps the validator and reader code of all of
++/// them in the binary. The station's runtime (`crates/apprt`, `engine_for`) enables a fixed
++/// set; everything outside this mask is reported as disabled whatever the run-time value says,
++/// so the compiler drops its code. **Keep in step with `crates/apprt/src/engine.rs`**: a
++/// proposal switched on there but missing here is rejected at validation ("... support is not
++/// enabled").
++#[cfg(feature = "features")]
++pub(crate) const COMPILED_IN: WasmFeatures = WasmFeatures::MUTABLE_GLOBAL
++    .union(WasmFeatures::SATURATING_FLOAT_TO_INT)
++    .union(WasmFeatures::SIGN_EXTENSION)
++    .union(WasmFeatures::REFERENCE_TYPES)
++    .union(WasmFeatures::MULTI_VALUE)
++    .union(WasmFeatures::BULK_MEMORY)
++    .union(WasmFeatures::FLOATS)
++    .union(WasmFeatures::EXTENDED_CONST)
++    .union(WasmFeatures::CUSTOM_PAGE_SIZES)
++    .union(WasmFeatures::GC_TYPES);
++
+ impl WasmFeatures {
+     /// Returns whether any types considered valid with this set of
+     /// `WasmFeatures` requires any type canonicalization/interning internally.
+@@ -348,7 +370,8 @@
+                 .union(WasmFeatures::TAIL_CALL)
+                 .union(WasmFeatures::THREADS)
+                 .union(WasmFeatures::WIDE_ARITHMETIC);
+-            !FAST_VALIDATION_FEATURES.contains(*self)
++            // microstation: only compiled-in proposals count
++            !FAST_VALIDATION_FEATURES.contains(self.intersection(COMPILED_IN))
+         }
+         #[cfg(not(feature = "features"))]
+         {
+--- a/wasmparser/src/validator/operators.rs
++++ b/wasmparser/src/validator/operators.rs
+@@ -1727,6 +1727,9 @@
+ );
+ 
+ impl<T> WasmProposalValidator<'_, '_, T> {
++    // microstation: always inlined, so that a proposal outside `features::COMPILED_IN` (a constant
++    // `false` here) removes the operator's validation code and not only this check
++    #[inline(always)]
+     fn check_enabled(&self, flag: bool, desc: &str) -> Result<()> {
+         if flag {
+             return Ok(());

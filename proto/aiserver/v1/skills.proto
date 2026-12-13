@@ -1,0 +1,98 @@
+// Bot skills: the management RPCs of GrokBotService a client can call with the user's access
+// token. Trimmed to what the station and the emulator use; message names and field numbers
+// are the service's (protocol 1.9.0).
+//
+// Nothing here was verified against production.
+
+syntax = "proto3";
+package aiserver.v1;
+
+message AddGrokBotAgentSkillRequest {
+  string agent_id = 1;
+  optional string name = 2;
+  optional string description = 3;
+  // A SKILL.md text: YAML front matter (name, description), a blank line, the Markdown body.
+  string content = 4;
+}
+
+message AddGrokBotAgentSkillResponse {
+  GrokBotAgentMarketplace marketplace = 1;
+  // The bot's whole plugin listing, every skill with its content: can be large.
+  repeated GrokBotAgentPlugin plugins = 2;
+  GrokBotAgentPluginSkill skill = 3;
+}
+
+message UpdateGrokBotAgentSkillRequest {
+  string agent_id = 1;
+  // The stored name, as returned by Add or a listing.
+  string name = 2;
+  optional string description = 3;
+  string content = 4;
+  // Optimistic lock: the call fails with `aborted` if the stored text differs.
+  optional string expected_content = 5;
+  optional string expected_description = 6;
+}
+
+message UpdateGrokBotAgentSkillResponse {
+  GrokBotAgentMarketplace marketplace = 1;
+  repeated GrokBotAgentPlugin plugins = 2;
+  GrokBotAgentPluginSkill skill = 3;
+}
+
+message RemoveGrokBotAgentSkillRequest {
+  string agent_id = 1;
+  string name = 2;
+}
+
+message RemoveGrokBotAgentSkillResponse {
+  GrokBotAgentMarketplace marketplace = 1;
+  repeated GrokBotAgentPlugin plugins = 2;
+}
+
+message ListGrokBotAgentBotSkillsRequest {
+  string agent_id = 1;
+}
+
+message ListGrokBotAgentBotSkillsResponse {
+  repeated GrokBotAgentPluginSkill skills = 1;
+  bool marks_reference_removals = 2;
+}
+
+message GrokBotAgentMarketplace {
+  int64 marketplace_id = 1;
+  string display_name = 2;
+  string description = 3;
+}
+
+// 22 fields in 1.9.0; the ones needed to find a bot's own skills.
+message GrokBotAgentPlugin {
+  int64 plugin_id = 1;
+  string name = 2;
+  string display_name = 3;
+  string description = 4;
+  repeated GrokBotAgentPluginSkill skills = 11;
+  // True on the pseudo-plugin that holds the bot's own skills.
+  bool is_bot_skills = 13;
+}
+
+message GrokBotAgentPluginSkill {
+  // The stored name: the key Update and Remove take.
+  string name = 1;
+  string description = 2;
+  // Ends with "/<name>/SKILL.md".
+  string source_path = 3;
+  optional string source_url = 4;
+  // The whole SKILL.md text.
+  optional string content = 5;
+  repeated string environments = 6;
+  optional int64 updated_at_ms = 8;
+  optional int64 last_used_at_ms = 9;
+  optional GrokBotAgentSkillAuthor added = 10;
+  optional GrokBotAgentSkillAuthor changed = 11;
+}
+
+message GrokBotAgentSkillAuthor {
+  string display_name = 1;
+  bool by_bot = 2;
+  int64 at_ms = 3;
+}

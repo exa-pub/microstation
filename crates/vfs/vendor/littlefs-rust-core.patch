@@ -1,0 +1,259 @@
+# Changes of vfs/vendor/littlefs-rust-core against littlefs-rust-core 0.1.0
+# (crates.io, BSD-3-Clause, https://github.com/light-player/littlefs-rust).
+#
+# Defects of the port:
+# 1. src/dir/commit.rs   lfs_dir_commitcrc: write the forward CRC (FCRC) tag that
+#                        lfs.c writes. Without it every fetched metadata block
+#                        counts as "not erased" and every commit becomes a
+#                        compaction (one block erase + full rewrite).
+# 2. src/dir/traverse.rs LFS_FROM_USERATTRS: the id offset `diff` was applied
+#                        twice, so file attributes went to a wrong entry id when
+#                        the commit split the metadata block.
+# 3. src/util.rs, src/dir/fetch.rs (and 2.): arithmetic that wraps in C used `+`,
+#                        which panics in builds with overflow checks.
+# 4. tests/test_powerloss.rs: test_powerloss_partial_prog corrupted the wrong
+#                        bytes (it only passed because of 1.); now as upstream.
+#
+# Defects that lfs.c 2.9 has as well (all in src/dir/commit.rs):
+# 5. lfs_dir_compact:    when a metadata pair is due for wear levelling but no
+#                        block can be allocated, the compaction happens in place
+#                        and must not be treated as a relocation: otherwise the
+#                        pending "move" of a rename is written one commit late
+#                        and a power cut in between duplicates the file.
+# 6. lfs_dir_splittingcompact: drop the program cache when lfs_dir_split fails
+#                        with NOSPC after it started writing the new tail
+#                        (LFS_ASSERT in lfs_bd_prog otherwise).
+# 7. lfs_dir_relocatingcommit: do not dereference the null `pdir` of the nested
+#                        commits when one of them empties a metadata block
+#                        (LFS_ASSERT(pdir) in lfs.c; a null write without it).
+#
+# With these the crate's own ported upstream suite passes 1556/1556 integration
+# tests in the dev profile (overflow checks on).
+#
+# Apply to a pristine copy with:  patch -p1 < littlefs-rust-core.patch
+--- a/src/dir/commit.rs
++++ b/src/dir/commit.rs
+@@ -378,6 +378,48 @@
+                 if err != 0 && err != crate::error::LFS_ERR_CORRUPT {
+                     return crate::lfs_pass_err!(err);
+                 }
++
++                // vfs patch: littlefs-rust-core 0.1.0 leaves out the
++                // forward CRC that lfs.c writes here (the C code is quoted
++                // in the comment above). Without it `lfs_dir_fetch` never
++                // sees `hasfcrc`, treats every fetched metadata block as
++                // not erased, and every commit turns into a compaction
++                // (one block erase and a rewrite of the whole block).
++                //
++                // find the expected fcrc, don't bother avoiding a reread
++                // of the eperturb, it should still be in our cache
++                let mut fcrc = crate::dir::LfsFcrc {
++                    size: prog_size,
++                    crc: 0xffff_ffff,
++                };
++                let err = lfs_bd_crc(
++                    lfs,
++                    core::ptr::null(),
++                    &mut (*lfs).rcache,
++                    prog_size,
++                    (*commit).block,
++                    noff,
++                    fcrc.size,
++                    &mut fcrc.crc,
++                );
++                if err != 0 && err != crate::error::LFS_ERR_CORRUPT {
++                    return crate::lfs_pass_err!(err);
++                }
++
++                crate::dir::lfs_fcrc::lfs_fcrc_tole32(&mut fcrc);
++                let err = lfs_dir_commitattr(
++                    lfs,
++                    commit,
++                    lfs_mktag(
++                        crate::lfs_type::lfs_type::LFS_TYPE_FCRC,
++                        0x3ff,
++                        core::mem::size_of::<crate::dir::LfsFcrc>() as u32,
++                    ),
++                    &fcrc as *const _ as *const core::ffi::c_void,
++                );
++                if err != 0 {
++                    return crate::lfs_pass_err!(err);
++                }
+             }
+ 
+             let ntag = lfs_mktag(
+@@ -1019,6 +1061,18 @@
+                 );
+                 return crate::lfs_pass_err!(err);
+             }
++            if err != 0 {
++                // vfs patch (a defect of lfs.c 2.9 as well): the
++                // filesystem is full, so the pair that is due for wear
++                // levelling stays where it is and this is an ordinary
++                // compaction in place. lfs.c and 0.1.0 still treat it as
++                // relocated: the pending global state (the "move" of a
++                // rename in progress) is then left out of this commit and
++                // only written with the parent's, although the commit is
++                // visible at once because the pair did not change. A power
++                // cut in between leaves the renamed file in both places.
++                relocated = false;
++            }
+             tired = false;
+         }
+ 
+@@ -1520,6 +1574,11 @@
+                 return crate::lfs_pass_err!(err);
+             }
+             if err != 0 {
++                // vfs patch (lfs.c 2.9 has the same gap): NOSPC can
++                // also come from the compaction of the new tail, which then
++                // leaves its unwritten rest in the program cache; the
++                // compaction below would trip over it (LFS_ASSERT).
++                crate::bd::bd::lfs_cache_drop(lfs, &mut (*lfs).pcache as *mut _);
+                 break;
+             } else {
+                 end_val = split;
+@@ -1540,6 +1599,9 @@
+                 }
+                 if err == 0 {
+                     end_val = 1;
++                } else {
++                    // vfs patch: see above.
++                    crate::bd::bd::lfs_cache_drop(lfs, &mut (*lfs).pcache as *mut _);
+                 }
+             }
+         }
+@@ -1781,8 +1843,13 @@
+         }
+ 
+         // C: lfs.c:2257-2268
+-        if hasdelete && dir_ref.count == 0 {
+-            crate::lfs_assert!(!pdir.is_null());
++        // vfs patch (lfs.c 2.9 asserts here and would write through
++        // the null pointer without assertions): the nested commits of
++        // lfs_dir_orphaningcommit pass no `pdir`, and one of them can
++        // delete the last entry of a metadata block ("fixing a move while
++        // relocating"). Without `pdir` the now empty block is simply
++        // left in the directory's chain, which is valid.
++        if hasdelete && dir_ref.count == 0 && !pdir.is_null() {
+             let err = crate::fs::parent::lfs_fs_pred(lfs, &dir_ref.pair, pdir);
+             if err != 0 && err != crate::error::LFS_ERR_NOENT {
+                 return crate::lfs_pass_err!(err);
+--- a/src/dir/fetch.rs
++++ b/src/dir/fetch.rs
+@@ -522,8 +522,10 @@
+                     } else if tempbesttag != -1
+                         && lfs_tag_id(tag) <= lfs_tag_id(tempbesttag as lfs_tag_t)
+                     {
+-                        tempbesttag = (tempbesttag as lfs_tag_t
+-                            + lfs_mktag(0, lfs_tag_splice(tag) as u32, 0))
++                        // vfs patch: unsigned wrap-around as in C (the
++                        // splice is negative for a delete).
++                        tempbesttag = (tempbesttag as lfs_tag_t)
++                            .wrapping_add(lfs_mktag(0, lfs_tag_splice(tag) as u32, 0))
+                             as lfs_stag_t;
+                     }
+                 } else if u32::from(lfs_tag_type1(tag)) == LFS_TYPE_TAIL {
+--- a/src/dir/traverse.rs
++++ b/src/dir/traverse.rs
+@@ -971,10 +971,15 @@
+                         let mut i = 0;
+                         while i < attr_count {
+                             let a = unsafe { &*attrs_ptr.add(i) };
++                            // vfs patch: littlefs-rust-core 0.1.0 added `diff`
++                            // to the id here *and* again in `dispatch_tag`, so
++                            // that a file's custom attributes ended up under the
++                            // wrong id whenever its metadata block was split
++                            // (`diff != 0`). lfs.c applies it once.
+                             let userattr_tag = lfs_mktag(
+                                 crate::lfs_type::lfs_type::LFS_TYPE_USERATTR
+                                     .wrapping_add(u32::from(a.type_)),
+-                                crate::tag::lfs_tag_id(tag) as u32 + diff as u32,
++                                (crate::tag::lfs_tag_id(tag) as i32 + diff as i32) as u32 & 0x3ff,
+                                 a.size,
+                             );
+                             res = dispatch_tag(
+@@ -982,7 +987,7 @@
+                                 data,
+                                 userattr_tag,
+                                 a.buffer as *const core::ffi::c_void,
+-                                diff,
++                                0,
+                             );
+                             if res < 0 {
+                                 return res;
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -59,7 +59,9 @@
+ /// ```
+ #[inline(always)]
+ pub fn lfs_alignup(a: u32, alignment: u32) -> u32 {
+-    lfs_aligndown(a + alignment - 1, alignment)
++    // vfs patch: wraps like the C original (`a` can be the revision
++    // count 0xffffffff of an erased block); `+` panics in debug builds.
++    lfs_aligndown(a.wrapping_add(alignment - 1), alignment)
+ }
+ 
+ /// Per lfs_util.h lfs_npw2 (lines 147-161) - smallest power of 2 >= a
+--- a/tests/test_powerloss.rs
++++ b/tests/test_powerloss.rs
+@@ -311,17 +311,40 @@
+             assert_ok_at("mkdir a", lfs_mkdir(lfs.as_mut_ptr(), path_a.as_ptr()));
+             assert_ok_at("unmount", lfs_unmount(lfs.as_mut_ptr()));
+ 
++            // vfs patch: as in the upstream test, the byte that is
++            // tweaked is one of the first PROG_SIZE bytes *after the last
++            // commit* of the directory's block (an interrupted next
++            // commit). The port of this test tweaked a byte at the start
++            // of block 1 instead, which only passed because 0.1.0 rewrote
++            // the metadata pair on every commit (missing forward CRC), so
++            // that block 1 happened to be the stale copy.
++            assert_ok_at("mount for offset", lfs_mount(lfs.as_mut_ptr(), cfg));
++            let mut dir = core::mem::MaybeUninit::<littlefs_rust_core::LfsDir>::zeroed();
++            let root = path_bytes("/");
++            assert_ok_at(
++                "dir_open",
++                littlefs_rust_core::lfs_dir_open(lfs.as_mut_ptr(), dir.as_mut_ptr(), root.as_ptr()),
++            );
++            let (dir_block, off) = unsafe { ((*dir.as_ptr()).m.pair[0], (*dir.as_ptr()).m.off) };
++            assert_ok_at(
++                "dir_close",
++                littlefs_rust_core::lfs_dir_close(lfs.as_mut_ptr(), dir.as_mut_ptr()),
++            );
++            assert_ok_at("unmount", lfs_unmount(lfs.as_mut_ptr()));
++            let _ = DIR_BLOCK;
++
+             let mut block = vec![0u8; BLOCK_SIZE as usize];
+             assert_eq!(
+                 0,
+-                read_block_raw(cfg, DIR_BLOCK, 0, &mut block),
+-                "read_block_raw block {DIR_BLOCK}"
++                read_block_raw(cfg, dir_block, 0, &mut block),
++                "read_block_raw block {dir_block}"
+             );
+-            block[byte_off as usize] = byte_value;
++            block[(off + byte_off) as usize] = byte_value;
++            assert_eq!(0, common::erase_block_raw(cfg, dir_block));
+             assert_eq!(
+                 0,
+-                write_block_raw(cfg, DIR_BLOCK, 0, &block),
+-                "write_block_raw block {DIR_BLOCK}"
++                write_block_raw(cfg, dir_block, 0, &block),
++                "write_block_raw block {dir_block}"
+             );
+ 
+             assert_ok_at(
+@@ -332,6 +355,13 @@
+             let r =
+                 littlefs_rust_core::lfs_stat(lfs.as_mut_ptr(), path_a.as_ptr(), info.as_mut_ptr());
+             assert!(r == 0, "lfs_stat a after corrupt: {r}");
++            // and the filesystem must notice the half-written bytes: the
++            // next commit to this directory goes through
++            let path_b = path_bytes("b");
++            assert_ok_at("mkdir b", lfs_mkdir(lfs.as_mut_ptr(), path_b.as_ptr()));
++            let r =
++                littlefs_rust_core::lfs_stat(lfs.as_mut_ptr(), path_a.as_ptr(), info.as_mut_ptr());
++            assert!(r == 0, "lfs_stat a after mkdir b: {r}");
+             assert_ok_at("unmount after verify", lfs_unmount(lfs.as_mut_ptr()));
+         }
+     }

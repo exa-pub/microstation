@@ -1,0 +1,13 @@
+# convo
+
+Conversation controllers: the bots list, chats with live replies, sending, dictation, voice
+calls and their tools, avatars.
+
+**Not here:** wire protocols (`grokclient`, `grokvoice`), DSP (`audiokit`), drawing and
+screens (`uikit`, `boards/<id>/ui`).
+
+**Layer:** feature. Uses `grokclient`, `grokvoice`, `audiokit` and the `uimodel` contract; used
+by `station`. The tests drive the Core2's screens (`core2-v13-ui`).
+
+Inside, the controllers share `ctx` (state, queues, outputs) and `cmds`; `facade` is only the
+public API and nothing depends on it.

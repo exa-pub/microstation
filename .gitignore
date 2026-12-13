@@ -1,0 +1,44 @@
+# Rust
+target/
+**/*.rs.bk
+*.pdb
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local secrets (WiFi and account credentials, deploy tokens)
+.env
+*.env
+
+# Build output, training data, worktrees, build servers
+/.target/
+*.pid
+
+# Release images and firmware packages (published, not committed)
+/release/
+*.gbfw
+
+# Test outputs: the emulator end-to-end runs, their throw-away PKI and caches
+/tests/evidence/
+/tests/.certs/
+/tests/.fakegrok/
+/tests/.cache/
+
+# Snapshot tests: candidate pictures written next to the approved ones
+*.actual.png
+*.new.png

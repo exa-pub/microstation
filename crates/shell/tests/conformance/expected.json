@@ -1,0 +1,6602 @@
+{
+ "shell": "bash",
+ "cases": [
+  {
+   "group": "edge",
+   "name": "edge-nested-param-default",
+   "script": "unset a b; echo \"${a:-${b:-deep}}\" \"${a:-$(echo sub)}\" \"${a:-\"quoted default\"}\" ${a:-two words}",
+   "stdout": "deep sub quoted default two words\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-default-split",
+   "script": "unset a; printf '[%s]\\n' ${a:-x y}; printf '[%s]\\n' \"${a:-x y}\"",
+   "stdout": "[x]\n[y]\n[x y]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-alt-quoted",
+   "script": "a=1; printf '[%s]\\n' ${a:+\"p q\"} \"${a:+r s}\"",
+   "stdout": "[p q]\n[r s]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-trim-var-pattern",
+   "script": "f=report.final.txt; ext=txt; echo \"${f%.$ext}\" \"${f%.\"$ext\"}\" \"${f#*.}\" \"${f/./_}\"",
+   "stdout": "report.final report.final final.txt report_final.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-length-utf8",
+   "script": "x=日本語; echo ${#x}",
+   "stdout": "9\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-replace-slash",
+   "script": "p=/a/b/c; echo \"${p//\\//_}\" \"${p/\\/a/X}\"",
+   "stdout": "_a_b_c X/b/c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-replace-special",
+   "script": "x=\"a.b*c\"; echo \"${x//./-}\" \"${x//\\*/+}\" \"${x//[.*]/_}\"",
+   "stdout": "a-b*c a.b+c a_b_c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-quote-in-param",
+   "script": "x='a b'; echo \"${x}\" \"${x:-\"d\"}\" \"${x/ /\"_\"}\"",
+   "stdout": "a b a b a_b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-dq-backslash",
+   "script": "echo \"a\\b\" \"a\\\\b\" \"a\\$b\" \"a\\\"b\" \"a\\`b\" \"a\\nb\"",
+   "stdout": "a\\b a\\b a$b a\"b a`b a\\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sq-in-dq",
+   "script": "echo \"it's\" 'say \"hi\"' \"mixed 'single' inside\"",
+   "stdout": "it's say \"hi\" mixed 'single' inside\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-backslash-unquoted",
+   "script": "echo a\\nb a\\\\nb \\a\\b\\c \"\\a\"",
+   "stdout": "anb a\\nb abc \\a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-empty-var-arg-count",
+   "script": "e=; set -- $e; echo $#; set -- \"$e\"; echo $#; set -- $e$e a; echo $#",
+   "stdout": "0\n1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-star-vs-at-ifs",
+   "script": "set -- a b c; IFS=-; echo \"$*\"; echo \"$@\"; unset IFS; echo \"$*\"",
+   "stdout": "a-b-c\na b c\na b c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-word-split-newline",
+   "script": "x=$(printf 'a b\\nc d'); for w in $x; do echo \"[$w]\"; done; for l in \"$x\"; do echo \"{$l}\"; done",
+   "stdout": "[a]\n[b]\n[c]\n[d]\n{a b\nc d}\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-glob-no-split-quote",
+   "script": "x=\"five.txt fruits.txt\"; ls $x | wc -l; ls \"$x\" 2>/dev/null | wc -l",
+   "stdout": "2\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-cmdsub-in-arith",
+   "script": "echo $(( $(wc -l < five.txt) * 2 ))",
+   "stdout": "10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-arith-in-index",
+   "script": "n=3; echo \"line$((n-1))\" \"${n}th\" \"$((n))$((n))\"",
+   "stdout": "line2 3th 33\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-arith-spaces-neg",
+   "script": "echo $(( 5 - -3 )) $(( -2 * -2 )) $((10 - 2 - 3)) $((2 + 3 * 4 - 1)) $(( (1+2) * (3+4) ))",
+   "stdout": "8 4 5 13 21\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-arith-compare-logic",
+   "script": "a=5; echo $((a > 3 && a < 10)) $((a == 5 ? 100 : 200)) $((a != 5 || a >= 5)) $((!(a > 3)))",
+   "stdout": "1 100 1 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-arith-pre-post",
+   "script": "i=5; echo $((i++ + ++i)) $i; j=3; echo $((j-- - --j)) $j",
+   "stdout": "12 7\n2 1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-arith-var-string",
+   "script": "x=abc; echo $((x + 1)); y=; echo $((y + 1))",
+   "stdout": "1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-if-cmdsub-test",
+   "script": "if [ \"$(echo yes)\" = yes ]; then echo ok; fi; if [ -z \"$(cat empty.txt)\" ]; then echo emptyfile; fi",
+   "stdout": "ok\nemptyfile\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-if-not-grep",
+   "script": "if ! grep -q zzz five.txt; then echo absent; fi; if grep -q line five.txt && ! grep -q zzz five.txt; then echo both; fi",
+   "stdout": "absent\nboth\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-test-numeric-strings",
+   "script": "[ \"10\" -gt \"9\" ] && echo num; [ \"10\" \\< \"9\" ] && echo lex; [ \" 5 \" -eq 5 ] && echo spaces",
+   "stdout": "num\nlex\nspaces\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-test-empty-args",
+   "script": "[ ]; echo $?; [ \"\" ]; echo $?; [ ! \"\" ]; echo $?; [ -n ]; echo $?; [ -z ]; echo $?",
+   "stdout": "1\n1\n0\n0\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-test-eq-variants",
+   "script": "[ a == a ] && echo deq; [ a = a ] && echo eq; [[ a = a ]] && echo cond-eq",
+   "stdout": "deq\neq\ncond-eq\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-for-in-cmdsub-lines",
+   "script": "for f in $(find src -name '*.rs' | sort); do echo \"f=$f\"; done",
+   "stdout": "f=src/lib.rs\nf=src/main.rs\nf=src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-for-glob-none",
+   "script": "for f in *.none; do echo \"[$f]\"; done",
+   "stdout": "[*.none]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-while-read-preserve",
+   "script": "printf '  lead\\ttab  \\n' | while IFS= read -r l; do echo \"[$l]\"; done; printf '  lead  \\n' | while read -r l; do echo \"[$l]\"; done",
+   "stdout": "[  lead\ttab  ]\n[lead]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-while-read-fields",
+   "script": "printf 'a b c d\\n' | while read x y; do echo \"$x|$y\"; done; printf 'one\\n' | while read x y; do echo \"$x|$y|\"; done",
+   "stdout": "a|b c d\none||\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-while-heredoc",
+   "script": "while read n; do echo $((n * 2)); done <<EOF\n1\n2\nEOF",
+   "stdout": "2\n4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-while-cmd-in-loop-stdin",
+   "script": "printf 'a\\nb\\n' | while read l; do echo \"$l\" | tr a-z A-Z; done",
+   "stdout": "A\nB\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-case-glob-classes",
+   "script": "for x in 1 a A _ 10; do case $x in [0-9]) echo digit;; [a-z]) echo lower;; [A-Z]) echo upper;; ??) echo two;; *) echo other;; esac; done",
+   "stdout": "digit\nlower\nupper\nother\ntwo\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-case-empty-and-default",
+   "script": "x=\"\"; case \"$x\" in \"\") echo empty;; *) echo nonempty;; esac; case foo in f*o) echo glob;; esac",
+   "stdout": "empty\nglob\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-case-var-pattern",
+   "script": "pat='b*'; case banana in $pat) echo var-glob;; esac; case 'b*' in \"$pat\") echo literal;; esac",
+   "stdout": "var-glob\nliteral\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-func-return-value-use",
+   "script": "is_even() { [ $(($1 % 2)) -eq 0 ]; }; if is_even 4; then echo even; fi; is_even 3 || echo odd",
+   "stdout": "even\nodd\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-func-echo-capture",
+   "script": "get() { echo \"value-$1\"; }; v=$(get 7); echo \"$v\" \"${v#value-}\"",
+   "stdout": "value-7 7\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-func-local-nested",
+   "script": "f() { local a=1; g; echo \"f:$a\"; }; g() { local a=2; echo \"g:$a\"; }; a=0; f; echo \"top:$a\"",
+   "stdout": "g:2\nf:1\ntop:0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-func-modify-global",
+   "script": "count=0; inc() { count=$((count+1)); }; inc; inc; echo $count",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-func-args-shift",
+   "script": "f() { while [ $# -gt 0 ]; do echo \"arg:$1\"; shift; done; }; f a \"b c\" d",
+   "stdout": "arg:a\narg:b c\narg:d\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-func-return-in-loop",
+   "script": "f() { for i in 1 2 3; do [ $i = 2 ] && return 5; echo $i; done; }; f; echo \"rc=$?\"",
+   "stdout": "1\nrc=5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-subshell-pipe-var",
+   "script": "n=0; for i in 1 2 3; do n=$((n+i)); done; echo $n; m=0; seq 1 3 | while read i; do m=$((m+i)); done; echo $m",
+   "stdout": "6\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-group-redirect-append",
+   "script": "{ echo a; echo b; } > g.txt; { echo c; } >> g.txt; cat g.txt | tr '\\n' ' '; echo",
+   "stdout": "a b c \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-redirect-var-file",
+   "script": "out=o.txt; echo x > $out; echo y >> \"$out\"; cat < $out | wc -l",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-stderr-pipe-only",
+   "script": "ls nope 2>&1 >/dev/null | wc -l; ls nope five.txt 2>/dev/null",
+   "stdout": "1\nfive.txt\n",
+   "stderr": "",
+   "code": 2,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-dup-order-file",
+   "script": "ls nope five.txt > all.txt 2>&1; wc -l < all.txt; ls nope five.txt 2>&1 > only.txt | wc -l; cat only.txt",
+   "stdout": "2\n1\nfive.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-heredoc-indent-preserve",
+   "script": "cat <<EOF\n  two spaces\n\ttab\nEOF",
+   "stdout": "  two spaces\n\ttab\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-heredoc-dollar-edge",
+   "script": "cat <<EOF\nprice: \\$5 and $((2*3)) and \\\\ and `echo bt` and ${HOME:+set}\nEOF",
+   "stdout": "price: $5 and 6 and \\ and bt and set\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-heredoc-quoted-in-pipeline",
+   "script": "cat <<'EOF' | grep -c '\\$'\n$a\n$b\nEOF",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-heredoc-then-commands",
+   "script": "cat <<EOF; echo after1\nbody\nEOF\necho after2",
+   "stdout": "body\nafter1\nafter2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-multiple-heredoc-files",
+   "script": "cat > h1.txt <<E1 && cat > h2.txt <<E2\none\nE1\ntwo\nE2\ncat h1.txt h2.txt",
+   "stdout": "one\ntwo\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-pipe-exit-status-grep",
+   "script": "echo abc | grep -q b && echo found; echo abc | grep -q z || echo notfound; echo abc | grep z | wc -l",
+   "stdout": "found\nnotfound\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-pipe-big",
+   "script": "seq 1 20000 | grep -c 7; seq 1 20000 | tail -1; seq 1 20000 | wc -l",
+   "stdout": "6878\n20000\n20000\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-pipe-sort-uniq-top",
+   "script": "printf 'b\\na\\nb\\nc\\nb\\na\\n' | sort | uniq -c | sort -rn | head -2 | tr -s ' ' | sed 's/^ //'",
+   "stdout": "3 b\n2 a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-pipe-into-group",
+   "script": "echo data | { read x; echo \"got $x\"; }; printf '1\\n2\\n3\\n' | { head -1; cat | wc -l; }",
+   "stdout": "got data\n1\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-xargs-with-pipe",
+   "script": "printf 'five.txt\\nfruits.txt\\n' | xargs -n1 wc -l | sort -n | head -1",
+   "stdout": "5 five.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-find-and-wc",
+   "script": "find . -name '*.txt' -type f | wc -l; find . -type f | sed 's/.*\\.//' | sort | uniq -c | sort -rn | head -2 | tr -s ' '",
+   "stdout": "5\n 5 txt\n 3 rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-ls-pipe-grep",
+   "script": "ls | grep -c txt; ls -a | grep '^\\.' | wc -l; ls src | grep -v sub",
+   "stdout": "5\n3\nlib.rs\nmain.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-regex-escapes",
+   "script": "echo \"a.b\" | grep -c 'a\\.b'; echo \"axb\" | grep -c 'a\\.b'; echo \"a+b\" | grep -c 'a+b'; echo \"aab\" | grep -Ec 'a+b'; echo \"a|b\" | grep -c 'a|b'; echo \"(x)\" | grep -Ec '\\(x\\)'",
+   "stdout": "1\n0\n1\n1\n1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-quantifier",
+   "script": "printf 'ab\\nabb\\nabbb\\n' | grep -E '^ab{2}$'; printf 'ab\\nabb\\nabbb\\n' | grep -Ec 'ab{2,}'; printf 'color\\ncolour\\n' | grep -Ec 'colou?r'",
+   "stdout": "abb\n2\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-alternation-group",
+   "script": "printf 'cat\\ndog\\nbird\\n' | grep -E '^(cat|dog)$'; printf 'foobar\\nfoobaz\\n' | grep -Eo 'ba(r|z)'",
+   "stdout": "cat\ndog\nbar\nbaz\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-bracket-special",
+   "script": "printf 'a]b\\na-b\\na^b\\n' | grep -c 'a[]^-]b'; printf 'x[1]\\n' | grep -o '\\[[0-9]\\]'; echo 'a/b' | grep -c '[/]'",
+   "stdout": "3\n[1]\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-case-word",
+   "script": "printf 'Error: x\\nerror: y\\nERRORS\\n' | grep -ic error; printf 'Error: x\\nerror: y\\nERRORS\\n' | grep -iwc error",
+   "stdout": "3\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-only-multiple",
+   "script": "echo \"k1=v1;k2=v2\" | grep -o 'k[0-9]=v[0-9]'; echo \"aaa\" | grep -o a | wc -l; echo \"abcabc\" | grep -o 'b.'",
+   "stdout": "k1=v1\nk2=v2\n3\nbc\nbc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-line-anchors-empty",
+   "script": "printf '\\n\\nx\\n' | grep -c '^$'; printf 'a\\n' | grep -c ''; printf '  \\n' | grep -c '^ *$'",
+   "stdout": "2\n1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-context-separators",
+   "script": "seq 1 12 | grep -A1 -B1 -e '^3$' -e '^9$'",
+   "stdout": "2\n3\n4\n--\n8\n9\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-grep-rl-then-sed",
+   "script": "grep -rl foo . | sort | head -1; grep -rl foo docs | xargs sed -n '3p'",
+   "stdout": "./config.ini\nSome text with foo and Foo.\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-multiple-subs",
+   "script": "echo \"a-b-c\" | sed 's/-/+/g; s/a/A/; s/c$/C/'; echo \"x\" | sed -e 's/x/y/' -e 's/y/z/' -e 's/z/!/'",
+   "stdout": "A+b+C\n!\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-regex-anchors",
+   "script": "printf 'foo\\nfoo bar\\nbar foo\\n' | sed -n '/^foo$/p'; printf 'abc\\n' | sed 's/^a//; s/c$//'; printf 'aXa\\n' | sed 's/^a\\(.*\\)a$/\\1/'",
+   "stdout": "foo\nb\nX\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-greedy-nongreedy-idiom",
+   "script": "echo '<a><b>' | sed 's/<[^>]*>//'; echo 'key: value: more' | sed 's/^[^:]*: //'; echo 'a,b,c' | sed 's/,.*//'",
+   "stdout": "<b>\nvalue: more\na\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-ampersand-escape",
+   "script": "echo \"path\" | sed 's/path/\\/usr\\/&/'; echo \"5\" | sed 's/[0-9]/(&)/'; echo \"x\" | sed 's/x/a\\&b/'",
+   "stdout": "/usr/path\n(5)\na&b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-line-number-ops",
+   "script": "seq 1 10 | sed -n '3,5p'; seq 1 10 | sed '1,8d'; seq 1 5 | sed -n '2~2p'; seq 1 5 | sed '$!d'",
+   "stdout": "3\n4\n5\n9\n10\n2\n4\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-insert-append-regex",
+   "script": "printf 'a\\nb\\n' | sed '/a/a after-a'; printf 'a\\nb\\n' | sed '/b/i before-b'; printf 'a\\nb\\n' | sed '1c replaced'",
+   "stdout": "a\nafter-a\nb\na\nbefore-b\nb\nreplaced\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-delete-range-regex",
+   "script": "printf 'keep\\n#start\\ndrop\\n#end\\nkeep2\\n' | sed '/#start/,/#end/d'",
+   "stdout": "keep\nkeep2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-n-with-s-p",
+   "script": "printf 'k=1\\nx=2\\nk=3\\n' | sed -n 's/^k=//p'; printf 'a b\\n' | sed -n 's/\\([a-z]\\) \\([a-z]\\)/\\2 \\1/p'",
+   "stdout": "1\n3\nb a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-E-groups-alternation",
+   "script": "echo \"2024-01-15\" | sed -E 's/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/\\2\\/\\3\\/\\1/'; echo \"foo bar\" | sed -E 's/(foo|bar)/[\\1]/g'; echo \"aaa\" | sed -E 's/a{2}/X/'",
+   "stdout": "01/15/2024\n[foo] [bar]\nXa\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-global-case",
+   "script": "echo \"Foo foo FOO\" | sed 's/foo/x/gI'; echo \"Foo foo FOO\" | sed 's/foo/x/g'",
+   "stdout": "x x x\nFoo x FOO\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sed-whitespace-class",
+   "script": "printf 'a \\t b\\n' | sed 's/[[:space:]]\\+/ /g'; printf '  x\\n' | sed 's/^[[:space:]]*//'; echo \"a1b2\" | sed 's/[[:digit:]]//g'",
+   "stdout": "a b\nx\nab\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-cut-multiple-and-order",
+   "script": "echo \"a,b,c,d\" | cut -d, -f1,3; echo \"a,b,c,d\" | cut -d, -f3,1; echo \"a,b,c,d\" | cut -d, -f2-3; echo \"abcdef\" | cut -c2,4-5",
+   "stdout": "a,c\na,c\nb,c\nbde\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-cut-output-delim",
+   "script": "echo \"a:b:c\" | cut -d: -f1,3 --output-delimiter=-; echo \"a b c\" | cut -d' ' -f2-",
+   "stdout": "a-c\nb c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sort-stability-numeric",
+   "script": "printf '3 c\\n1 a\\n2 b\\n10 d\\n' | sort -n | cut -d' ' -f2 | tr -d '\\n'; echo; printf 'b:2\\na:10\\nc:1\\n' | sort -t: -k2 -n | cut -d: -f1 | tr -d '\\n'; echo",
+   "stdout": "abcd\ncba\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sort-reverse-unique-numeric",
+   "script": "printf '3\\n1\\n3\\n2\\n1\\n' | sort -nu | tr '\\n' ' '; echo; printf '3\\n1\\n3\\n2\\n1\\n' | sort -rnu | tr '\\n' ' '; echo",
+   "stdout": "1 2 3 \n3 2 1 \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sort-case",
+   "script": "printf 'b\\nB\\na\\nA\\n' | sort | tr '\\n' ' '; echo; printf 'b\\nB\\na\\nA\\n' | sort -f | tr '\\n' ' '; echo",
+   "stdout": "A B a b \nA a B b \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-uniq-nonadjacent",
+   "script": "printf 'a\\nb\\na\\n' | uniq | wc -l; printf 'a\\nb\\na\\n' | sort | uniq | wc -l; printf 'a\\nb\\na\\n' | sort -u | wc -l",
+   "stdout": "3\n2\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-tr-ranges-multi",
+   "script": "echo \"Hello123\" | tr 'a-zA-Z' 'n-za-mN-ZA-M'; echo \"abc\" | tr 'a-c' 'A-C'; echo \"a-b\" | tr -d '-'; echo \"tab\tx\" | tr '\\t' '_'",
+   "stdout": "Uryyb123\nABC\nab\ntab_x\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-tr-newline-space",
+   "script": "printf 'a\\nb\\nc\\n' | tr '\\n' ' ' | sed 's/ $//'; echo; printf 'a b c' | tr ' ' '\\n' | wc -l",
+   "stdout": "a b c\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-wc-words-edge",
+   "script": "printf '  a  b  \\n\\n c\\n' | wc -w; printf 'one' | wc -w; printf '' | wc -w; printf '\\n\\n' | wc -l",
+   "stdout": "3\n1\n0\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-head-tail-combo",
+   "script": "seq 1 10 | head -n 7 | tail -n 3 | tr '\\n' ' '; echo; seq 1 10 | tail -n +8 | head -n 2 | tr '\\n' ' '; echo; seq 1 10 | head -c 4",
+   "stdout": "5 6 7 \n8 9 \n1\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-printf-loop-format",
+   "script": "printf '%s=%d\\n' a 1 b 2 c 3; printf '%3d|\\n' 1 22 333 4444; printf '%-3s|\\n' a bb cccc",
+   "stdout": "a=1\nb=2\nc=3\n  1|\n 22|\n333|\n4444|\na  |\nbb |\ncccc|\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-printf-percent-and-escape",
+   "script": "printf '%d%%\\n' 50; printf '%%s\\n'; printf 'a\\\\nb\\n'; printf '%s\\n' 'a\\nb'; printf \"%s\\n\" \"tab\\there\"",
+   "stdout": "50%\n%s\na\\nb\na\\nb\ntab\\there\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-printf-neg-zero-pad",
+   "script": "printf '%05d|%-5d|%5s|%05.1f\\n' -42 -42 -42 -4.25; printf '%x %o %X\\n' 255 8 48879",
+   "stdout": "-0042|-42  |  -42|-04.2\nff 10 BEEF\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-echo-special-args",
+   "script": "echo -n; echo; echo \"-n\"; echo -- ; echo \"a\" -n; echo '-e'; echo -e; echo -ne \"x\\n\"",
+   "stdout": "\n--\na -n\n\n\nx\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-echo-var-flags",
+   "script": "x=\"-n\"; echo \"$x\" hi; echo $x hi; echo",
+   "stdout": "hihi\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-quoted-command-name",
+   "script": "\"echo\" quoted; 'ec'ho partial; e\\cho escaped; x=echo; $x var; \"$x\" qvar",
+   "stdout": "quoted\npartial\nescaped\nvar\nqvar\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-cmd-in-var-with-args",
+   "script": "cmd=\"ls src\"; $cmd | head -1; cmd2=\"echo a b\"; $cmd2; opts=\"-n 2\"; head $opts five.txt",
+   "stdout": "lib.rs\na b\nline1\nline2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-empty-cmd-from-var",
+   "script": "e=; $e; echo \"rc=$?\"; $e echo runs",
+   "stdout": "rc=0\nruns\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-assignment-with-spaces",
+   "script": "x=\"a b\"; y=$x; echo \"$y\"; z=\"$x c\"; echo \"$z\"; w=${x}_suffix; echo \"$w\"",
+   "stdout": "a b\na b c\na b_suffix\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-assignment-special-chars",
+   "script": "x=a=b; echo $x; y=1+2; echo $y; u=http://h/p?q=1; echo $u; v=a,b; echo $v",
+   "stdout": "a=b\n1+2\nhttp://h/p?q=1\na,b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-export-assign-quote",
+   "script": "export A=\"x y\"; export B=$A; sh -c 'echo \"$A|$B\"'",
+   "stdout": "x y|x y\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-colon-default-idiom",
+   "script": ": \"${CFG:=default.conf}\"; echo $CFG; : ${N:=5}; echo $((N+1))",
+   "stdout": "default.conf\n6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-exit-codes-misc",
+   "script": "(exit 0); echo $?; (exit 1); echo $?; sh -c 'kill -0 99999999' 2>/dev/null; echo $? | grep -c '[0-9]'",
+   "stdout": "0\n1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-and-or-grouping",
+   "script": "true || echo a && echo b; false && echo c || echo d && echo e; { false || true; } && echo f",
+   "stdout": "b\nd\ne\nf\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-negation-pipeline-status",
+   "script": "! false | true; echo $?; ! true | false; echo $?",
+   "stdout": "1\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-semicolon-in-quotes",
+   "script": "echo \"a;b\" 'c;d' e\\;f; echo \"a && b\" \"c | d\" \"e > f\"",
+   "stdout": "a;b c;d e;f\na && b c | d e > f\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-hash-in-word",
+   "script": "echo a#b \"#c\" \\#d; echo e #f",
+   "stdout": "a#b #c #d\ne\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-tilde-in-middle",
+   "script": "echo a~b ~nonexistentuser_xyz 2>/dev/null | cut -c1-3",
+   "stdout": "a~b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-brace-in-quotes-and-cmd",
+   "script": "echo \"{a,b}\" {a,b}\"c d\" '{x}'{1,2}",
+   "stdout": "{a,b} ac d bc d {x}1 {x}2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-brace-seq-loop",
+   "script": "for i in {3..1}; do echo -n \"$i \"; done; echo; for f in file{1,2}.{txt,md}; do echo -n \"$f \"; done; echo",
+   "stdout": "3 2 1 \nfile1.txt file1.md file2.txt file2.md \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-glob-with-var-prefix",
+   "script": "d=src; echo $d/*.rs; echo \"$d\"/*.rs; echo \"$d/*.rs\"",
+   "stdout": "src/lib.rs src/main.rs\nsrc/lib.rs src/main.rs\nsrc/*.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-glob-sorted-numeric-names",
+   "script": "touch f1 f2 f10; echo f*",
+   "stdout": "f1 f10 f2 five.txt fruits.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-glob-dot-and-case",
+   "script": "touch .dot Upper lower; echo [Ul]*; echo .d*",
+   "stdout": "Upper lower\n.dot\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-mkdir-touch-find-rm",
+   "script": "mkdir -p x/y/z && touch x/a x/y/b x/y/z/c && find x -type f | sort && rm -r x && ls x 2>/dev/null; echo gone",
+   "stdout": "x/a\nx/y/b\nx/y/z/c\ngone\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-cp-into-new-dir",
+   "script": "mkdir d && cp five.txt d/ && cp five.txt d/renamed && ls d && cp -r d d2 && ls d2 | wc -l",
+   "stdout": "five.txt\nrenamed\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-mv-dir-into-dir",
+   "script": "mkdir a b && touch a/f && mv a b/ && ls b && ls b/a",
+   "stdout": "a\nf\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-rm-wildcard-keep",
+   "script": "touch k1.log k2.log keep.txt && rm *.log && ls k* keep* 2>/dev/null",
+   "stdout": "keep.txt\nkeep.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-file-test-after-ops",
+   "script": "touch t && [ -f t ] && rm t && [ ! -e t ] && mkdir t && [ -d t ] && rmdir t && [ ! -d t ] && echo all-ok",
+   "stdout": "all-ok\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-cat-append-loop",
+   "script": ": > acc.txt; for i in 1 2 3; do echo \"n$i\" >> acc.txt; done; cat acc.txt | tr '\\n' ' '; echo; wc -l < acc.txt",
+   "stdout": "n1 n2 n3 \n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-read-from-file-fd",
+   "script": "{ read a; read b; } < five.txt; echo \"$a $b\"; read first rest < spaces.txt; echo \"$first|$rest\"",
+   "stdout": "line1 line2\na|b  c\td\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-read-ifs-preserve",
+   "script": "echo \" a b \" | { IFS= read x; echo \"[$x]\"; }; echo \"a:b\" | { IFS=: read x y; echo \"$y$x\"; }; echo \"$IFS\" | wc -c",
+   "stdout": "[ a b ]\nba\n4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-set-dash-dash-args",
+   "script": "set -- -n foo; echo \"$1\" | cat; echo \"$2\"; set -- \"a b\" c; echo $#; set -- $1 $2; echo $#",
+   "stdout": "foo\n2\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-shift-beyond",
+   "script": "set -- a; shift; echo $#; shift 2>/dev/null; echo \"rc=$?\"",
+   "stdout": "0\nrc=1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sh-c-quotes",
+   "script": "sh -c \"echo 'single in double'\"; sh -c 'echo \"double in single\"'; sh -c 'echo $1' _ \"arg with space\"; bash -c 'x=5; echo $((x*2))'",
+   "stdout": "single in double\ndouble in single\narg with space\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-script-with-functions",
+   "script": "cat > lib.sh <<'EOF'\ngreet() { echo \"hi $1\"; }\nVERSION=1.2\nEOF\ncat > main.sh <<'EOF'\n. ./lib.sh\ngreet \"$1\"\necho \"v$VERSION\"\nEOF\nsh main.sh bob",
+   "stdout": "hi bob\nv1.2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-script-exit-propagation",
+   "script": "printf 'echo a\\nexit 3\\necho b\\n' > e.sh; sh e.sh; echo \"rc=$?\"; sh e.sh && echo yes || echo no",
+   "stdout": "a\nrc=3\na\nno\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-eval-quoting",
+   "script": "v='a b'; eval \"echo \\\"$v\\\"\"; eval 'echo \"$v\"'; c='echo \"x y\" | wc -w'; eval $c",
+   "stdout": "a b\na b\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-long-line",
+   "script": "printf '%s' \"$(seq 1 300 | tr '\\n' ' ')\" | wc -c; x=$(seq 1 300); echo ${#x}",
+   "stdout": "1092\n1091\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-base64-binary-roundtrip",
+   "script": "head -c 300 /dev/zero | tr '\\0' 'x' | base64 | base64 -d | wc -c; printf '\\x00\\x01\\xff' | base64; echo AAH/ | base64 -d | xxd -p",
+   "stdout": "300\nAAH/\n0001ff\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-sha-of-heredoc",
+   "script": "sha256sum <<EOF | cut -c1-12\nhello\nEOF",
+   "stdout": "5891b5b522d5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-xxd-reverse-roundtrip",
+   "script": "printf 'binary\\x00data' | xxd -p | xxd -r -p | xxd -p",
+   "stdout": "62696e6172790064617461\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-find-name-patterns",
+   "script": "find . -name '*.r?' | sort; find . -name '[fm]*' -type f | sort; find . -name 'sub' -o -name 'docs' | sort",
+   "stdout": "./src/lib.rs\n./src/main.rs\n./src/sub/mod.rs\n./five.txt\n./fruits.txt\n./src/main.rs\n./src/sub/mod.rs\n./docs\n./src/sub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-find-maxdepth-type-name",
+   "script": "find . -maxdepth 2 -type f -name '*.md'; find src -maxdepth 1 -name '*.rs' | sort; find . -mindepth 3 | sort",
+   "stdout": "./docs/readme.md\nsrc/lib.rs\nsrc/main.rs\n./src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-find-exec-multi-arg",
+   "script": "find src -maxdepth 1 -name '*.rs' -exec basename {} .rs \\; | sort",
+   "stdout": "lib\nmain\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-date-arith",
+   "script": "s=$(date +%s); [ \"$s\" -gt 1700000000 ] && echo sane; y=$(date +%Y); [ \"$y\" -ge 2024 ] && echo year",
+   "stdout": "sane\nyear\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-seq-edge",
+   "script": "seq 0; seq 1 1; seq 5 3; seq -1 1 | tr '\\n' ' '; echo; seq 10 -5 0 | tr '\\n' ' '; echo",
+   "stdout": "1\n-1 0 1 \n10 5 0 \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-basename-suffix-edge",
+   "script": "basename a.tar.gz .gz; basename .gz .gz; basename /; basename a/b/ ; dirname a; dirname /a; dirname a/b/c",
+   "stdout": "a.tar\n.gz\n/\nb\n.\n/\na/b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-true-false-in-if-chain",
+   "script": "if false; then echo a; elif false; then echo b; elif true; then echo c; else echo d; fi",
+   "stdout": "c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-nested-loops-output",
+   "script": "for i in 1 2; do for j in a b; do printf '%s%s ' $i $j; done; done; echo",
+   "stdout": "1a 1b 2a 2b \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-loop-redirect-in",
+   "script": "while read a b; do echo \"$b\"; done < people.csv | head -2",
+   "stdout": "\n\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-until-with-counter-break",
+   "script": "i=0; until false; do i=$((i+1)); [ $i -ge 3 ] && break; done; echo $i",
+   "stdout": "3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "edge",
+   "name": "edge-continue-in-while",
+   "script": "i=0; while [ $i -lt 5 ]; do i=$((i+1)); [ $((i%2)) -eq 0 ] && continue; echo -n \"$i \"; done; echo",
+   "stdout": "1 3 5 \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-orient",
+   "script": "pwd | sed 's/.*\\/w/w/' && ls",
+   "stdout": "w\nconfig.ini\ndocs\nempty\nempty.txt\nfive.txt\nfruits.txt\nnonl.txt\npeople.csv\nspaces.txt\nsrc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-ls-la-count",
+   "script": "ls -la | head -1 | cut -c1-5; ls -la | wc -l",
+   "stdout": "total\n14\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-cat-heredoc-write",
+   "script": "cat <<'EOF' > hello.sh\n#!/bin/bash\necho \"Hello, $1!\"\nEOF\nchmod +x hello.sh && ./hello.sh World",
+   "stdout": "Hello, World!\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-echo-date",
+   "script": "echo \"$(date +%Y)\" | grep -c 20",
+   "stdout": "1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-find-head",
+   "script": "find . -name '*.rs' | head -1 | wc -l",
+   "stdout": "1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-find-type-sort",
+   "script": "find . -type f -name '*.rs' | sort",
+   "stdout": "./src/lib.rs\n./src/main.rs\n./src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-grep-rn",
+   "script": "grep -rn foo . | sort",
+   "stdout": "./config.ini:2:foo=bar\n./docs/readme.md:3:Some text with foo and Foo.\n./docs/readme.md:4:Another foo line.\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-grep-rn-include",
+   "script": "grep -rn \"fn \" --include=\"*.rs\" . | sort",
+   "stdout": "./src/lib.rs:1:pub fn add(a: i32, b: i32) -> i32 {\n./src/main.rs:1:fn main() {\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-mkdir-cd-touch",
+   "script": "mkdir -p a/b && cd a/b && touch x && ls && pwd | sed 's/.*\\/w/w/'",
+   "stdout": "x\nw/a/b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-file-exists",
+   "script": "if [ -f five.txt ]; then echo \"exists\"; else echo \"missing\"; fi; [ -d src ] && echo \"dir ok\"; test -e nope || echo \"no nope\"",
+   "stdout": "exists\ndir ok\nno nope\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-wc-all",
+   "script": "wc -l *.txt | tail -1; wc -l src/*.rs",
+   "stdout": "14 total\n 4 src/lib.rs\n 3 src/main.rs\n 7 total\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-head-tail-range",
+   "script": "head -n 4 five.txt | tail -n 2; sed -n '2,3p' five.txt",
+   "stdout": "line3\nline4\nline2\nline3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-cat-n-range",
+   "script": "cat -n five.txt | sed -n '2,3p'",
+   "stdout": "     2\tline2\n     3\tline3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-append-and-show",
+   "script": "echo \"extra line\" >> five.txt && tail -n 2 five.txt",
+   "stdout": "line5\nextra line\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-write-printf",
+   "script": "printf '%s\\n' \"first\" \"second\" > list.txt && cat list.txt",
+   "stdout": "first\nsecond\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-check-cmd",
+   "script": "command -v python9 >/dev/null 2>&1 && echo \"has python\" || echo \"no python\"; command -v ls >/dev/null 2>&1 && echo \"has ls\"",
+   "stdout": "no python\nhas ls\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-stderr-to-null",
+   "script": "ls nope 2>/dev/null || echo \"not found\"",
+   "stdout": "not found\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-or-true",
+   "script": "grep nope five.txt || true; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-count-files",
+   "script": "ls | wc -l; find . -type f | wc -l; ls src/*.rs | wc -l",
+   "stdout": "10\n12\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-sed-inplace-check",
+   "script": "cp config.ini c.ini; sed -i 's/^foo=.*/foo=baz/' c.ini && grep '^foo=' c.ini",
+   "stdout": "foo=baz\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-replace-in-all",
+   "script": "for f in src/*.rs; do sed -i 's/fn /pub_fn /' \"$f\"; done; grep -c pub_fn src/*.rs",
+   "stdout": "src/lib.rs:1\nsrc/main.rs:1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-backup-edit",
+   "script": "cp five.txt five.txt.bak && echo changed > five.txt && cat five.txt five.txt.bak | wc -l",
+   "stdout": "6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-tree-ish",
+   "script": "find . -maxdepth 2 -not -name '.*' | sort",
+   "stdout": "./config.ini\n./docs\n./docs/readme.md\n./empty\n./empty.txt\n./five.txt\n./fruits.txt\n./nonl.txt\n./people.csv\n./spaces.txt\n./src\n./src/lib.rs\n./src/main.rs\n./src/sub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-csv-column",
+   "script": "tail -n +2 people.csv | cut -d, -f1 | sort",
+   "stdout": "alice\nbob\ncarol\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-csv-filter",
+   "script": "grep -v '^name' people.csv | while IFS=, read n a c; do [ \"$a\" -gt 28 ] && echo \"$n\"; done",
+   "stdout": "alice\ncarol\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-sum-column",
+   "script": "total=0; for a in $(tail -n +2 people.csv | cut -d, -f2); do total=$((total + a)); done; echo $total",
+   "stdout": "90\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-json-ish",
+   "script": "echo '{\"name\": \"station\", \"version\": 3}' > p.json; grep -o '\"version\": [0-9]*' p.json | cut -d' ' -f2; grep -o '\"name\": \"[^\"]*\"' p.json | cut -d'\"' -f4",
+   "stdout": "3\nstation\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-key-value",
+   "script": "grep '^key=' config.ini | cut -d= -f2; v=$(grep '^foo=' config.ini | cut -d= -f2); echo \"foo is $v\"",
+   "stdout": "value\nfoo is bar\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-multi-cmd-status",
+   "script": "mkdir -p out && cp five.txt out/ && ls out && echo \"copied: $?\"",
+   "stdout": "five.txt\ncopied: 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-cleanup",
+   "script": "rm -rf out tmp_* 2>/dev/null; echo \"clean $?\"",
+   "stdout": "clean 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-heredoc-multi-file",
+   "script": "cat > a.txt <<'EOF'\nalpha\nEOF\ncat > b.txt <<'EOF'\nbeta\nEOF\ncat a.txt b.txt",
+   "stdout": "alpha\nbeta\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-heredoc-code",
+   "script": "mkdir -p proj/src\ncat > proj/src/main.rs <<'EOF'\nfn main() {\n    let x = \"it's $HOME\";\n    println!(\"{}\", x);\n}\nEOF\nwc -l proj/src/main.rs && grep -n 'let' proj/src/main.rs",
+   "stdout": "4 proj/src/main.rs\n2:    let x = \"it's $HOME\";\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-heredoc-unquoted-vars",
+   "script": "name=World\ncat > greet.txt <<EOF\nHello, $name!\nPath: ${name}_file\nSum: $((2+3))\nEOF\ncat greet.txt",
+   "stdout": "Hello, World!\nPath: World_file\nSum: 5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-test-and-create",
+   "script": "[ -d build ] || mkdir build; [ -d build ] && echo ready",
+   "stdout": "ready\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-loop-files",
+   "script": "for f in *.txt; do echo \"$f: $(wc -l < \"$f\")\"; done",
+   "stdout": "empty.txt: 0\nfive.txt: 5\nfruits.txt: 8\nnonl.txt: 0\nspaces.txt: 1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-loop-seq",
+   "script": "for i in $(seq 1 3); do echo \"step $i\"; done",
+   "stdout": "step 1\nstep 2\nstep 3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-while-counter",
+   "script": "n=0; while [ $n -lt 3 ]; do n=$((n+1)); done; echo \"n=$n\"",
+   "stdout": "n=3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-string-check",
+   "script": "s=\"hello world\"; if [[ \"$s\" == *world* ]]; then echo contains; fi; case \"$s\" in hello*) echo starts;; esac; [ -n \"$s\" ] && echo nonempty",
+   "stdout": "contains\nstarts\nnonempty\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-extension",
+   "script": "f=archive.tar.gz; echo \"${f%.*}\" \"${f##*.}\" \"${f%%.*}\"",
+   "stdout": "archive.tar gz archive\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-default-var",
+   "script": "echo \"${UNSET_VAR:-default}\" \"${HOME:+home-set}\"",
+   "stdout": "default home-set\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-exit-code-capture",
+   "script": "ls nope >/dev/null 2>&1; rc=$?; echo \"rc=$rc\"; true; echo \"rc=$?\"",
+   "stdout": "rc=2\nrc=0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-pipe-count-sort",
+   "script": "cat fruits.txt | sort | uniq -c | sort -rn | head -1 | tr -s ' ' | sed 's/^ //'",
+   "stdout": "2 apple\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-first-word",
+   "script": "head -1 people.csv | cut -d, -f1; echo \"one two three\" | cut -d' ' -f2",
+   "stdout": "name\ntwo\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-line-count-var",
+   "script": "lines=$(wc -l < five.txt); echo \"has $lines lines\"; [ \"$lines\" -eq 5 ] && echo five",
+   "stdout": "has 5 lines\nfive\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-trim-wc",
+   "script": "count=$(ls | wc -l | tr -d ' '); echo \"[$count]\" | grep -c '^\\[[0-9]*\\]$'",
+   "stdout": "1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-echo-redirect-check",
+   "script": "echo \"test content\" > t.txt && cat t.txt && rm t.txt && ls t.txt 2>/dev/null; echo \"done\"",
+   "stdout": "test content\ndone\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-diff-ish",
+   "script": "cp five.txt g.txt; if [ \"$(sha256sum < five.txt)\" = \"$(sha256sum < g.txt)\" ]; then echo same; fi",
+   "stdout": "same\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-which-shell",
+   "script": "echo \"$0\" | grep -c sh; echo $SHELL | grep -c /",
+   "stdout": "1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-combined-redirect",
+   "script": "{ echo out; ls nope; } > log.txt 2>&1; wc -l < log.txt",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-grep-count-if",
+   "script": "if grep -q \"foo\" docs/readme.md; then echo \"found foo\"; else echo \"no foo\"; fi",
+   "stdout": "found foo\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-find-exec-grep",
+   "script": "find . -name \"*.md\" -exec grep -l \"Title\" {} \\;",
+   "stdout": "./docs/readme.md\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-find-xargs-grep",
+   "script": "find . -name \"*.rs\" | xargs grep -n \"TODO\"",
+   "stdout": "./src/lib.rs:4:// TODO: more\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-ls-sort-head",
+   "script": "ls -1 | sort | head -3",
+   "stdout": "config.ini\ndocs\nempty\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-du-ish",
+   "script": "find . -type f -name '*.rs' -exec cat {} + | wc -c",
+   "stdout": "106\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-touch-ls",
+   "script": "touch marker && ls marker && rm marker",
+   "stdout": "marker\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-nested-cmdsub",
+   "script": "echo \"Files: $(ls | wc -l), Rust: $(find . -name '*.rs' | wc -l)\"",
+   "stdout": "Files: 10, Rust: 3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-set-e-script",
+   "script": "set -e\nmkdir -p dist\ncp five.txt dist/\necho \"built\"",
+   "stdout": "built\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-bash-c",
+   "script": "bash -c 'cd src && ls | head -1'",
+   "stdout": "lib.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-and-chain-fail",
+   "script": "cd nope && echo \"in nope\"; echo \"still $(basename \"$PWD\")\"",
+   "stdout": "still w\n",
+   "stderr": "bash: line 1: cd: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "llm",
+   "name": "llm-function-usage",
+   "script": "log() { echo \"[LOG] $*\"; }; log starting; log \"done with $(ls | wc -l) files\" | sed 's/[0-9][0-9]*/N/'",
+   "stdout": "[LOG] starting\n[LOG] done with N files\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-array-free-list",
+   "script": "files=\"five.txt fruits.txt\"; for f in $files; do [ -f \"$f\" ] && echo \"ok $f\"; done",
+   "stdout": "ok five.txt\nok fruits.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-printf-table",
+   "script": "printf '%-10s %5s\\n' name size; for f in five.txt nonl.txt; do printf '%-10s %5d\\n' \"$f\" \"$(wc -c < \"$f\")\"; done",
+   "stdout": "name        size\nfive.txt      30\nnonl.txt      17\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-head-c-check",
+   "script": "head -c 5 five.txt; echo",
+   "stdout": "line1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-read-first-line",
+   "script": "read -r first < five.txt; echo \"$first\"",
+   "stdout": "line1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-tr-upper-var",
+   "script": "u=$(echo \"$HOME\" | tr 'a-z' 'A-Z' | sed 's/.*\\/HOME/HOME/'); echo \"$u\"",
+   "stdout": "HOME\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-seq-math",
+   "script": "for i in 1 2 3; do echo $((i * i)); done | tr '\\n' '+' | sed 's/+$//'; echo; echo $((1+4+9))",
+   "stdout": "1+4+9\n14\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-mv-rename-ext",
+   "script": "for f in *.csv; do mv \"$f\" \"${f%.csv}.tsv\"; done; ls *.tsv",
+   "stdout": "people.tsv\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-overwrite-check",
+   "script": "echo v1 > ver.txt; echo v2 > ver.txt; cat ver.txt",
+   "stdout": "v2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-empty-file-check",
+   "script": ": > blank.txt; [ -s blank.txt ] || echo \"blank is empty\"; wc -c < blank.txt",
+   "stdout": "blank is empty\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-mkdir-nested-list",
+   "script": "mkdir -p project/{src,tests,docs} && ls project",
+   "stdout": "docs\nsrc\ntests\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-ls-recursive",
+   "script": "ls -R docs src | head -8",
+   "stdout": "docs:\nreadme.md\n\nsrc:\nlib.rs\nmain.rs\nsub\n\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-cat-multiple-sep",
+   "script": "for f in src/sub/mod.rs nonl.txt; do echo \"=== $f ===\"; cat \"$f\"; echo; done",
+   "stdout": "=== src/sub/mod.rs ===\nmod x;\n\n=== nonl.txt ===\nno newline at end\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-grep-A-B",
+   "script": "grep -n -A1 'line3' five.txt; grep -B1 'line2' five.txt",
+   "stdout": "3:line3\n4-line4\nline1\nline2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-sed-delete-comment",
+   "script": "sed '/^#/d' config.ini | sed '/^$/d'",
+   "stdout": "key=value\nfoo=bar\nempty=\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-sort-uniq-count",
+   "script": "sort fruits.txt | uniq -c | sort -k1,1nr -k2 | head -2 | tr -s ' '",
+   "stdout": " 2 apple\n 1 10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-cut-ps-like",
+   "script": "echo \"root  1234  0.0 cmd\" | tr -s ' ' | cut -d' ' -f2",
+   "stdout": "1234\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-base64-roundtrip",
+   "script": "echo -n \"secret\" | base64; echo c2VjcmV0 | base64 -d; echo",
+   "stdout": "c2VjcmV0\nsecret\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-sha-verify",
+   "script": "echo \"data\" > d.txt; sum=$(sha256sum d.txt | cut -d' ' -f1); echo \"${#sum}\"",
+   "stdout": "64\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-xxd-head",
+   "script": "printf 'PNG' | xxd | head -1",
+   "stdout": "00000000: 504e 47                                  PNG\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-errors-continue",
+   "script": "cat nope.txt; echo \"exit: $?\"; ls; false; echo \"exit: $?\"",
+   "stdout": "exit: 1\nconfig.ini\ndocs\nempty\nempty.txt\nfive.txt\nfruits.txt\nnonl.txt\npeople.csv\nspaces.txt\nsrc\nexit: 1\n",
+   "stderr": "cat: nope.txt: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "llm",
+   "name": "llm-sh-script-file",
+   "script": "cat > run.sh <<'EOF'\nset -e\nx=$1\necho \"got $x\"\n[ \"$x\" = ok ] || exit 9\necho fine\nEOF\nsh run.sh ok; echo \"rc=$?\"; sh run.sh bad; echo \"rc=$?\"",
+   "stdout": "got ok\nfine\nrc=0\ngot bad\nrc=9\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-env-var-inline",
+   "script": "NAME=test sh -c 'echo \"name=$NAME\"'; echo \"name=[$NAME]\"",
+   "stdout": "name=test\nname=[]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-export-use",
+   "script": "export APP_MODE=debug; sh -c 'echo $APP_MODE'; echo $APP_MODE",
+   "stdout": "debug\ndebug\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-long-pipeline",
+   "script": "cat people.csv | tail -n +2 | sort -t, -k2 -n | head -1 | cut -d, -f1 | tr a-z A-Z",
+   "stdout": "BOB\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-dollar-question-chain",
+   "script": "true && echo \"A:$?\"; false || echo \"B:$?\"",
+   "stdout": "A:0\nB:1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-stat-size",
+   "script": "stat -c %s five.txt; stat -c '%n: %s bytes' five.txt",
+   "stdout": "30\nfive.txt: 30 bytes\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-basename-loop",
+   "script": "for p in src/main.rs docs/readme.md; do echo \"$(basename \"$p\" | cut -d. -f1)\"; done",
+   "stdout": "main\nreadme\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-test-numeric-file-size",
+   "script": "size=$(wc -c < five.txt); if [ \"$size\" -gt 10 ]; then echo big; else echo small; fi",
+   "stdout": "big\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-quoted-spaces-file",
+   "script": "echo data > \"my file.txt\"; cat \"my file.txt\"; ls | grep -c 'my file'; rm \"my file.txt\"",
+   "stdout": "data\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-heredoc-append",
+   "script": "cat >> five.txt <<EOF\nline6\nEOF\ntail -1 five.txt; wc -l < five.txt",
+   "stdout": "line6\n6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-tee-log",
+   "script": "echo \"log entry\" | tee -a app.log; cat app.log",
+   "stdout": "log entry\nlog entry\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-find-newer-size",
+   "script": "find . -type f -size +100c | wc -l",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-comment-script",
+   "script": "# Step 1: setup\nmkdir -p work\n# Step 2: verify\nls -d work",
+   "stdout": "work\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-subshell-cd",
+   "script": "(cd src && ls | wc -l); pwd | sed 's/.*\\/w/w/'",
+   "stdout": "3\nw\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-xargs-n1",
+   "script": "ls src/*.rs | xargs -n1 basename",
+   "stdout": "lib.rs\nmain.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-grep-v-empty",
+   "script": "grep -v '^$' docs/readme.md | wc -l; grep -c . docs/readme.md",
+   "stdout": "4\n4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-tail-follow-alt",
+   "script": "tail -n 3 five.txt",
+   "stdout": "line3\nline4\nline5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-uniq-check",
+   "script": "sort fruits.txt | uniq -d",
+   "stdout": "apple\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "llm",
+   "name": "llm-head-negative-alt",
+   "script": "total=$(wc -l < five.txt); head -n $((total - 1)) five.txt | tail -1",
+   "stdout": "line4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "echo-basic",
+   "script": "echo hello world",
+   "stdout": "hello world\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "echo-n",
+   "script": "echo -n no newline; echo; echo -n; echo done",
+   "stdout": "no newline\ndone\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "echo-e",
+   "script": "echo -e 'a\\tb\\nc\\\\d\\x41\\0101'",
+   "stdout": "a\tb\nc\\dAA\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "echo-no-e",
+   "script": "echo 'a\\tb\\nc'",
+   "stdout": "a\\tb\\nc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "echo-flags-literal",
+   "script": "echo -x; echo -- -n; echo - ; echo -ne 'x\\n'; echo -en 'y\\n'; echo -E 'a\\nb'",
+   "stdout": "-x\n-- -n\n-\nx\ny\na\\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "echo-empty",
+   "script": "echo; echo \"\"; echo '' ''; echo \"  \"",
+   "stdout": "\n\n \n  \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-single",
+   "script": "echo 'single $HOME `x` \\n \"dq\"'",
+   "stdout": "single $HOME `x` \\n \"dq\"\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-double",
+   "script": "x=1; echo \"double $x \\$x \\\\ \\\" ` echo bt ` end\"",
+   "stdout": "double 1 $x \\ \" bt end\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-mixed",
+   "script": "echo a\"b\"'c'd\\ e\"f g\"",
+   "stdout": "abcd ef g\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-backslash",
+   "script": "echo \\$HOME \\a \\\\ \\\" \\' \\# \\;",
+   "stdout": "$HOME a \\ \" ' # ;\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-backslash-newline",
+   "script": "echo one \\\ntwo\\\nthree",
+   "stdout": "one twothree\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-ansi-c",
+   "script": "echo $'tab\\there' $'nl\\\\n' $'q\\'q' $'\\x41\\101'",
+   "stdout": "tab\there nl\\n q'q AA\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-empty-args",
+   "script": "set -- \"\" a ''; echo $#; printf '[%s]' \"$@\"; echo",
+   "stdout": "3\n[][a][]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "quote-adjacent-empty",
+   "script": "x=; echo a\"\"b ''c \"$x\"d; printf '[%s]\\n' \"\" '' \"$x\"",
+   "stdout": "ab c d\n[]\n[]\n[]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "comment",
+   "script": "echo a # comment\n# full line\necho b#notcomment",
+   "stdout": "a\nb#notcomment\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "semicolons-newlines",
+   "script": "echo a; echo b\necho c ;echo d;",
+   "stdout": "a\nb\nc\nd\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-basic",
+   "script": "x=hello; echo $x ${x} \"$x\" '$x' \"${x}world\" $xworld.",
+   "stdout": "hello hello hello $x helloworld .\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-unset",
+   "script": "echo \"[$nope]\" [${nope}] [$nope]",
+   "stdout": "[] [] []\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-default",
+   "script": "unset a; b=; echo \"${a:-da}\" \"${b:-db}\" \"${a-da2}\" \"${b-db2}\" \"[${b}]\"",
+   "stdout": "da db da2  []\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-assign-default",
+   "script": "unset a; echo \"${a:=set}\"; echo \"$a\"; b=; : ${b:=x}; echo $b",
+   "stdout": "set\nset\nx\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-alt",
+   "script": "a=1; unset b; c=; echo \"[${a:+yes}]\" \"[${b:+yes}]\" \"[${c:+yes}]\" \"[${c+yes}]\"",
+   "stdout": "[yes] [] [] [yes]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-error",
+   "script": "unset a; echo \"${a:?custom message}\"; echo not reached",
+   "stdout": "",
+   "stderr": "bash: line 1: a: custom message\n",
+   "code": 127,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "var-error-in-sub",
+   "script": "(unset a; echo \"${a:?boom}\"; echo not reached); echo \"after $?\"",
+   "stdout": "after 1\n",
+   "stderr": "bash: line 1: a: boom\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "var-length",
+   "script": "x=hello; e=; echo ${#x} ${#e} ${#nope}",
+   "stdout": "5 0 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-trim",
+   "script": "f=/a/b/c.tar.gz; echo ${f##*/} ${f#*/} ${f%.*} ${f%%.*} ${f%/*} ${f##*.}",
+   "stdout": "c.tar.gz a/b/c.tar.gz /a/b/c.tar /a/b/c /a/b gz\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-trim-patterns",
+   "script": "x=aaabbbccc; echo ${x#a} ${x##a*b} ${x%c} ${x%%b*} ${x#z} ${x%[bc]c}",
+   "stdout": "aabbbccc ccc aaabbbcc aaa aaabbbccc aaabbbc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-replace",
+   "script": "x=\"hello world hello\"; echo \"${x/hello/bye}\" \"${x//hello/bye}\" \"${x/o/}\" \"${x//o}\" \"${x/#hello/X}\" \"${x/%hello/Y}\"",
+   "stdout": "bye world hello bye world bye hell world hello hell wrld hell X world hello hello world Y\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-substr",
+   "script": "x=abcdefgh; echo ${x:2} ${x:2:3} ${x:0:1} ${x: -3} ${x: -3:2} ${x:6:10} \"[${x:8}]\"",
+   "stdout": "cdefgh cde a fgh fg gh []\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-case",
+   "script": "x=\"hello World\"; echo \"${x^^}\" \"${x,,}\" \"${x^}\" \"${x,}\"",
+   "stdout": "HELLO WORLD hello world Hello World hello World\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-special",
+   "script": "set -- a b c; echo $# $1 $3 \"$*\" \"$@\"",
+   "stdout": "3 a c a b c a b c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-positional-quoted",
+   "script": "set -- \"a b\" c; for i in \"$@\"; do echo \"[$i]\"; done; for i in $@; do echo \"<$i>\"; done; for i in \"$*\"; do echo \"{$i}\"; done",
+   "stdout": "[a b]\n[c]\n<a>\n<b>\n<c>\n{a b c}\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-at-prefix-suffix",
+   "script": "set -- 1 2 3; printf '[%s]\\n' \"x$@y\"",
+   "stdout": "[x1]\n[2]\n[3y]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-at-empty",
+   "script": "set --; printf '[%s]\\n' \"$@\" a; printf '<%s>\\n' \"$@\"",
+   "stdout": "[a]\n<>\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-status",
+   "script": "true; echo $?; false; echo $?; (exit 7); echo $?",
+   "stdout": "0\n1\n7\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-in-var",
+   "script": "a=b; b=c; eval echo \\$$a",
+   "stdout": "c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-concat",
+   "script": "a=foo; b=bar; c=$a$b; d=\"$a $b\"; e=${a}_${b}; echo $c \"$d\" $e",
+   "stdout": "foobar foo bar foo_bar\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-append",
+   "script": "a=foo; a+=bar; a+=\" baz\"; echo \"$a\"",
+   "stdout": "foobar baz\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-export",
+   "script": "export FOO=bar; sh -c 'echo $FOO'; BAZ=q sh -c 'echo $BAZ'; echo \"[$BAZ]\"",
+   "stdout": "bar\nq\n[]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-not-exported",
+   "script": "FOO=1; sh -c 'echo \"[$FOO]\"'; export FOO; sh -c 'echo \"[$FOO]\"'",
+   "stdout": "[]\n[1]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-temp-env",
+   "script": "X=1; X=2 sh -c 'echo $X'; echo $X",
+   "stdout": "2\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-unset-cmd",
+   "script": "a=1; unset a; echo \"[$a]\"; unset nope; echo $?",
+   "stdout": "[]\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-word-split",
+   "script": "x=\"a  b   c\"; printf '[%s]\\n' $x; printf '<%s>\\n' \"$x\"",
+   "stdout": "[a]\n[b]\n[c]\n<a  b   c>\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-ifs",
+   "script": "IFS=,; x=\"a,b,,c\"; printf '[%s]\\n' $x; unset IFS; printf '<%s>\\n' $x",
+   "stdout": "[a]\n[b]\n[]\n[c]\n<a,b,,c>\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-ifs-colon",
+   "script": "p=\"/usr/bin:/bin:/sbin\"; IFS=: ; for d in $p; do echo \"$d\"; done",
+   "stdout": "/usr/bin\n/bin\n/sbin\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-glob-in-var",
+   "script": "x='*.txt'; echo $x | tr ' ' '\\n' | sort; echo \"$x\"",
+   "stdout": "empty.txt\nfive.txt\nfruits.txt\nnonl.txt\nspaces.txt\n*.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-quoted-glob",
+   "script": "echo \"*.txt\" '*.txt' \\*.txt",
+   "stdout": "*.txt *.txt *.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-braces-edge",
+   "script": "x=1; echo \"${x}\" \"$x}\" \"{$x}\" ${x}{a,b}",
+   "stdout": "1 1} {1} 1a 1b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-dollar-literal",
+   "script": "echo $ \"$\" a$ '$'x \"$ x\"",
+   "stdout": "$ $ a$ $x $ x\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-digits",
+   "script": "set -- a b c d e f g h i j k; echo $1 ${10} $10 ${11}",
+   "stdout": "a j a0 k\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-shift",
+   "script": "set -- a b c; shift; echo $1 $#; shift 2; echo \"[$1]\" $#",
+   "stdout": "b 2\n[] 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-random-exists",
+   "script": "[ -n \"$RANDOM\" ] && echo ok",
+   "stdout": "ok\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-basic",
+   "script": "echo \"today is $(echo monday)\" `echo backtick`",
+   "stdout": "today is monday backtick\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-nested",
+   "script": "echo $(echo $(echo deep) $(echo er))",
+   "stdout": "deep er\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-trailing-newlines",
+   "script": "x=$(printf 'a\\n\\n\\n'); echo \"[$x]\"; y=$(printf '\\n\\nb'); echo \"[$y]\"",
+   "stdout": "[a]\n[\n\nb]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-status",
+   "script": "x=$(false); echo $?; y=$(true); echo $?; z=$(exit 3); echo $?",
+   "stdout": "1\n0\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-split",
+   "script": "for w in $(echo a b; echo c); do echo \"[$w]\"; done",
+   "stdout": "[a]\n[b]\n[c]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-quoted",
+   "script": "x=\"$(echo 'a  b')\"; echo \"$x\"; echo $x",
+   "stdout": "a  b\na b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-in-quotes-with-quotes",
+   "script": "echo \"$(echo \"inner quotes\" 'single')\"",
+   "stdout": "inner quotes single\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-file",
+   "script": "x=$(cat five.txt); echo \"$x\" | wc -l; echo \"$(< five.txt)\" | tail -1",
+   "stdout": "5\nline5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-pipeline",
+   "script": "echo $(cat five.txt | wc -l) $(printf 'x\\ny\\n' | sort -r | head -1)",
+   "stdout": "5 y\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-backtick-escape",
+   "script": "echo `echo \\`echo nested\\`` `echo '$HOME'` ",
+   "stdout": "nested $HOME\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmdsub-subshell-vars",
+   "script": "x=1; y=$(x=2; echo $x); echo $x $y",
+   "stdout": "1 2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-basic",
+   "script": "echo $((1+2)) $((10/3)) $((10%3)) $((2*3+4)) $((2*(3+4))) $((-5+2)) $((2**10))",
+   "stdout": "3 3 1 10 14 -3 1024\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-vars",
+   "script": "a=5; b=3; echo $((a+b)) $(($a*$b)) $((a>b)) $((a<b)) $((a==5 && b==3)) $((a/b))",
+   "stdout": "8 15 1 0 1 1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-assign",
+   "script": "i=0; i=$((i+1)); i=$((i+1)); echo $i; echo $((j=7)) $j; echo $((j+=3)) $((j++)) $j $((++j))",
+   "stdout": "2\n7 7\n10 10 11 12\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-ternary-bit",
+   "script": "echo $((1?2:3)) $((0?2:3)) $((5&3)) $((5|3)) $((5^3)) $((1<<4)) $((~0)) $((!0)) $((!5))",
+   "stdout": "2 3 1 7 6 16 -1 1 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-hex-octal",
+   "script": "echo $((0x10)) $((010)) $((16#ff)) $((2#1010))",
+   "stdout": "16 8 255 10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-nested-subst",
+   "script": "a=3; echo $(( $(echo 4) * a )) $(( ${a}0 + 1 ))",
+   "stdout": "12 31\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-command",
+   "script": "i=0; ((i++)); ((i+=5)); echo $i; ((i>3)) && echo big; ((i>30)) || echo small; ((0)); echo $?",
+   "stdout": "6\nbig\nsmall\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-unset",
+   "script": "unset z; echo $((z+1)) $((z))",
+   "stdout": "1 0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-div-zero",
+   "script": "echo $((1/0)); echo \"status $?\"",
+   "stdout": "",
+   "stderr": "bash: line 1: 1/0: division by 0 (error token is \"0\")\n",
+   "code": 1,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "arith-loop",
+   "script": "i=0; while [ $i -lt 3 ]; do echo $i; i=$((i+1)); done",
+   "stdout": "0\n1\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "arith-comparison-chain",
+   "script": "echo $((3>2>1)) $((1<2<3)) $((1==1!=0))",
+   "stdout": "0 1 1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-basic",
+   "script": "if true; then echo yes; fi; if false; then echo no; else echo else; fi",
+   "stdout": "yes\nelse\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-elif",
+   "script": "x=2; if [ $x = 1 ]; then echo one; elif [ $x = 2 ]; then echo two; else echo other; fi",
+   "stdout": "two\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-multiline",
+   "script": "if [ -f five.txt ]\nthen\n  echo exists\nelse\n  echo missing\nfi",
+   "stdout": "exists\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-nested",
+   "script": "if true; then if false; then echo a; else echo b; fi; fi",
+   "stdout": "b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-status",
+   "script": "if false; then :; fi; echo $?; if true; then false; fi; echo $?",
+   "stdout": "0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-pipeline-cond",
+   "script": "if echo hello | grep -q ell; then echo found; fi; if ! echo hello | grep -q xyz; then echo notfound; fi",
+   "stdout": "found\nnotfound\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "if-and-or-cond",
+   "script": "if [ 1 = 1 ] && [ 2 = 2 ]; then echo both; fi; if [ 1 = 2 ] || [ 2 = 2 ]; then echo either; fi",
+   "stdout": "both\neither\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-basic",
+   "script": "for i in a b c; do echo $i; done",
+   "stdout": "a\nb\nc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-glob",
+   "script": "for f in *.txt; do echo \"$f\"; done",
+   "stdout": "empty.txt\nfive.txt\nfruits.txt\nnonl.txt\nspaces.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-brace",
+   "script": "for i in {1..3}; do echo $i; done; for i in {a,b}{1,2}; do echo -n \"$i \"; done; echo",
+   "stdout": "1\n2\n3\na1 a2 b1 b2 \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-seq",
+   "script": "for i in $(seq 1 3); do echo \"n$i\"; done",
+   "stdout": "n1\nn2\nn3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-empty",
+   "script": "for i in; do echo never; done; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-break-continue",
+   "script": "for i in 1 2 3 4 5; do [ $i = 2 ] && continue; [ $i = 4 ] && break; echo $i; done",
+   "stdout": "1\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-nested-break",
+   "script": "for i in 1 2; do for j in a b c; do [ $j = b ] && continue 2; echo $i$j; done; done",
+   "stdout": "1a\n2a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-break-2",
+   "script": "for i in 1 2; do for j in a b; do echo $i$j; break 2; done; done; echo end",
+   "stdout": "1a\nend\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-positional",
+   "script": "set -- x y; for a; do echo $a; done",
+   "stdout": "x\ny\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "for-var-after",
+   "script": "for i in 1 2 3; do :; done; echo $i",
+   "stdout": "3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-basic",
+   "script": "i=3; while [ $i -gt 0 ]; do echo $i; i=$((i-1)); done",
+   "stdout": "3\n2\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-read",
+   "script": "while read line; do echo \"[$line]\"; done < five.txt",
+   "stdout": "[line1]\n[line2]\n[line3]\n[line4]\n[line5]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-read-pipe",
+   "script": "printf 'a b\\nc d\\n' | while read x y; do echo \"$y $x\"; done",
+   "stdout": "b a\nd c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-read-ifs",
+   "script": "while IFS=, read name age city; do echo \"$name is $age\"; done < people.csv",
+   "stdout": "name is age\nalice is 30\nbob is 25\ncarol is 35\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-read-r",
+   "script": "printf 'a\\\\tb\\n' | while read -r l; do echo \"$l\"; done; printf 'a\\\\tb\\n' | while read l; do echo \"$l\"; done",
+   "stdout": "a\\tb\natb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-read-nonl",
+   "script": "while read l; do echo \"<$l>\"; done < nonl.txt; echo \"last=[$l]\"",
+   "stdout": "last=[no newline at end]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-read-nonl-idiom",
+   "script": "while read l || [ -n \"$l\" ]; do echo \"<$l>\"; done < nonl.txt",
+   "stdout": "<no newline at end>\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "until-basic",
+   "script": "i=0; until [ $i -ge 3 ]; do echo $i; i=$((i+1)); done",
+   "stdout": "0\n1\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-false",
+   "script": "while false; do echo never; done; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-break",
+   "script": "while true; do echo once; break; done",
+   "stdout": "once\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-basic",
+   "script": "x=apple; case $x in apple) echo fruit;; carrot) echo veg;; *) echo unknown;; esac",
+   "stdout": "fruit\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-patterns",
+   "script": "for x in a.txt b.rs c README; do case \"$x\" in *.txt|*.md) echo \"$x text\";; *.rs) echo \"$x rust\";; [A-Z]*) echo \"$x upper\";; *) echo \"$x other\";; esac; done",
+   "stdout": "a.txt text\nb.rs rust\nc other\nREADME upper\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-no-match",
+   "script": "case x in y) echo y;; esac; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-quoted-pattern",
+   "script": "x='*'; case \"$x\" in '*') echo literal;; *) echo any;; esac",
+   "stdout": "literal\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-multiline",
+   "script": "case \"$HOME\" in\n  /*)\n    echo absolute\n    ;;\n  *)\n    echo relative\n    ;;\nesac",
+   "stdout": "absolute\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-fallthrough-default",
+   "script": "case abc in a*) echo first;; abc) echo second;; esac",
+   "stdout": "first\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-basic",
+   "script": "f() { echo \"in f: $1 $2\"; }; f a b; f",
+   "stdout": "in f: a b\nin f:  \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-return",
+   "script": "f() { return 3; }; f; echo $?; g() { false; }; g; echo $?",
+   "stdout": "3\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-args",
+   "script": "f() { echo $# \"$@\"; }; f; f a \"b c\" d",
+   "stdout": "0\n3 a b c d\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-local",
+   "script": "x=global; f() { local x=local; echo $x; }; f; echo $x",
+   "stdout": "local\nglobal\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-global",
+   "script": "f() { y=set_in_f; }; f; echo $y",
+   "stdout": "set_in_f\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-recursion",
+   "script": "fact() { if [ $1 -le 1 ]; then echo 1; else echo $(( $1 * $(fact $(($1-1))) )); fi; }; fact 5",
+   "stdout": "120\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-keyword",
+   "script": "function g { echo keyword; }; g; function h() { echo both; }; h",
+   "stdout": "keyword\nboth\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-override-cmd",
+   "script": "echo() { printf 'my:%s\\n' \"$*\"; }; echo hi; unset -f echo; echo hi",
+   "stdout": "my:hi\nhi\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-positional-restore",
+   "script": "set -- outer; f() { echo $1; }; f inner; echo $1",
+   "stdout": "inner\nouter\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-pipeline",
+   "script": "f() { cat | tr a-z A-Z; }; echo hello | f",
+   "stdout": "HELLO\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "func-redirect",
+   "script": "f() { echo out; echo err >&2; }; f 2>/dev/null; f >/dev/null 2>&1; echo done",
+   "stdout": "out\ndone\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "andor-chain",
+   "script": "true && echo a || echo b; false && echo c || echo d; false || true && echo e",
+   "stdout": "a\nd\ne\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "andor-status",
+   "script": "true && false; echo $?; false || true; echo $?; false && true; echo $?",
+   "stdout": "1\n0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "not",
+   "script": "! true; echo $?; ! false; echo $?; ! echo hi | grep -q x; echo $?",
+   "stdout": "1\n0\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "group",
+   "script": "{ echo a; echo b; } | wc -l; { echo c; }",
+   "stdout": "2\nc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "subshell",
+   "script": "x=1; (x=2; echo $x); echo $x; (cd src; pwd | sed 's/.*\\/w/w/'); pwd | sed 's/.*\\/w/w/'",
+   "stdout": "2\n1\nw/src\nw\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "subshell-exit",
+   "script": "(exit 5); echo $?; (echo a; exit 2; echo b); echo $?",
+   "stdout": "5\na\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "exit-in-pipeline",
+   "script": "echo a | (exit 3); echo $?; (exit 3) | echo b; echo $?",
+   "stdout": "3\nb\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-basic",
+   "script": "echo hello | tr a-z A-Z | tr -d L",
+   "stdout": "HEO\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-multi",
+   "script": "cat five.txt | grep -v 3 | head -3 | tail -1",
+   "stdout": "line4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-status",
+   "script": "true | false; echo $?; false | true; echo $?",
+   "stdout": "1\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-pipefail",
+   "script": "set -o pipefail; false | true; echo $?; set +o pipefail; false | true; echo $?",
+   "stdout": "1\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-head-early",
+   "script": "seq 1 100000 | head -2",
+   "stdout": "1\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-stderr",
+   "script": "{ echo out; echo err >&2; } 2>&1 | sort",
+   "stdout": "err\nout\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-amp",
+   "script": "{ echo out; echo err >&2; } |& sort",
+   "stdout": "err\nout\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-to-while",
+   "script": "seq 1 3 | while read n; do echo $((n*2)); done",
+   "stdout": "2\n4\n6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "pipe-subshell-var",
+   "script": "x=0; echo 5 | read x; echo $x",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-out",
+   "script": "echo hi > out.txt; cat out.txt; echo more >> out.txt; cat out.txt; echo new > out.txt; cat out.txt",
+   "stdout": "hi\nhi\nmore\nnew\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-in",
+   "script": "cat < five.txt | head -1; wc -l < five.txt",
+   "stdout": "line1\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-stderr",
+   "script": "ls nope 2>/dev/null; echo $?; ls nope 2>err.txt; [ -s err.txt ] && echo captured",
+   "stdout": "2\ncaptured\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-both",
+   "script": "{ echo o; echo e >&2; } > both.txt 2>&1; sort both.txt; { echo o2; echo e2 >&2; } &> both2.txt; sort both2.txt",
+   "stdout": "e\no\ne2\no2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-order",
+   "script": "{ echo o; echo e >&2; } 2>&1 >/dev/null | cat",
+   "stdout": "e\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-append-both",
+   "script": "echo a > f.txt; { echo o; echo e >&2; } >> f.txt 2>&1; sort f.txt",
+   "stdout": "a\ne\no\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-stderr-to-stdout",
+   "script": "echo err 1>&2 2>/dev/null; echo \"to stderr\" >&2 2>/dev/null; echo ok",
+   "stdout": "ok\n",
+   "stderr": "err\nto stderr\n",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-dev-null",
+   "script": "echo gone > /dev/null; cat /dev/null; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-missing-dir",
+   "script": "echo x > nodir/file; echo $?",
+   "stdout": "1\n",
+   "stderr": "bash: line 1: nodir/file: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "redir-input-missing",
+   "script": "cat < nope.txt; echo $?",
+   "stdout": "1\n",
+   "stderr": "bash: line 1: nope.txt: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "redir-multiple",
+   "script": "echo a > one.txt > two.txt; cat one.txt; cat two.txt",
+   "stdout": "a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-prefix",
+   "script": "> created.txt; [ -f created.txt ] && echo created; >other.txt echo text; cat other.txt",
+   "stdout": "created\ntext\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-in-loop",
+   "script": "for i in 1 2 3; do echo $i; done > loop.txt; cat loop.txt",
+   "stdout": "1\n2\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-fd-close",
+   "script": "echo hi 2>&-; echo ok",
+   "stdout": "hi\nok\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "redir-cat-self",
+   "script": "echo a > x.txt; cat x.txt x.txt > y.txt; cat y.txt",
+   "stdout": "a\na\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-basic",
+   "script": "cat <<EOF\nhello $HOME world\n  indented $(echo sub) $((1+1))\nEOF",
+   "stdout": "hello /home world\n  indented sub 2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-quoted",
+   "script": "cat <<'EOF'\nno $expansion `here` $(or here)\nEOF",
+   "stdout": "no $expansion `here` $(or here)\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-dquoted-delim",
+   "script": "cat <<\"END\"\nno $expansion\nEND",
+   "stdout": "no $expansion\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-dash",
+   "script": "cat <<-EOF\n\ttabbed\n\t\ttwo tabs\n\tEOF",
+   "stdout": "tabbed\ntwo tabs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-to-file",
+   "script": "cat > hd.txt <<'EOF'\n#!/bin/sh\necho \"$1\"\nEOF\ncat hd.txt; wc -l < hd.txt",
+   "stdout": "#!/bin/sh\necho \"$1\"\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-to-file-after",
+   "script": "cat <<EOF > hd2.txt\ncontent\nEOF\ncat hd2.txt",
+   "stdout": "content\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-pipe",
+   "script": "cat <<EOF | tr a-z A-Z\nshout\nEOF",
+   "stdout": "SHOUT\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-escapes",
+   "script": "x=1; cat <<EOF\n\\$x is $x, back\\\\slash, \"quotes\" 'single' \\`bt\\`\nEOF",
+   "stdout": "$x is 1, back\\slash, \"quotes\" 'single' `bt`\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-two",
+   "script": "cat <<A; cat <<B\nfirst\nA\nsecond\nB",
+   "stdout": "first\nsecond\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-in-func",
+   "script": "f() { cat <<EOF\nin func $1\nEOF\n}; f arg",
+   "stdout": "in func arg\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-in-loop",
+   "script": "for i in 1 2; do cat <<EOF\nitem $i\nEOF\ndone",
+   "stdout": "item 1\nitem 2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-empty",
+   "script": "cat <<EOF\nEOF\necho after",
+   "stdout": "after\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-cmdsub",
+   "script": "x=$(cat <<EOF\ncaptured\nEOF\n); echo \"[$x]\"",
+   "stdout": "[captured]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "herestring",
+   "script": "cat <<< \"here string\"; x=abc; tr a-z A-Z <<< $x; wc -w <<< \"one two three\"",
+   "stdout": "here string\nABC\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "heredoc-script-run",
+   "script": "cat > s.sh <<'EOF'\necho \"args: $# $1\"\nfor a in \"$@\"; do echo \"- $a\"; done\nexit 4\nEOF\nsh s.sh x \"y z\"; echo \"status $?\"",
+   "stdout": "args: 2 x\n- x\n- y z\nstatus 4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-star",
+   "script": "echo *.txt | tr ' ' '\\n' | sort | tr '\\n' ' '; echo",
+   "stdout": "empty.txt five.txt fruits.txt nonl.txt spaces.txt \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-question",
+   "script": "echo fi?e.txt ????.txt",
+   "stdout": "five.txt five.txt nonl.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-bracket",
+   "script": "echo [fn]*.txt [!fn]*.txt [a-e]*.txt",
+   "stdout": "five.txt fruits.txt nonl.txt empty.txt spaces.txt empty.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-nomatch",
+   "script": "echo *.nomatch \"[$(echo *.zzz)]\"",
+   "stdout": "*.nomatch [*.zzz]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-hidden",
+   "script": "echo * | tr ' ' '\\n' | grep -c hidden; echo .h*",
+   "stdout": "0\n.hidden\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-dir",
+   "script": "echo src/*.rs; echo */ | tr ' ' '\\n' | sort | tr '\\n' ' '; echo",
+   "stdout": "src/lib.rs src/main.rs\ndocs/ empty/ src/ \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-nested",
+   "script": "echo */*.rs src/*/*.rs",
+   "stdout": "src/lib.rs src/main.rs src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-quoted",
+   "script": "touch 'a b.q'; for f in *.q; do echo \"[$f]\"; done",
+   "stdout": "[a b.q]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-in-assignment",
+   "script": "x=*.csv; echo \"$x\"; echo $x",
+   "stdout": "*.csv\npeople.csv\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "glob-escape",
+   "script": "touch 'star*.e'; echo star\\*.e; echo star*.e",
+   "stdout": "star*.e\nstar*.e\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "brace-basic",
+   "script": "echo a{b,c,d}e {1..5} {a..e} {5..1} x{,y} {01..03} {1..10..3}",
+   "stdout": "abe ace ade 1 2 3 4 5 a b c d e 5 4 3 2 1 x xy 01 02 03 1 4 7 10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "brace-nested",
+   "script": "echo {a,b{1,2}}c {x,y}{1,2}",
+   "stdout": "ac b1c b2c x1 x2 y1 y2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "brace-not",
+   "script": "echo {a} {} {a,b {a..} \"{a,b}\" '{1..3}'",
+   "stdout": "{a} {} {a,b {a..} {a,b} {1..3}\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "brace-var",
+   "script": "x=1; echo {$x,2} ${x}{a,b}",
+   "stdout": "1 2 1a 1b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "brace-mkdir",
+   "script": "mkdir -p t/{a,b}/{x,y}; find t | sort",
+   "stdout": "t\nt/a\nt/a/x\nt/a/y\nt/b\nt/b/x\nt/b/y\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "tilde",
+   "script": "echo ~ | sed 's/.*\\/home$/HOME/'; echo ~/x | sed 's/.*\\/home\\/x$/HOME\\/x/'; echo a~ \"~\"",
+   "stdout": "HOME\nHOME/x\na~ ~\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-string",
+   "script": "[ abc = abc ] && echo eq; [ abc != abd ] && echo ne; [ -z \"\" ] && echo z; [ -n x ] && echo n; [ \"\" ] || echo empty; [ x ] && echo nonempty",
+   "stdout": "eq\nne\nz\nn\nempty\nnonempty\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-int",
+   "script": "[ 5 -eq 5 ] && echo eq; [ 5 -ne 4 ] && echo ne; [ 3 -lt 5 ] && echo lt; [ 5 -le 5 ] && echo le; [ 7 -gt 5 ] && echo gt; [ 5 -ge 5 ] && echo ge; [ 05 -eq 5 ] && echo lead",
+   "stdout": "eq\nne\nlt\nle\ngt\nge\nlead\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-file",
+   "script": "[ -f five.txt ] && echo f; [ -d src ] && echo d; [ -e nope ] || echo ne; [ -s five.txt ] && echo s; [ -s empty.txt ] || echo zero; [ -d five.txt ] || echo notdir; [ -r five.txt ] && echo r",
+   "stdout": "f\nd\nne\ns\nzero\nnotdir\nr\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-not",
+   "script": "[ ! -f nope ] && echo a; [ ! abc = abd ] && echo b; ! [ -f nope ] && echo c",
+   "stdout": "a\nb\nc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-and-or",
+   "script": "[ 1 = 1 -a 2 = 2 ] && echo and; [ 1 = 2 -o 2 = 2 ] && echo or; [ \\( 1 = 1 \\) -a \\( 2 = 3 -o 3 = 3 \\) ] && echo paren",
+   "stdout": "and\nor\nparen\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-cmd",
+   "script": "test -f five.txt && echo yes; test 1 -gt 2 || echo no; test; echo $?",
+   "stdout": "yes\nno\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-unquoted-empty",
+   "script": "x=; [ $x = a ]; echo $?; [ \"$x\" = a ]; echo $?",
+   "stdout": "2\n1\n",
+   "stderr": "bash: line 1: [: =: unary operator expected\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "test-status-2",
+   "script": "[ 1 -eq x ]; echo $?; [ a b c d e ]; echo $?",
+   "stdout": "2\n2\n",
+   "stderr": "bash: line 1: [: x: integer expression expected\nbash: line 1: [: too many arguments\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "test-weird-strings",
+   "script": "[ \"-f\" = \"-f\" ] && echo a; [ \"!\" = \"!\" ] && echo b; [ \"(\" = \"(\" ] && echo c; x=\"-n\"; [ \"$x\" ] && echo d",
+   "stdout": "a\nb\nc\nd\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "test-newer",
+   "script": "touch old; sleep 0.01; [ old -ot old ] || echo same; [ five.txt -ef five.txt ] && echo ef",
+   "stdout": "same\nef\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-basic",
+   "script": "[[ abc == abc ]] && echo eq; [[ abc == a* ]] && echo glob; [[ abc != x* ]] && echo ne; [[ -f five.txt && -d src ]] && echo files",
+   "stdout": "eq\nglob\nne\nfiles\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-pattern-quoted",
+   "script": "x='a*'; [[ abc == $x ]] && echo unquoted; [[ abc == \"$x\" ]] || echo quoted",
+   "stdout": "unquoted\nquoted\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-regex",
+   "script": "[[ abc123 =~ ^[a-z]+[0-9]+$ ]] && echo match; [[ abc =~ ^[0-9]+$ ]] || echo nomatch; x=2024-01-05; [[ $x =~ ^[0-9]{4}-[0-9]{2} ]] && echo date",
+   "stdout": "match\nnomatch\ndate\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-empty-var",
+   "script": "unset v; [[ -z $v ]] && echo empty; [[ $v == \"\" ]] && echo eq; [[ -n $v ]] || echo notn",
+   "stdout": "empty\neq\nnotn\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-or-not",
+   "script": "[[ a == b || c == c ]] && echo or; [[ ! a == b ]] && echo not; [[ ( a == a ) && ! ( b == c ) ]] && echo paren",
+   "stdout": "or\nnot\nparen\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-int",
+   "script": "[[ 5 -gt 3 ]] && echo gt; [[ 10 -lt 9 ]] || echo notlt; x=7; [[ $x -eq 7 ]] && echo eq",
+   "stdout": "gt\nnotlt\neq\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-string-order",
+   "script": "[[ a < b ]] && echo lt; [[ b > a ]] && echo gt",
+   "stdout": "lt\ngt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cond-word-split",
+   "script": "x=\"a b\"; [[ $x == \"a b\" ]] && echo nosplit; [[ -n $x ]] && echo n",
+   "stdout": "nosplit\nn\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-e",
+   "script": "set -e; true; echo a; false; echo not reached",
+   "stdout": "a\n",
+   "stderr": "",
+   "code": 1,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-e-cond",
+   "script": "set -e; false || echo recovered; if false; then :; fi; ! false; echo survived; false && true; echo still",
+   "stdout": "recovered\nsurvived\nstill\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-e-pipeline",
+   "script": "set -e; false | true; echo after; true | false; echo not reached",
+   "stdout": "after\n",
+   "stderr": "",
+   "code": 1,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-e-subshell",
+   "script": "set -e; (false; echo inner); echo \"not reached\"",
+   "stdout": "",
+   "stderr": "",
+   "code": 1,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-e-func",
+   "script": "set -e; f() { false; echo in-f; }; f; echo not reached",
+   "stdout": "",
+   "stderr": "",
+   "code": 1,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-u",
+   "script": "set -u; x=1; echo $x; echo ${y:-default}; echo $nope; echo not reached",
+   "stdout": "1\ndefault\n",
+   "stderr": "bash: line 1: nope: unbound variable\n",
+   "code": 127,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "set-x",
+   "script": "set -x; echo traced; set +x; echo quiet",
+   "stdout": "traced\nquiet\n",
+   "stderr": "+ echo traced\n+ set +x\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "set-positional",
+   "script": "set -- a b c; echo $2; set -- ; echo $#; set x y; echo $1$2",
+   "stdout": "b\n0\nxy\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "set-euo",
+   "script": "set -euo pipefail; echo ok",
+   "stdout": "ok\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "exit-code",
+   "script": "sh -c 'exit 3'; echo $?; sh -c 'exit 300'; echo $?; sh -c 'true'; echo $?",
+   "stdout": "3\n44\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "exit-in-script",
+   "script": "echo before; exit 2; echo after",
+   "stdout": "before\n",
+   "stderr": "",
+   "code": 2,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "exit-no-arg",
+   "script": "false; exit",
+   "stdout": "",
+   "stderr": "",
+   "code": 1,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "cmd-not-found",
+   "script": "nonexistent_cmd_xyz; echo $?",
+   "stdout": "127\n",
+   "stderr": "bash: line 1: nonexistent_cmd_xyz: command not found\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "cmd-not-found-pipe",
+   "script": "nonexistent_cmd_xyz | cat; echo $?; echo a | nonexistent_cmd_xyz; echo $?",
+   "stdout": "0\n127\n",
+   "stderr": "bash: line 1: nonexistent_cmd_xyz: command not found\nbash: line 1: nonexistent_cmd_xyz: command not found\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "eval-basic",
+   "script": "x='echo evaled'; eval $x; eval \"y=5\"; echo $y; cmd=\"echo a; echo b\"; eval \"$cmd\"",
+   "stdout": "evaled\n5\na\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "eval-status",
+   "script": "eval false; echo $?; eval 'exit 3' ; echo not reached",
+   "stdout": "1\n",
+   "stderr": "",
+   "code": 3,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "source-file",
+   "script": "printf 'srcvar=42\\nsrcfn() { echo fn; }\\n' > lib.sh; . ./lib.sh; echo $srcvar; srcfn; source ./lib.sh; echo ok",
+   "stdout": "42\nfn\nok\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "sh-c",
+   "script": "sh -c 'echo \"$0 $1 $2\"' zero one two; bash -c 'echo bash-c'; sh -c 'echo a; exit 2'; echo $?",
+   "stdout": "zero one two\nbash-c\na\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "sh-script-args",
+   "script": "printf 'echo \"$0: $1 $#\"\\n' > a.sh; sh a.sh x y; sh ./a.sh; chmod +x a.sh; ./a.sh q",
+   "stdout": "a.sh: x 2\n./a.sh:  0\n./a.sh: q 1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "sh-stdin",
+   "script": "echo 'echo from stdin' | sh; printf 'x=1\\necho $x\\n' | bash",
+   "stdout": "from stdin\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "sh-isolation",
+   "script": "x=parent; sh -c 'x=child; echo $x'; echo $x; f() { echo fn; }; sh -c 'f' 2>/dev/null; echo $?",
+   "stdout": "child\nparent\n127\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "read-basic",
+   "script": "echo \"a b c\" | { read x y; echo \"$x|$y\"; }; echo \"single\" | { read v; echo \"$v\"; }",
+   "stdout": "a|b c\nsingle\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "read-reply",
+   "script": "echo \"  spaced  line  \" | { read; echo \"[$REPLY]\"; }; echo \"  spaced  line  \" | { read v; echo \"[$v]\"; }",
+   "stdout": "[  spaced  line  ]\n[spaced  line]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "read-eof",
+   "script": "read x < empty.txt; echo $?; echo \"[$x]\"",
+   "stdout": "1\n[]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "read-multiple-lines",
+   "script": "{ read a; read b; echo \"$b $a\"; } < five.txt",
+   "stdout": "line2 line1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "type-which",
+   "script": "type echo cd | sed 's/ is .*/ is something/'; command -v ls >/dev/null && echo found; command -v nope_cmd; echo $?",
+   "stdout": "echo is something\ncd is something\nfound\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "command-builtin",
+   "script": "command echo via command; f() { echo func; }; command -v f",
+   "stdout": "via command\nf\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "true-false-colon",
+   "script": "true; echo $?; false; echo $?; :; echo $?; : arg1 arg2 > /dev/null; echo $?",
+   "stdout": "0\n1\n0\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "background-wait",
+   "script": "(sleep 0.05; echo bg > bg.txt) & wait; cat bg.txt",
+   "stdout": "bg\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "background-dollar-bang",
+   "script": "sleep 0.01 & pid=$!; [ -n \"$pid\" ] && echo has-pid; wait $pid; echo $?",
+   "stdout": "has-pid\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "multiline-script",
+   "script": "total=0\nfor n in 1 2 3 4; do\n  if [ $((n % 2)) -eq 0 ]; then\n    total=$((total + n))\n  fi\ndone\necho \"even sum: $total\"",
+   "stdout": "even sum: 6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "line-continuation-pipe",
+   "script": "echo a |\n  tr a b |\n  tr b c",
+   "stdout": "c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "line-continuation-andor",
+   "script": "true &&\n  echo yes ||\n  echo no",
+   "stdout": "yes\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "nested-quotes-cmdsub",
+   "script": "echo \"a $(echo \"b $(echo \"c d\") e\") f\"",
+   "stdout": "a b c d e f\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "printf-reuse",
+   "script": "printf '%s-%s\\n' a b c d e",
+   "stdout": "a-b\nc-d\ne-\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "local-outside-func",
+   "script": "local x=1; echo $?",
+   "stdout": "1\n",
+   "stderr": "bash: line 1: local: can only be used in a function\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "unset-func",
+   "script": "f() { echo f; }; unset -f f; f 2>/dev/null; echo $?",
+   "stdout": "127\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "return-outside",
+   "script": "return 3 2>/dev/null; echo \"status $?\"",
+   "stdout": "status 2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "shell",
+   "name": "colon-heredoc-comment",
+   "script": ": <<'COMMENT'\nthis is ignored $(rm -rf nothing)\nCOMMENT\necho after",
+   "stdout": "after\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-in-redirect",
+   "script": "f=out_$$.txt; f=dyn.txt; echo data > \"$f\"; cat $f; d=src; ls $d/*.rs | wc -l",
+   "stdout": "data\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "export-list",
+   "script": "export AAA_TEST=1; env | grep '^AAA_TEST='; export -p | grep -c AAA_TEST",
+   "stdout": "AAA_TEST=1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "env-cmd",
+   "script": "env FOO=1 BAR=2 sh -c 'echo $FOO$BAR'; env | grep -c '^HOME='",
+   "stdout": "12\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "unset-export",
+   "script": "export Q=1; unset Q; sh -c 'echo \"[$Q]\"'",
+   "stdout": "[]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "string-compare-numbers",
+   "script": "a=10; b=9; [ \"$a\" \\> \"$b\" ] && echo str-gt || echo str-le; [ $a -gt $b ] && echo num-gt",
+   "stdout": "str-le\nnum-gt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "empty-command-status",
+   "script": "x=$(true); echo $?; x=; echo $?; > /dev/null; echo $?",
+   "stdout": "0\n0\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "semicolon-after-amp",
+   "script": "sleep 0.01 & wait; echo ok",
+   "stdout": "ok\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "deep-nesting",
+   "script": "if true; then for i in 1; do while true; do case x in x) { ( echo deep ); }; break;; esac; done; done; fi",
+   "stdout": "deep\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "while-counter-file",
+   "script": "n=0; while read l; do n=$((n+1)); done < five.txt; echo $n",
+   "stdout": "5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "assign-cmdsub-quotes",
+   "script": "x=\"$(echo \"a b\")\"; y='$(echo no)'; z=$(echo \"c  d\"); echo \"$x|$y|$z\"",
+   "stdout": "a b|$(echo no)|c  d\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "assign-multiple",
+   "script": "a=1 b=2 c=3; echo $a$b$c",
+   "stdout": "123\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "assign-empty-then-cmd",
+   "script": "a= b=x; echo \"[$a][$b]\"",
+   "stdout": "[][x]\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "dollar-paren-math-ambiguity",
+   "script": "echo $( (echo sub) ); echo $(( 1 + 2 ))",
+   "stdout": "sub\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "var-in-arith-string",
+   "script": "x=\"3 + 4\"; echo $((x * 2))",
+   "stdout": "14\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "positional-in-func-count",
+   "script": "f() { echo $#; }; f \"$@\"; set -- a b; f \"$@\"; f \"$*\"; f $*",
+   "stdout": "0\n2\n1\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "ifs-read-colon",
+   "script": "echo \"a:b:c\" | { IFS=: read x y z; echo \"$z $y $x\"; }",
+   "stdout": "c b a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "case-in-func-return",
+   "script": "f() { case $1 in a) return 1;; b) return 2;; esac; return 0; }; f a; echo $?; f b; echo $?; f c; echo $?",
+   "stdout": "1\n2\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "exit-status-range",
+   "script": "sh -c 'exit 256'; echo $?; sh -c 'exit 255'; echo $?",
+   "stdout": "0\n255\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "nested-func-call",
+   "script": "a() { b \"$@\" x; }; b() { echo \"$# $*\"; }; a 1 2",
+   "stdout": "3 1 2 x\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "string-ops-loop",
+   "script": "s=\"\"; for w in a b c; do s=\"$s$w,\"; done; echo \"${s%,}\"",
+   "stdout": "a,b,c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "path-ops",
+   "script": "p=/usr/local/lib/libfoo.so.1; echo \"$(basename $p) $(dirname $p) ${p##*/} ${p%/*}\"",
+   "stdout": "libfoo.so.1 /usr/local/lib libfoo.so.1 /usr/local/lib\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "shell",
+   "name": "default-args",
+   "script": "f() { local name=${1:-world}; echo \"hello $name\"; }; f; f you",
+   "stdout": "hello world\nhello you\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-basic",
+   "script": "ls",
+   "stdout": "config.ini\ndocs\nempty\nempty.txt\nfive.txt\nfruits.txt\nnonl.txt\npeople.csv\nspaces.txt\nsrc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-a",
+   "script": "ls -a",
+   "stdout": ".\n..\n.hidden\nconfig.ini\ndocs\nempty\nempty.txt\nfive.txt\nfruits.txt\nnonl.txt\npeople.csv\nspaces.txt\nsrc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-A",
+   "script": "ls -A | head -3",
+   "stdout": ".hidden\nconfig.ini\ndocs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-1",
+   "script": "ls -1 src",
+   "stdout": "lib.rs\nmain.rs\nsub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-dir-arg",
+   "script": "ls src docs",
+   "stdout": "docs:\nreadme.md\n\nsrc:\nlib.rs\nmain.rs\nsub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-file-arg",
+   "script": "ls five.txt src/main.rs",
+   "stdout": "five.txt\nsrc/main.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-R",
+   "script": "ls -R src",
+   "stdout": "src:\nlib.rs\nmain.rs\nsub\n\nsrc/sub:\nmod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-d",
+   "script": "ls -d src */ | sort",
+   "stdout": "docs/\nempty/\nsrc\nsrc/\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-missing",
+   "script": "ls nope; echo $?",
+   "stdout": "2\n",
+   "stderr": "ls: cannot access 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "ls-mixed-missing",
+   "script": "ls five.txt nope; echo $?",
+   "stdout": "five.txt\n2\n",
+   "stderr": "ls: cannot access 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "ls-empty-dir",
+   "script": "ls empty; ls -a empty",
+   "stdout": ".\n..\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-glob",
+   "script": "ls *.txt",
+   "stdout": "empty.txt\nfive.txt\nfruits.txt\nnonl.txt\nspaces.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-p",
+   "script": "ls -p | head -4",
+   "stdout": "config.ini\ndocs/\nempty/\nempty.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-r",
+   "script": "ls -r src",
+   "stdout": "sub\nmain.rs\nlib.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-l-fields",
+   "script": "ls -l five.txt | tr -s ' ' | cut -d' ' -f5,9; ls -l five.txt | cut -c1",
+   "stdout": "30 five.txt\n-\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-l-count",
+   "script": "ls -l src | wc -l; ls -la src | wc -l",
+   "stdout": "4\n6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "ls-S",
+   "script": "ls -S src/*.rs",
+   "stdout": "src/lib.rs\nsrc/main.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cat-basic",
+   "script": "cat five.txt",
+   "stdout": "line1\nline2\nline3\nline4\nline5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cat-multi",
+   "script": "cat src/sub/mod.rs nonl.txt five.txt | head -3",
+   "stdout": "mod x;\nno newline at endline1\nline2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cat-n",
+   "script": "cat -n five.txt | head -2",
+   "stdout": "     1\tline1\n     2\tline2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cat-stdin",
+   "script": "echo piped | cat; echo dash | cat - five.txt | head -2",
+   "stdout": "piped\ndash\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cat-missing",
+   "script": "cat nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "cat: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "cat-dir",
+   "script": "cat src; echo $?",
+   "stdout": "1\n",
+   "stderr": "cat: src: Is a directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "cat-missing-continue",
+   "script": "cat nope five.txt | head -1; cat five.txt nope > /dev/null; echo $?",
+   "stdout": "line1\n1\n",
+   "stderr": "cat: nope: No such file or directory\ncat: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cat-empty",
+   "script": "cat empty.txt; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "head-default",
+   "script": "seq 1 20 | head",
+   "stdout": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "head-n",
+   "script": "head -n 2 five.txt; head -3 five.txt; head -n1 five.txt",
+   "stdout": "line1\nline2\nline1\nline2\nline3\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "head-c",
+   "script": "head -c 7 five.txt; echo; printf 'abcdef' | head -c 3; echo",
+   "stdout": "line1\nl\nabc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "head-multi",
+   "script": "head -n 1 five.txt fruits.txt",
+   "stdout": "==> five.txt <==\nline1\n\n==> fruits.txt <==\nbanana\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "head-more-than-file",
+   "script": "head -n 100 five.txt | wc -l; head -n 0 five.txt | wc -l",
+   "stdout": "5\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "head-missing",
+   "script": "head nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "head: cannot open 'nope' for reading: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "tail-default",
+   "script": "seq 1 20 | tail",
+   "stdout": "11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-n",
+   "script": "tail -n 2 five.txt; tail -1 five.txt; tail -n1 five.txt",
+   "stdout": "line4\nline5\nline5\nline5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-plus",
+   "script": "tail -n +4 five.txt; seq 1 5 | tail -n +3",
+   "stdout": "line4\nline5\n3\n4\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-c",
+   "script": "tail -c 6 five.txt; printf 'abcdef' | tail -c 2; echo",
+   "stdout": "line5\nef\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-nonl",
+   "script": "tail -n 1 nonl.txt; echo; printf 'a\\nb\\nc' | tail -n 2; echo",
+   "stdout": "no newline at end\nb\nc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-pipe-large",
+   "script": "seq 1 5000 | tail -n 3",
+   "stdout": "4998\n4999\n5000\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-multi",
+   "script": "tail -n 1 five.txt fruits.txt",
+   "stdout": "==> five.txt <==\nline5\n\n==> fruits.txt <==\n100\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tail-file-more",
+   "script": "tail -n 100 five.txt | wc -l",
+   "stdout": "5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-basic",
+   "script": "wc five.txt; wc -l five.txt; wc -w five.txt; wc -c five.txt",
+   "stdout": " 5  5 30 five.txt\n5 five.txt\n5 five.txt\n30 five.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-stdin",
+   "script": "wc -l < five.txt; cat five.txt | wc -l; cat five.txt | wc; echo \"a b c\" | wc -w",
+   "stdout": "5\n5\n      5       5      30\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-multi",
+   "script": "wc -l five.txt fruits.txt; wc five.txt nonl.txt empty.txt",
+   "stdout": " 5 five.txt\n 8 fruits.txt\n13 total\n 5  5 30 five.txt\n 0  4 17 nonl.txt\n 0  0  0 empty.txt\n 5  9 47 total\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-nonl",
+   "script": "wc -l nonl.txt; printf 'a\\nb' | wc -l; wc -c < nonl.txt",
+   "stdout": "0 nonl.txt\n1\n17\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-m",
+   "script": "printf 'héllo\\n' | wc -m; printf 'héllo\\n' | wc -c",
+   "stdout": "7\n7\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-lc",
+   "script": "wc -lc five.txt; wc -cl five.txt; wc -lw < five.txt",
+   "stdout": " 5 30 five.txt\n 5 30 five.txt\n 5  5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "wc-missing",
+   "script": "wc nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "wc: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "cp-basic",
+   "script": "cp five.txt copy.txt; cat copy.txt | wc -l; cp five.txt src/; ls src",
+   "stdout": "5\nfive.txt\nlib.rs\nmain.rs\nsub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cp-overwrite",
+   "script": "echo a > a.txt; echo b > b.txt; cp a.txt b.txt; cat b.txt",
+   "stdout": "a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cp-r",
+   "script": "cp -r src src2; find src2 | sort; cp -r src docs; find docs | sort",
+   "stdout": "src2\nsrc2/lib.rs\nsrc2/main.rs\nsrc2/sub\nsrc2/sub/mod.rs\ndocs\ndocs/readme.md\ndocs/src\ndocs/src/lib.rs\ndocs/src/main.rs\ndocs/src/sub\ndocs/src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cp-dir-no-r",
+   "script": "cp src nope2; echo $?; ls nope2 2>/dev/null",
+   "stdout": "1\n",
+   "stderr": "cp: -r not specified; omitting directory 'src'\n",
+   "code": 2,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cp-multi-to-dir",
+   "script": "cp five.txt fruits.txt empty; ls empty",
+   "stdout": "five.txt\nfruits.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cp-missing",
+   "script": "cp nope x; echo $?",
+   "stdout": "1\n",
+   "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cp-same",
+   "script": "cp five.txt five.txt; echo $?",
+   "stdout": "1\n",
+   "stderr": "cp: 'five.txt' and 'five.txt' are the same file\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cp-multi-not-dir",
+   "script": "cp five.txt fruits.txt nonl.txt; echo $?",
+   "stdout": "1\n",
+   "stderr": "cp: target 'nonl.txt': Not a directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "mv-basic",
+   "script": "mv five.txt renamed.txt; ls *.txt | grep -c five; cat renamed.txt | head -1",
+   "stdout": "0\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mv-to-dir",
+   "script": "mv fruits.txt src; ls src; mv src/fruits.txt .; ls fruits.txt",
+   "stdout": "fruits.txt\nlib.rs\nmain.rs\nsub\nfruits.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mv-dir",
+   "script": "mv src source; ls source; mv source docs; ls docs",
+   "stdout": "lib.rs\nmain.rs\nsub\nreadme.md\nsource\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mv-overwrite",
+   "script": "echo a > a.txt; echo b > b.txt; mv a.txt b.txt; cat b.txt; ls a.txt 2>/dev/null; echo $?",
+   "stdout": "a\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mv-missing",
+   "script": "mv nope x; echo $?",
+   "stdout": "1\n",
+   "stderr": "mv: cannot stat 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "rm-basic",
+   "script": "rm five.txt; ls five.txt 2>/dev/null; echo $?",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "rm-multi",
+   "script": "rm five.txt fruits.txt; ls *.txt",
+   "stdout": "empty.txt\nnonl.txt\nspaces.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "rm-missing",
+   "script": "rm nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "rm: cannot remove 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "rm-f-missing",
+   "script": "rm -f nope; echo $?",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "rm-dir",
+   "script": "rm src; echo $?",
+   "stdout": "1\n",
+   "stderr": "rm: cannot remove 'src': Is a directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "rm-r",
+   "script": "rm -r src; ls src 2>/dev/null; echo $?; rm -rf docs empty nope; ls",
+   "stdout": "2\nconfig.ini\nempty.txt\nfive.txt\nfruits.txt\nnonl.txt\npeople.csv\nspaces.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "rm-rf-glob",
+   "script": "rm -rf *.txt; ls",
+   "stdout": "config.ini\ndocs\nempty\npeople.csv\nsrc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mkdir-basic",
+   "script": "mkdir d1; ls -d d1; mkdir d1/d2; ls d1",
+   "stdout": "d1\nd2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mkdir-exists",
+   "script": "mkdir src; echo $?",
+   "stdout": "1\n",
+   "stderr": "mkdir: cannot create directory 'src': File exists\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "mkdir-p",
+   "script": "mkdir -p a/b/c; find a | sort; mkdir -p a/b/c; echo $?; mkdir -p src; echo $?",
+   "stdout": "a\na/b\na/b/c\n0\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mkdir-missing-parent",
+   "script": "mkdir x/y/z; echo $?",
+   "stdout": "1\n",
+   "stderr": "mkdir: cannot create directory 'x/y/z': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "mkdir-multi",
+   "script": "mkdir m1 m2 m3; ls -d m? | tr '\\n' ' '; echo",
+   "stdout": "m1 m2 m3 \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "mkdir-over-file",
+   "script": "mkdir five.txt; echo $?; mkdir -p five.txt/sub; echo $?",
+   "stdout": "1\n1\n",
+   "stderr": "mkdir: cannot create directory 'five.txt': File exists\nmkdir: cannot create directory 'five.txt': Not a directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "rmdir-basic",
+   "script": "rmdir empty; ls -d empty 2>/dev/null; echo $?",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "rmdir-nonempty",
+   "script": "rmdir src; echo $?",
+   "stdout": "1\n",
+   "stderr": "rmdir: failed to remove 'src': Directory not empty\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "rmdir-missing",
+   "script": "rmdir nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "rmdir: failed to remove 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "exact"
+  },
+  {
+   "group": "tools",
+   "name": "touch-basic",
+   "script": "touch new.txt; ls new.txt; wc -c < new.txt; touch five.txt; wc -l < five.txt",
+   "stdout": "new.txt\n0\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "touch-multi",
+   "script": "touch t1 t2 t3; ls t?",
+   "stdout": "t1\nt2\nt3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "touch-missing-dir",
+   "script": "touch nodir/x; echo $?",
+   "stdout": "1\n",
+   "stderr": "touch: cannot touch 'nodir/x': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "stat-format",
+   "script": "stat -c '%n %s %F' five.txt empty.txt; stat -c '%F' src",
+   "stdout": "five.txt 30 regular file\nempty.txt 0 regular empty file\ndirectory\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "stat-missing",
+   "script": "stat nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "stat: cannot statx 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "find-basic",
+   "script": "find . | sort",
+   "stdout": ".\n./.hidden\n./config.ini\n./docs\n./docs/readme.md\n./empty\n./empty.txt\n./five.txt\n./fruits.txt\n./nonl.txt\n./people.csv\n./spaces.txt\n./src\n./src/lib.rs\n./src/main.rs\n./src/sub\n./src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-name",
+   "script": "find . -name '*.rs' | sort; find . -name 'five*'",
+   "stdout": "./src/lib.rs\n./src/main.rs\n./src/sub/mod.rs\n./five.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-type",
+   "script": "find . -type d | sort; find src -type f | sort",
+   "stdout": ".\n./docs\n./empty\n./src\n./src/sub\nsrc/lib.rs\nsrc/main.rs\nsrc/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-maxdepth",
+   "script": "find . -maxdepth 1 | sort; find . -maxdepth 1 -type f | sort | head -3",
+   "stdout": ".\n./.hidden\n./config.ini\n./docs\n./empty\n./empty.txt\n./five.txt\n./fruits.txt\n./nonl.txt\n./people.csv\n./spaces.txt\n./src\n./.hidden\n./config.ini\n./empty.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-mindepth",
+   "script": "find src -mindepth 1 | sort; find . -mindepth 2 -maxdepth 2 | sort",
+   "stdout": "src/lib.rs\nsrc/main.rs\nsrc/sub\nsrc/sub/mod.rs\n./docs/readme.md\n./src/lib.rs\n./src/main.rs\n./src/sub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-path-arg",
+   "script": "find src docs -name '*.md'; find src/main.rs",
+   "stdout": "docs/readme.md\nsrc/main.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-iname",
+   "script": "find . -iname 'README*'",
+   "stdout": "./docs/readme.md\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-size",
+   "script": "find . -type f -size +50c | sort; find . -type f -size -1c | sort; find . -type f -empty",
+   "stdout": "./docs/readme.md\n./people.csv\n./src/lib.rs\n./empty.txt\n./empty.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-not",
+   "script": "find src -type f ! -name 'main*' | sort; find src -not -name '*.rs' | sort",
+   "stdout": "src/lib.rs\nsrc/sub/mod.rs\nsrc\nsrc/sub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-or",
+   "script": "find . \\( -name '*.md' -o -name '*.csv' \\) | sort; find . -name '*.md' -o -name '*.ini' | sort",
+   "stdout": "./docs/readme.md\n./people.csv\n./config.ini\n./docs/readme.md\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-path",
+   "script": "find . -path './src/*' -name '*.rs' | sort; find . -path '*sub*' | sort",
+   "stdout": "./src/lib.rs\n./src/main.rs\n./src/sub/mod.rs\n./src/sub\n./src/sub/mod.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-exec",
+   "script": "find src -name '*.rs' -exec wc -l {} \\; | sort; find . -name 'five.txt' -exec cat {} \\; | head -1",
+   "stdout": "1 src/sub/mod.rs\n3 src/main.rs\n4 src/lib.rs\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-exec-plus",
+   "script": "find src -type f -exec echo {} + | tr ' ' '\\n' | sort | tr '\\n' ' '; echo",
+   "stdout": "src/lib.rs src/main.rs src/sub/mod.rs \n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-delete",
+   "script": "find . -name '*.txt' -delete; ls",
+   "stdout": "config.ini\ndocs\nempty\npeople.csv\nsrc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-prune",
+   "script": "find . -name src -prune -o -type f -name '*.rs' -print; find . -path ./src -prune -o -name '*.md' -print",
+   "stdout": "./docs/readme.md\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-missing",
+   "script": "find nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "find: 'nope': No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "find-print-and",
+   "script": "find . -name '*.csv' -print -name 'x'; find . -type f -name 'f*' -print | sort",
+   "stdout": "./people.csv\n./five.txt\n./fruits.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-pipe-xargs",
+   "script": "find . -name '*.rs' | sort | xargs wc -l | tail -1",
+   "stdout": "  8 total\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-head",
+   "script": "find . -name '*.rs' | sort | head -2",
+   "stdout": "./src/lib.rs\n./src/main.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "find-empty-dir",
+   "script": "find . -type d -empty",
+   "stdout": "./empty\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "du-s",
+   "script": "du -s src >/dev/null; echo $?; du -sh . | wc -l",
+   "stdout": "0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "basename-dirname",
+   "script": "basename /a/b/c.txt; basename /a/b/c.txt .txt; basename a/; dirname /a/b/c.txt; dirname file; dirname /; dirname a/b/",
+   "stdout": "c.txt\nc\na\n/a/b\n.\n/\na\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "realpath-basic",
+   "script": "cd src; realpath . | sed 's/.*\\/w\\//w\\//'; realpath ../five.txt | sed 's/.*\\/w\\//w\\//'",
+   "stdout": "w/src\nw/five.txt\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "pwd-cd",
+   "script": "cd src; pwd | sed 's/.*\\/w/w/'; cd sub; pwd | sed 's/.*\\/w/w/'; cd ../..; pwd | sed 's/.*\\/w/w/'; cd - | sed 's/.*\\/w/w/'",
+   "stdout": "w/src\nw/src/sub\nw\nw/src/sub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cd-missing",
+   "script": "cd nope; echo $?; pwd | sed 's/.*\\/w/w/'",
+   "stdout": "1\nw\n",
+   "stderr": "bash: line 1: cd: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cd-file",
+   "script": "cd five.txt; echo $?",
+   "stdout": "1\n",
+   "stderr": "bash: line 1: cd: five.txt: Not a directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cd-home",
+   "script": "cd; pwd | sed 's/.*\\/home/home/'; cd ~; pwd | sed 's/.*\\/home/home/'; cd \"$OLDPWD\"; pwd | sed 's/.*\\/home/home/'",
+   "stdout": "home\nhome\nhome\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cd-dotdot",
+   "script": "cd src/sub/../..; pwd | sed 's/.*\\/w/w/'; cd ./src/./sub; pwd | sed 's/.*\\/w/w/'",
+   "stdout": "w\nw/src/sub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tee-basic",
+   "script": "echo hi | tee t.txt; cat t.txt; echo more | tee -a t.txt > /dev/null; cat t.txt; echo x | tee t1.txt t2.txt | wc -l; cat t2.txt",
+   "stdout": "hi\nhi\nhi\nmore\n1\nx\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-basic",
+   "script": "grep apple fruits.txt; grep -c apple fruits.txt; grep nope fruits.txt; echo $?",
+   "stdout": "apple\napple\n2\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-i",
+   "script": "grep -i banana fruits.txt; grep -ic BANANA fruits.txt",
+   "stdout": "banana\nBanana\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-n",
+   "script": "grep -n apple fruits.txt; grep -n foo docs/readme.md",
+   "stdout": "2:apple\n4:apple\n3:Some text with foo and Foo.\n4:Another foo line.\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-v",
+   "script": "grep -v a fruits.txt; grep -vc apple fruits.txt",
+   "stdout": "cherry\n10\n9\n100\n6\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-multi-file",
+   "script": "grep foo docs/readme.md config.ini; grep -h foo docs/readme.md config.ini; grep -H key config.ini",
+   "stdout": "docs/readme.md:Some text with foo and Foo.\ndocs/readme.md:Another foo line.\nconfig.ini:foo=bar\nSome text with foo and Foo.\nAnother foo line.\nfoo=bar\nconfig.ini:key=value\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-l",
+   "script": "grep -l foo docs/readme.md config.ini five.txt; grep -L foo docs/readme.md five.txt; grep -c line five.txt fruits.txt",
+   "stdout": "docs/readme.md\nconfig.ini\nfive.txt\nfive.txt:5\nfruits.txt:0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-r",
+   "script": "grep -r foo . | sort; grep -rn TODO src; grep -rl main . | sort",
+   "stdout": "./config.ini:foo=bar\n./docs/readme.md:Another foo line.\n./docs/readme.md:Some text with foo and Foo.\nsrc/lib.rs:4:// TODO: more\n./src/main.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-r-include",
+   "script": "grep -r --include='*.md' foo . | sort; grep -rn --include='*.rs' fn . | sort",
+   "stdout": "./docs/readme.md:Another foo line.\n./docs/readme.md:Some text with foo and Foo.\n./src/lib.rs:1:pub fn add(a: i32, b: i32) -> i32 {\n./src/main.rs:1:fn main() {\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-E",
+   "script": "grep -E 'apple|cherry' fruits.txt; grep -E '^[0-9]+$' fruits.txt; grep -E 'an{1,2}a' fruits.txt; egrep 'a(pp|n)' fruits.txt",
+   "stdout": "apple\ncherry\napple\n10\n9\n100\nbanana\nBanana\nbanana\napple\napple\nBanana\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-bre",
+   "script": "grep 'ap*le' fruits.txt; grep '^b' fruits.txt; grep 'a$' fruits.txt; grep 'a\\|9' fruits.txt; grep 'n\\{2\\}' fruits.txt; grep '[0-9]\\+' fruits.txt",
+   "stdout": "apple\napple\nbanana\nbanana\nBanana\nbanana\napple\napple\nBanana\n9\n10\n9\n100\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-F",
+   "script": "grep -F 'a + b' src/lib.rs; grep -F '.' five.txt; echo $?; grep -F 'i32)' src/lib.rs",
+   "stdout": "    a + b\n1\npub fn add(a: i32, b: i32) -> i32 {\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-w",
+   "script": "grep -w foo docs/readme.md; printf 'foobar\\nfoo bar\\nbarfoo\\n' | grep -w foo; printf 'a_b\\na b\\n' | grep -w a",
+   "stdout": "Some text with foo and Foo.\nAnother foo line.\nfoo bar\na b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-x",
+   "script": "grep -x apple fruits.txt; grep -x app fruits.txt; echo $?; grep -xc '[0-9]*' fruits.txt",
+   "stdout": "apple\napple\n1\n3\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-o",
+   "script": "grep -o 'an' fruits.txt; grep -o '[0-9]*' fruits.txt; echo \"a1b22c333\" | grep -oE '[0-9]+'",
+   "stdout": "an\nan\nan\nan\n10\n9\n100\n1\n22\n333\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-q",
+   "script": "grep -q apple fruits.txt; echo $?; grep -q nope fruits.txt; echo $?; grep -q apple nope 2>/dev/null; echo $?",
+   "stdout": "0\n1\n2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-stdin",
+   "script": "cat fruits.txt | grep an; echo hello | grep -c l; printf 'a\\nb\\n' | grep -n b",
+   "stdout": "banana\nBanana\n1\n2:b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-context",
+   "script": "seq 1 10 | grep -A1 5; seq 1 10 | grep -B2 5; seq 1 10 | grep -C1 5; seq 1 20 | grep -A1 -e 3 -e 13",
+   "stdout": "5\n6\n3\n4\n5\n4\n5\n6\n3\n4\n--\n13\n14\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-context-n",
+   "script": "seq 1 10 | grep -n -A1 -B1 '[47]'",
+   "stdout": "3-3\n4:4\n5-5\n6-6\n7:7\n8-8\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-m",
+   "script": "grep -m 1 apple fruits.txt; grep -m1 -n a fruits.txt; seq 1 100 | grep -m 2 1",
+   "stdout": "apple\n1:banana\n1\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-e-multi",
+   "script": "grep -e apple -e cherry fruits.txt; grep -e '^1' -e '9' fruits.txt",
+   "stdout": "apple\ncherry\napple\n10\n9\n100\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-special-chars",
+   "script": "grep 'println!' src/main.rs; grep '(a: i32' src/lib.rs; grep -c '{' src/main.rs; grep '\\$' config.ini; echo $?; grep '^#' config.ini",
+   "stdout": "    println!(\"hello\");\npub fn add(a: i32, b: i32) -> i32 {\n1\n1\n# comment\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-empty-pattern",
+   "script": "grep -c '' five.txt; grep '' empty.txt; echo $?",
+   "stdout": "5\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-missing",
+   "script": "grep foo nope; echo $?; grep foo nope five.txt; echo $?",
+   "stdout": "2\n2\n",
+   "stderr": "grep: nope: No such file or directory\ngrep: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "grep-dir",
+   "script": "grep foo src; echo $?",
+   "stdout": "2\n",
+   "stderr": "grep: src: Is a directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "grep-count-zero",
+   "script": "grep -c zzz five.txt; echo $?",
+   "stdout": "0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-case-class",
+   "script": "grep '[[:digit:]]' fruits.txt; grep -c '[[:upper:]]' fruits.txt; grep '^[[:alpha:]]*$' fruits.txt | wc -l",
+   "stdout": "10\n9\n100\n1\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-anchors-dot",
+   "script": "grep '^.....$' fruits.txt; grep 'l.n.' five.txt | head -1; grep -c '^$' docs/readme.md",
+   "stdout": "apple\napple\nline1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-pipeline-chain",
+   "script": "grep -v '^#' config.ini | grep = | cut -d= -f1",
+   "stdout": "key\nfoo\nempty\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-rn-count",
+   "script": "grep -rn foo . | wc -l; grep -rc foo docs",
+   "stdout": "3\ndocs/readme.md:2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-word-boundary",
+   "script": "printf 'cat\\ncategory\\nbobcat\\n' | grep '\\bcat\\b'; printf 'cat\\ncategory\\nbobcat\\n' | grep -E '\\<cat'; printf 'ab12\\n' | grep -oE '\\w+'",
+   "stdout": "cat\ncat\ncategory\nab12\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-invert-count-lines",
+   "script": "grep -vn 'line[1-3]' five.txt",
+   "stdout": "4:line4\n5:line5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "grep-s",
+   "script": "grep -s foo nope; echo $?",
+   "stdout": "2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-s",
+   "script": "sed 's/line/LINE/' five.txt | head -2; echo \"aaa\" | sed 's/a/b/'; echo \"aaa\" | sed 's/a/b/g'; echo \"aaa\" | sed 's/a/b/2'",
+   "stdout": "LINE1\nLINE2\nbaa\nbbb\naba\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-s-flags",
+   "script": "echo \"Hello hello\" | sed 's/hello/X/i'; echo \"Hello hello\" | sed 's/hello/X/gI'; printf 'a\\nb\\n' | sed -n 's/a/x/p'",
+   "stdout": "X hello\nX X\nx\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-s-delim",
+   "script": "echo /usr/local/bin | sed 's|/usr|/opt|'; echo /a/b | sed 's/\\//-/g'; echo a,b | sed 's,\\,,;,'; echo path | sed 's#p#/#'",
+   "stdout": "/opt/local/bin\n-a-b\na;b\n/ath\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-s-amp-groups",
+   "script": "echo \"hello world\" | sed 's/world/[&]/'; echo \"hello world\" | sed 's/\\(hello\\) \\(world\\)/\\2 \\1/'; echo \"abc\" | sed -E 's/(a)(b)(c)/\\3\\2\\1/'; echo \"a&b\" | sed 's/b/\\&/'",
+   "stdout": "hello [world]\nworld hello\ncba\na&&\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-E",
+   "script": "echo \"aaa bbb\" | sed -E 's/a+/X/; s/b{2,}/Y/'; echo \"2024-01-05\" | sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\\3.\\2.\\1/'; echo \"foo123\" | sed -r 's/[0-9]+$//'",
+   "stdout": "X Y\n05.01.2024\nfoo\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-n-p",
+   "script": "sed -n '2p' five.txt; sed -n '2,4p' five.txt; sed -n '$p' five.txt; sed -n '/line3/p' five.txt; sed -n '4,$p' five.txt",
+   "stdout": "line2\nline2\nline3\nline4\nline5\nline3\nline4\nline5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-d",
+   "script": "sed '2d' five.txt; sed '2,4d' five.txt; sed '/line[24]/d' five.txt; sed '$d' five.txt | tail -1; sed '1d;3d' five.txt",
+   "stdout": "line1\nline3\nline4\nline5\nline1\nline5\nline1\nline3\nline5\nline4\nline2\nline4\nline5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-range-regex",
+   "script": "sed -n '/line2/,/line4/p' five.txt; sed '/line2/,/line3/d' five.txt; sed -n '/line4/,$p' five.txt; sed -n '2,/line4/p' five.txt",
+   "stdout": "line2\nline3\nline4\nline1\nline4\nline5\nline4\nline5\nline2\nline3\nline4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-multi-e",
+   "script": "sed -e 's/line/L/' -e 's/1/one/' five.txt | head -2; sed 's/a/b/;s/b/c/' <<< \"a\"; printf 'x\\n' | sed -e 's/x/y/' -e 's/y/z/'",
+   "stdout": "Lone\nL2\nc\nz\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-q",
+   "script": "sed '2q' five.txt; seq 1 100 | sed -n '3{p;q}' 2>/dev/null || seq 1 100 | sed -n '3p'; sed -n '1p;2q' five.txt",
+   "stdout": "line1\nline2\n3\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-addr-s",
+   "script": "sed '2s/line/LINE/' five.txt | head -3; sed '2,3s/line/X/' five.txt; sed '/line5/s/5/five/' five.txt | tail -1; sed '$s/$/ END/' five.txt | tail -1",
+   "stdout": "line1\nLINE2\nline3\nline1\nX2\nX3\nline4\nline5\nlinefive\nline5 END\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-negate",
+   "script": "sed -n '2!p' five.txt; sed '/line3/!d' five.txt; sed '1!s/line/L/' five.txt | head -2",
+   "stdout": "line1\nline3\nline4\nline5\nline3\nline1\nL2\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-empty-regex-anchor",
+   "script": "echo abc | sed 's/^/> /'; echo abc | sed 's/$/ </'; printf 'a\\n\\nb\\n' | sed '/^$/d'; echo \"  trim  \" | sed 's/^ *//; s/ *$//'",
+   "stdout": "> abc\nabc <\na\nb\ntrim\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-special-repl",
+   "script": "echo \"a b\" | sed 's/ /\\n/'; echo \"a b\" | sed 's/ /\\t/' | cut -f2; echo \"a b\" | sed 's/ /\\t/' | xxd -p",
+   "stdout": "a\nb\nb\n6109620a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-i",
+   "script": "cp five.txt s.txt; sed -i 's/line/row/' s.txt; head -2 s.txt; sed -i '1d' s.txt; wc -l < s.txt; sed -i -e '$d' s.txt; tail -1 s.txt",
+   "stdout": "row1\nrow2\n4\nrow4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-i-backup",
+   "script": "cp five.txt s.txt; sed -i.bak 's/1/one/' s.txt; head -1 s.txt; head -1 s.txt.bak",
+   "stdout": "lineone\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-a-i-c",
+   "script": "sed '2a appended' five.txt | head -4; sed '1i inserted' five.txt | head -2; sed '3c changed' five.txt | sed -n '3p'; sed '$a last' five.txt | tail -2",
+   "stdout": "line1\nline2\nappended\nline3\ninserted\nline1\nchanged\nline5\nlast\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-nonl",
+   "script": "sed 's/end/END/' nonl.txt; echo; printf 'a\\nb' | sed 's/b/c/' | xxd -p; printf 'a\\nb' | sed -n '$p'; echo",
+   "stdout": "no newline at END\n610a63\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-stdin-file",
+   "script": "sed -n '1p' five.txt fruits.txt; cat five.txt | sed -n '$='; sed -n '$=' five.txt",
+   "stdout": "line1\n5\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-regex-classes",
+   "script": "echo \"abc123def\" | sed 's/[0-9]*//'; echo \"abc123def\" | sed 's/[0-9][0-9]*//'; echo \"abc123def\" | sed 's/[^0-9]//g'; echo \"a.b.c\" | sed 's/\\./-/g'; echo \"a.b\" | sed 's/./X/'",
+   "stdout": "abc123def\nabcdef\n123\na-b-c\nX.b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-star-greedy",
+   "script": "echo \"foo(bar)baz(qux)\" | sed 's/(.*)//'; echo \"foo(bar)baz(qux)\" | sed 's/([^)]*)//g'; echo \"aXbXc\" | sed 's/.*X//'",
+   "stdout": "foo\nfoobaz\nc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-print-twice",
+   "script": "sed 'p' five.txt | head -4; sed -n 'p;p' five.txt | wc -l; sed -n '/line1/{p}' five.txt 2>/dev/null | head -1",
+   "stdout": "line1\nline1\nline2\nline2\n10\nline1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sed-case-conv-missing",
+   "script": "echo abc | sed 'y/abc/xyz/' ; echo $?",
+   "stdout": "xyz\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "sed-bad",
+   "script": "echo a | sed 's/a/b'; echo $?",
+   "stdout": "1\n",
+   "stderr": "sed: -e expression #1, char 5: unterminated `s' command\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "sed-missing-file",
+   "script": "sed 's/a/b/' nope; echo $?",
+   "stdout": "2\n",
+   "stderr": "sed: can't read nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "cut-fields",
+   "script": "cut -d, -f1 people.csv; cut -d, -f2,3 people.csv | head -2; cut -d, -f2- people.csv | tail -1; cut -d, -f-2 people.csv | tail -1; cut -d',' -f 3 people.csv | head -1",
+   "stdout": "name\nalice\nbob\ncarol\nage,city\n30,paris\n35,rome\ncarol,35\ncity\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cut-chars",
+   "script": "cut -c1-3 five.txt | head -2; cut -c5 five.txt | tr -d '\\n'; echo; echo abcdef | cut -c2-4; echo abcdef | cut -c3-; echo abcdef | cut -c-2; echo abcdef | cut -c1,3,5",
+   "stdout": "lin\nlin\n12345\nbcd\ncdef\nab\nace\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cut-default-tab",
+   "script": "printf 'a\\tb\\tc\\n' | cut -f2; printf 'a b c\\n' | cut -d' ' -f2; cut -f1 spaces.txt",
+   "stdout": "b\nb\na b  c\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cut-no-delim",
+   "script": "echo \"nodelim\" | cut -d, -f2; echo \"nodelim\" | cut -s -d, -f2; echo $?; echo \"a,b\" | cut -d, -f5",
+   "stdout": "nodelim\n0\n\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cut-eq",
+   "script": "cut -d= -f1 config.ini; grep = config.ini | cut -d= -f2",
+   "stdout": "key\nfoo\n# comment\nempty\nvalue\nbar\n\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "cut-space-collapse",
+   "script": "echo \"a  b   c\" | tr -s ' ' | cut -d' ' -f2; echo \"a  b\" | cut -d' ' -f2 | wc -c",
+   "stdout": "b\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-basic",
+   "script": "sort fruits.txt; sort -r fruits.txt | head -3",
+   "stdout": "10\n100\n9\nBanana\napple\napple\nbanana\ncherry\ncherry\nbanana\napple\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-n",
+   "script": "sort -n fruits.txt | tail -4; sort -rn fruits.txt | head -3; printf '10\\n9\\n-1\\n2.5\\n' | sort -n",
+   "stdout": "cherry\n9\n10\n100\n100\n10\n9\n-1\n2.5\n9\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-u",
+   "script": "sort -u fruits.txt; sort fruits.txt | uniq | wc -l; printf 'b\\na\\nb\\nA\\n' | sort -u",
+   "stdout": "10\n100\n9\nBanana\napple\nbanana\ncherry\n7\nA\na\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-f",
+   "script": "sort -f fruits.txt | head -5; printf 'b\\nA\\na\\nB\\n' | sort -f",
+   "stdout": "10\n100\n9\napple\napple\nA\na\nB\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-k-t",
+   "script": "sort -t, -k2 people.csv; sort -t, -k2 -n people.csv | head -2; sort -t, -k3 people.csv | head -2; sort -t, -k2,2nr people.csv | head -1",
+   "stdout": "bob,25,berlin\nalice,30,paris\ncarol,35,rome\nname,age,city\nname,age,city\nbob,25,berlin\nbob,25,berlin\nname,age,city\ncarol,35,rome\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-k-space",
+   "script": "printf 'x 3\\ny 1\\nz 2\\n' | sort -k2; printf 'x 3\\ny 10\\nz 2\\n' | sort -k2 -n; printf 'b 1\\na 2\\n' | sort -k1",
+   "stdout": "y 1\nz 2\nx 3\nz 2\nx 3\ny 10\na 2\nb 1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-stdin-multi",
+   "script": "printf 'c\\nb\\n' | sort; sort five.txt fruits.txt | head -3; echo \"z\" | sort - five.txt | tail -1",
+   "stdout": "b\nc\n10\n100\n9\nz\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-numeric-mixed",
+   "script": "printf 'a2\\na10\\na1\\n' | sort; printf '2\\n10\\n1\\n' | sort; printf '2\\n10\\n1\\n' | sort -n",
+   "stdout": "a1\na10\na2\n1\n10\n2\n1\n2\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-o",
+   "script": "sort -o sorted.txt fruits.txt; head -2 sorted.txt; sort -r fruits.txt -o sorted.txt; head -1 sorted.txt",
+   "stdout": "10\n100\ncherry\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sort-empty-lines",
+   "script": "printf 'b\\n\\na\\n\\n' | sort | xxd -p",
+   "stdout": "0a0a610a620a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "uniq-basic",
+   "script": "sort fruits.txt | uniq; printf 'a\\na\\nb\\na\\n' | uniq",
+   "stdout": "10\n100\n9\nBanana\napple\nbanana\ncherry\na\nb\na\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "uniq-c",
+   "script": "sort fruits.txt | uniq -c; printf 'a\\na\\nb\\n' | uniq -c | sort -rn | head -1",
+   "stdout": "      1 10\n      1 100\n      1 9\n      1 Banana\n      2 apple\n      1 banana\n      1 cherry\n      2 a\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "uniq-d-u",
+   "script": "sort fruits.txt | uniq -d; sort fruits.txt | uniq -u | wc -l; printf 'a\\nA\\na\\n' | uniq -i",
+   "stdout": "apple\n6\na\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "uniq-count-sort",
+   "script": "cut -d, -f3 people.csv | sort | uniq -c | sort -rn | head -2 | tr -s ' '",
+   "stdout": " 1 rome\n 1 paris\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tr-basic",
+   "script": "echo hello | tr a-z A-Z; echo hello | tr 'el' 'ip'; echo \"a b c\" | tr ' ' '\\n'; echo hello | tr -d l; echo aabbcc | tr -s a-c",
+   "stdout": "HELLO\nhippo\na\nb\nc\nheo\nabc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tr-classes",
+   "script": "echo \"Hello World 123\" | tr '[:upper:]' '[:lower:]'; echo \"Hello World 123\" | tr -d '[:digit:]'; echo \"a1b2\" | tr -cd '[:digit:]'; echo; echo \"hello\" | tr '[:lower:]' '[:upper:]'",
+   "stdout": "hello world 123\nHello World \n12\nHELLO\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tr-escapes",
+   "script": "printf 'a\\tb\\n' | tr '\\t' ' '; printf 'a\\nb\\n' | tr '\\n' ','; echo; echo \"a:b:c\" | tr ':' '\\n' | wc -l; printf 'a\\r\\nb\\r\\n' | tr -d '\\r' | wc -c",
+   "stdout": "a b\na,b,\n3\n4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tr-squeeze-delete",
+   "script": "echo \"a   b    c\" | tr -s ' '; echo \"a,,b,,,c\" | tr -s ',' ' '; echo \"hello world\" | tr -d 'lo' ; echo \"aaa\" | tr -s a b",
+   "stdout": "a b c\na b c\nhe wrd\nb\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tr-complement",
+   "script": "echo \"abc123\" | tr -c 'a-z\\n' '_'; echo \"hello world\" | tr -cs 'a-z\\n' '-'",
+   "stdout": "abc___\nhello-world\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tr-pad",
+   "script": "echo abcde | tr abcde xy; echo abc | tr a-c A-C",
+   "stdout": "xyyyy\nABC\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-basic",
+   "script": "echo a b c | xargs; printf 'a\\nb\\nc\\n' | xargs echo; printf 'a\\nb\\n' | xargs -n1 echo item",
+   "stdout": "a b c\na b c\nitem a\nitem b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-n",
+   "script": "seq 1 5 | xargs -n 2; seq 1 4 | xargs -n2 echo pair",
+   "stdout": "1 2\n3 4\n5\npair 1 2\npair 3 4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-I",
+   "script": "printf 'a\\nb\\n' | xargs -I{} echo \"<{}>\"; printf 'x y\\n' | xargs -I % echo \"[%]\"; ls src/*.rs | xargs -I{} basename {}",
+   "stdout": "<a>\n<b>\n[x y]\nlib.rs\nmain.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-cmd",
+   "script": "echo five.txt fruits.txt | xargs wc -l | tail -1; find src -name '*.rs' | sort | xargs cat | wc -l; echo src | xargs ls",
+   "stdout": "13 total\n8\nlib.rs\nmain.rs\nsub\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-empty",
+   "script": "printf '' | xargs echo empty; printf '' | xargs -r echo notrun; echo $?",
+   "stdout": "empty\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-quotes",
+   "script": "echo '\"a b\" c' | xargs -n1 echo; echo \"a\\ b\" | xargs -n1 echo",
+   "stdout": "a b\nc\na b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-rm",
+   "script": "touch x1 x2 x3; ls x? | xargs rm; ls x? 2>/dev/null | wc -l",
+   "stdout": "0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xargs-grep",
+   "script": "find . -name '*.rs' | sort | xargs grep -l fn",
+   "stdout": "./src/lib.rs\n./src/main.rs\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-basic",
+   "script": "printf 'hello\\n'; printf '%s\\n' a b; printf '%s %s\\n' a b c; printf 'no newline'; echo",
+   "stdout": "hello\na\nb\na b\nc \nno newline\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-numbers",
+   "script": "printf '%d %i %5d|%-5d|%05d\\n' 1 2 3 4 5; printf '%x %X %o %c\\n' 255 255 8 xyz; printf '%+d % d\\n' 5 5",
+   "stdout": "1 2     3|4    |00005\nff FF 10 x\n+5  5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-float",
+   "script": "printf '%f %.2f %5.1f|%-8.3f|\\n' 1.5 3.14159 2.55 1; printf '%.0f %e\\n' 2.5 12345.678; printf '%g %g %g\\n' 0.5 100000 1e-5",
+   "stdout": "1.500000 3.14   2.5|1.000   |\n2 1.234568e+04\n0.5 100000 1e-05\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-string-width",
+   "script": "printf '%5s|%-5s|%.2s|\\n' ab cd efgh; printf '%10s|\\n' right; printf '%-10s|\\n' left; printf '%*d\\n' 5 42",
+   "stdout": "   ab|cd   |ef|\n     right|\nleft      |\n   42\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-escapes",
+   "script": "printf 'a\\tb\\\\c\\n'; printf '\\x41\\101\\n'; printf '%b\\n' 'x\\ty'; printf '%s\\n' 'x\\ty'; printf '100%%\\n'; printf '\\e[0m' | wc -c",
+   "stdout": "a\tb\\c\nAA\nx\ty\nx\\ty\n100%\n4\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-missing-args",
+   "script": "printf '%s-%d-%s\\n' only; printf '%d\\n'; printf '%s\\n'",
+   "stdout": "only-0-\n0\n\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-invalid",
+   "script": "printf '%d\\n' abc; echo $?; printf '%d\\n' 12abc; echo $?",
+   "stdout": "0\n1\n12\n1\n",
+   "stderr": "bash: line 1: printf: abc: invalid number\nbash: line 1: printf: 12abc: invalid number\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "printf-quote-arg",
+   "script": "printf '%s\\n' \"a b\" 'c  d'; printf '[%s]\\n' \"\"; printf '%s' a b c; echo",
+   "stdout": "a b\nc  d\n[]\nabc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-var",
+   "script": "printf -v x '%03d' 7 2>/dev/null; x=$(printf '%03d' 7); echo $x; n=5; printf \"%d items\\n\" $n; printf '%s\\n' \"$HOME\" | sed 's/.*\\/home/HOME/'",
+   "stdout": "007\n5 items\nHOME\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "printf-dash",
+   "script": "printf -- '-%s-\\n' x; printf '%s\\n' -n; printf '%s\\n' --",
+   "stdout": "-x-\n-n\n--\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "seq-basic",
+   "script": "seq 3; seq 2 4; seq 1 2 7; seq 3 -1 1; seq 5 1; seq -s, 1 3; seq -w 8 10",
+   "stdout": "1\n2\n3\n2\n3\n4\n1\n3\n5\n7\n3\n2\n1\n1,2,3\n08\n09\n10\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "base64-enc",
+   "script": "echo hello | base64; printf 'a' | base64; printf 'ab' | base64; printf 'abc' | base64; printf '' | base64",
+   "stdout": "aGVsbG8K\nYQ==\nYWI=\nYWJj\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "base64-dec",
+   "script": "echo aGVsbG8K | base64 -d; echo YQ== | base64 -d; echo; echo hello | base64 | base64 -d; echo YWJj | base64 --decode; echo",
+   "stdout": "hello\na\nhello\nabc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "base64-wrap",
+   "script": "head -c 100 /dev/zero | base64 | wc -l; head -c 100 /dev/zero | base64 -w0 | wc -c; head -c 100 /dev/zero | base64 -w 20 | head -1",
+   "stdout": "2\n136\nAAAAAAAAAAAAAAAAAAAA\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "base64-file",
+   "script": "base64 five.txt; base64 five.txt | base64 -d | wc -l",
+   "stdout": "bGluZTEKbGluZTIKbGluZTMKbGluZTQKbGluZTUK\n5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sha256",
+   "script": "echo hello | sha256sum; printf '' | sha256sum; sha256sum five.txt; sha256sum five.txt nonl.txt | cut -c1-16",
+   "stdout": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  -\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -\n77165950de0a3f78fa118b964335e26deb3c895a7de50035bb5f8505a19f19cf  five.txt\n77165950de0a3f78\nfb6a17a09578175d\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "md5",
+   "script": "echo hello | md5sum; printf '' | md5sum; md5sum five.txt | cut -d' ' -f1",
+   "stdout": "b1946ac92492d2347c6235b4d2611184  -\nd41d8cd98f00b204e9800998ecf8427e  -\n6e138f7a4db066d60dbeef2ce34f3ed5\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sum-missing",
+   "script": "sha256sum nope; echo $?",
+   "stdout": "1\n",
+   "stderr": "sha256sum: nope: No such file or directory\n",
+   "code": 0,
+   "stderr_mode": "ignore"
+  },
+  {
+   "group": "tools",
+   "name": "xxd-basic",
+   "script": "echo hello | xxd; printf 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' | xxd; xxd -l 8 five.txt; xxd -s 3 -l 4 five.txt",
+   "stdout": "00000000: 6865 6c6c 6f0a                           hello.\n00000000: 4142 4344 4546 4748 494a 4b4c 4d4e 4f50  ABCDEFGHIJKLMNOP\n00000010: 5152 5354 5556 5758 595a                 QRSTUVWXYZ\n00000000: 6c69 6e65 310a 6c69                      line1.li\n00000003: 6531 0a6c                                e1.l\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xxd-plain",
+   "script": "echo hello | xxd -p; printf 'hi' | xxd -p | xxd -r -p; echo; head -c 40 /dev/zero | xxd -p; echo 68656c6c6f | xxd -r -p; echo",
+   "stdout": "68656c6c6f0a\nhi\n000000000000000000000000000000000000000000000000000000000000\n00000000000000000000\nhello\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "xxd-cols",
+   "script": "printf 'abcdefgh' | xxd -c 4; printf 'abc' | xxd -u; printf 'abcdefgh' | xxd -g 1; printf 'abcdefgh' | xxd -g 4",
+   "stdout": "00000000: 6162 6364  abcd\n00000004: 6566 6768  efgh\n00000000: 6162 63                                  abc\n00000000: 61 62 63 64 65 66 67 68                          abcdefgh\n00000000: 61626364 65666768                    abcdefgh\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "hexdump-C",
+   "script": "echo hello | hexdump -C; printf 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' | hexdump -C; hexdump -C -n 4 five.txt; printf '' | hexdump -C",
+   "stdout": "00000000  68 65 6c 6c 6f 0a                                 |hello.|\n00000006\n00000000  41 42 43 44 45 46 47 48  49 4a 4b 4c 4d 4e 4f 50  |ABCDEFGHIJKLMNOP|\n00000010  51 52 53 54 55 56 57 58  59 5a                    |QRSTUVWXYZ|\n0000001a\n00000000  6c 69 6e 65                                       |line|\n00000004\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "hexdump-default",
+   "script": "echo hello | hexdump; printf 'abc' | hexdump; head -c 64 /dev/zero | hexdump; head -c 48 /dev/zero | hexdump -C",
+   "stdout": "0000000 6568 6c6c 0a6f                         \n0000006\n0000000 6261 0063                              \n0000003\n0000000 0000 0000 0000 0000 0000 0000 0000 0000\n*\n0000040\n00000000  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|\n*\n00000030\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "hexdump-skip",
+   "script": "hexdump -C -s 6 -n 5 five.txt",
+   "stdout": "00000006  6c 69 6e 65 32                                    |line2|\n0000000b\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "tac-basic",
+   "script": "tac five.txt; printf 'a\\nb\\n' | tac",
+   "stdout": "line5\nline4\nline3\nline2\nline1\nb\na\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "date-format",
+   "script": "date +%Y | grep -cE '^[0-9]{4}$'; date '+%Y-%m-%d' | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; date +%s | grep -cE '^[0-9]+$'; date -u +%H:%M:%S | grep -cE '^[0-9:]{8}$'; date -d @0 +%F; date -u -d @86400 '+%F %T %a %b %j'",
+   "stdout": "1\n1\n1\n1\n1970-01-01\n1970-01-02 00:00:00 Fri Jan 002\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "sleep-basic",
+   "script": "sleep 0.01; echo $?; sleep 0; echo done",
+   "stdout": "0\ndone\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "timeout-cmd",
+   "script": "timeout 5 echo ok; timeout 0.05 sleep 2; echo $?",
+   "stdout": "ok\n124\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "yes-head",
+   "script": "yes | head -3; yes abc | head -2",
+   "stdout": "y\ny\ny\nabc\nabc\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "env-sorted-has",
+   "script": "env | grep -c '^PATH='; printenv HOME | sed 's/.*\\/home/HOME/'; printenv NOPE_VAR; echo $?",
+   "stdout": "1\nHOME\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "true-args",
+   "script": "true --help > /dev/null 2>&1; echo $?; false anything; echo $?",
+   "stdout": "0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "dev-null-zero",
+   "script": "head -c 4 /dev/zero | xxd -p; cat /dev/null | wc -c; echo x > /dev/null; echo $?",
+   "stdout": "00000000\n0\n0\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "whoami-id",
+   "script": "whoami | grep -c .; id -u | grep -cE '^[0-9]+$'",
+   "stdout": "1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "hostname-uname",
+   "script": "hostname | grep -c .; uname | grep -c .; uname -a | grep -c .",
+   "stdout": "1\n1\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "chmod-noop",
+   "script": "chmod +x five.txt; echo $?; chmod 644 five.txt; echo $?; chmod +x nope 2>/dev/null; echo $?",
+   "stdout": "0\n0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  },
+  {
+   "group": "tools",
+   "name": "which-builtin",
+   "script": "which ls >/dev/null; echo $?; which nope_cmd_x; echo $?",
+   "stdout": "0\n1\n",
+   "stderr": "",
+   "code": 0,
+   "stderr_mode": "empty"
+  }
+ ]
+}

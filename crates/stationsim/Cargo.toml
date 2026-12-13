@@ -1,0 +1,44 @@
+[package]
+name = "stationsim"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation on the host: virtual time, a mock platform and both boards' screens"
+license = "MIT"
+
+[dependencies]
+station = { path = "../station", features = ["trace", "hooks"] }
+uimodel = { path = "../uimodel" }
+# text search on the screen, and both boards' screens (`SimFrontend`)
+uikit = { path = "../uikit" }
+core2-v13-ui = { path = "../../boards/core2-v13/ui" }
+epaper-1in54-v2-ui = { path = "../../boards/epaper-1in54-v2/ui" }
+sonic = { path = "../sonic", default-features = false, features = ["std"] }
+# (the mock connections are offloadable as the firmware's are)
+grokvoice = { path = "../grokvoice", default-features = false }
+fwupdate = { path = "../fwupdate", features = ["sim"] }
+vfs = { path = "../vfs", default-features = false, features = ["flash"] }
+embedded-storage = "0.3.1"
+embedded-graphics-core = "0.4"
+embedded-io-async = "0.7.0"
+embassy-time = { version = "0.5.2", features = ["tick-hz-1_000_000"] }
+embassy-time-driver = "0.2.3"
+embassy-sync = "0.9.0"
+embassy-futures = "0.1.2"
+critical-section = { version = "1.2", features = ["std"] }
+log = "0.4.27"
+png = "0.17"
+rqrr = "0.11"
+
+[dev-dependencies]
+audiokit = { path = "../audiokit" }
+
+# The sonic receiver is DSP-heavy and the UI renders whole frames: optimise even in tests
+# (profiles only apply at a workspace root; copy when joining one).
+[profile.dev]
+opt-level = 1
+[profile.test]
+opt-level = 2
+[profile.dev.package."*"]
+opt-level = 3
+[profile.test.package."*"]
+opt-level = 3

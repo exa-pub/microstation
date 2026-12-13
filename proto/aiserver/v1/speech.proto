@@ -1,0 +1,97 @@
+// Dictation (speech to text) and speech synthesis: aiserver.v1.AiService.
+//
+// Package, message names and field numbers are the service's (protocol 1.9.0); the unrelated AiService methods (AvailableModels,
+// RunGenerateImage, NameTab, Report*) are omitted.
+
+syntax = "proto3";
+package aiserver.v1;
+
+service AiService {
+  // Connect bidirectional stream: the only RPC of the product that needs HTTP/2.
+  rpc StreamStt(stream SttClientMessage) returns (stream SttServerMessage);
+  rpc TranscribeAudio(TranscribeAudioRequest) returns (TranscribeAudioResponse);
+  rpc TextToSpeech(TextToSpeechRequest) returns (TextToSpeechResponse);
+}
+
+message SttClientMessage {
+  oneof payload {
+    SttConfig config = 1;
+    SttAudioChunk audio = 2;
+    SttControl control = 3;
+  }
+}
+
+message SttConfig {
+  optional string language = 1; // two-letter code
+  repeated string keyterms = 3;
+  optional uint32 sample_rate_hz = 4; // the desktop never sets it (16 kHz default)
+  optional bool diarize = 5;
+}
+
+message SttAudioChunk {
+  bytes pcm16 = 1; // raw PCM s16le mono
+}
+
+message SttControl {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_STOP = 1;
+    TYPE_CANCEL = 2;
+  }
+  Type type = 1;
+}
+
+message SttSpeakerTurn {
+  uint32 speaker = 1;
+  string text = 2;
+}
+
+message SttServerMessage {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PARTIAL = 1;
+    KIND_SEGMENT = 2;
+    KIND_FINAL = 3;
+  }
+  string text = 1;
+  bool is_final = 2;
+  Kind kind = 3;
+  repeated SttSpeakerTurn turns = 4;
+  bool session_started = 5;
+}
+
+message TranscribeAudioRequest {
+  bytes audio = 1;
+  string mime_type = 2;
+  optional string language = 3;
+}
+
+message TranscribeAudioResponse {
+  string text = 1;
+  int64 transcription_time_ms = 2;
+}
+
+message TextToSpeechRequest {
+  string text = 1; // trimmed, at most 1500 characters
+  optional string voice_id = 2;
+  optional string language = 3;
+  optional float speed = 4;
+  optional bool with_timestamps = 5;
+}
+
+message TextToSpeechResponse {
+  bytes audio = 1; // the whole clip
+  string mime_type = 2;
+  int64 synthesis_time_ms = 3;
+  repeated int32 char_start_ms = 4;
+  repeated int32 char_end_ms = 5;
+}
+
+// GrokBotService/GetDictationVocabulary: recognition bias terms.
+message GetDictationVocabularyRequest {
+  repeated string dictionary_terms = 1;
+}
+
+message GetDictationVocabularyResponse {
+  repeated string keyterms = 1;
+}

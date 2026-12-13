@@ -1,0 +1,14 @@
+[package]
+name = "fwpack"
+version = "0.1.0"
+edition = "2024"
+description = "Packages a station firmware image for over-the-air update: pack, verify, manifest"
+license = "MIT"
+
+[dependencies]
+fwupdate = { path = "../../crates/fwupdate", features = ["std"] }
+sha2 = "0.11"
+
+[dev-dependencies]
+fwupdate = { path = "../../crates/fwupdate", features = ["sim"] }
+embedded-io-async = "0.7"

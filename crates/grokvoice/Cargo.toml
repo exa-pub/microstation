@@ -1,0 +1,58 @@
+[package]
+name = "grokvoice"
+version = "0.1.0"
+edition = "2021"
+description = "Voice subsystem of MicroStation: WebSocket realtime calls, dictation (unary upload), TTS playback; no_std + alloc, no hardware drivers"
+license = "MIT"
+publish = false
+
+[features]
+default = ["rate-44k1"]
+# Only std::error::Error impls; the library is fully functional without it.
+std = []
+# MP3 decoding of TextToSpeech clips (pure Rust decoder inside audiokit, about 31 kB of heap
+# while a clip plays). On Xtensa the decoder crate needs
+# `[profile.release.package.nanomp3-core] opt-level = "z"` (see audiokit's README).
+mp3 = ["audiokit/mp3"]
+# Play 44.1 kHz TTS clips (9 kB of resampler tables in flash).
+rate-44k1 = ["audiokit/rate-44k1"]
+
+[dependencies]
+audiokit = { path = "../audiokit", default-features = false }
+grokpb = { path = "../grokpb", default-features = false }
+embassy-time = "0.5"
+embassy-futures = "0.1"
+embedded-io-async = "0.7"
+critical-section = "1.2"
+log = { version = "0.4", default-features = false }
+# bring-up timeline trace points: empty unless the firmware's bring-up build turns them on
+tracehook = { path = "../tracehook" }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+# Enables every feature for the tests of this crate.
+grokvoice = { path = ".", default-features = false, features = ["std", "mp3", "rate-44k1"] }
+fakegrok = { path = "../../tools/fakegrok" }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-64"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+
+# The emulator's key generation (RSA-2048) and TLS are unusably slow unoptimised; the DSP in
+# audiokit too. (Profiles only apply at a workspace root: copy them there when this crate joins
+# a workspace.)
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.test.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

@@ -1,0 +1,10 @@
+[package]
+name = "uimodel"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation UI contract: routes, view models, actions and the Frontend trait between the station and a board's screens (no_std + alloc)"
+license = "MIT"
+
+[dependencies]
+uikit = { path = "../uikit" }
+embedded-graphics-core = "0.4"

@@ -1,0 +1,33 @@
+[package]
+name = "hostsim"
+version = "0.1.0"
+edition = "2021"
+description = "The MicroStation core on the host: scripted, headless, with a PNG display"
+license = "MIT"
+
+[dependencies]
+station = { path = "../../crates/station" }
+# the simulated board: virtual time, the mock platform, the boards' screens
+stationsim = { path = "../../crates/stationsim" }
+# the flash file system on a RAM NOR device
+vfs = { path = "../../crates/vfs", default-features = false, features = ["flash"] }
+uikit = { path = "../../crates/uikit" }
+sonic = { path = "../../crates/sonic" }
+# `clip-wav`: the station's clip decoder as the reference for what `say` should play
+audiokit = { path = "../../crates/audiokit", features = ["mp3"] }
+embassy-time = "0.5.2"
+embedded-io-async = "0.7.0"
+log = "0.4.27"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1.0"
+rustls-pemfile = "2.2"
+sha2 = "0.10"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.test]
+opt-level = 1
+[profile.test.package."*"]
+opt-level = 3

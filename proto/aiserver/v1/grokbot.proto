@@ -1,0 +1,453 @@
+// Dashboard RPCs and the user-computer ("remote control") channel of Grok Bot.
+//
+// Package, message names and field numbers are the service's (protocol 1.9.0). Trimmed for the
+// firmware: GetMeResponse and GetUserPrivacyModeResponse keep only the fields a client
+// reads (protobuf readers skip the rest). Everything else in that file is kept, because a
+// device has to recognise every request-frame kind in order to refuse it with the matching
+// response-frame kind.
+
+syntax = "proto3";
+package aiserver.v1;
+
+import "aiserver/v1/chat.proto";
+import "aiserver/v1/skills.proto";
+import "aiserver/v1/speech.proto";
+import "aiserver/v1/voice.proto";
+
+// ---------------------------------------------------------------------------------------------
+// DashboardService: profile, privacy mode, computer registration (header profile B)
+// ---------------------------------------------------------------------------------------------
+
+service DashboardService {
+  rpc GetMe(GetMeRequest) returns (GetMeResponse);
+  rpc GetUserPrivacyMode(GetUserPrivacyModeRequest) returns (GetUserPrivacyModeResponse);
+  rpc RegisterSandMachine(RegisterSandMachineRequest) returns (RegisterSandMachineResponse);
+  rpc UpdateSandMachineLocalToolPermission(UpdateSandMachineLocalToolPermissionRequest)
+      returns (UpdateSandMachineLocalToolPermissionResponse);
+}
+
+// Sent empty by the desktop and the tunnel.
+message GetMeRequest {
+  optional int32 team_id = 1;
+  optional string source_site_hostname = 2;
+  optional bool include_mobile_app_status = 3;
+  optional bool include_individual_plan = 4;
+  optional bool include_context = 5;
+  optional bool include_unification = 6;
+}
+
+// Upstream has fields up to 29; clients read 1 and 3.
+message GetMeResponse {
+  string auth_id = 1;
+  int32 user_id = 2;
+  optional string email = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  optional int32 team_id = 7;
+  optional string team_name = 10;
+}
+
+enum PrivacyMode {
+  PRIVACY_MODE_UNSPECIFIED = 0;
+  PRIVACY_MODE_NO_STORAGE = 1;
+  PRIVACY_MODE_NO_TRAINING = 2;
+  PRIVACY_MODE_USAGE_DATA_TRAINING_ALLOWED = 3;
+  PRIVACY_MODE_USAGE_CODEBASE_TRAINING_ALLOWED = 4;
+}
+
+message GetUserPrivacyModeRequest {
+  PrivacyMode inferred_privacy_mode = 1;
+  optional int32 team_id = 2;
+}
+
+// Upstream has fields 2..7 (grace period, team enforcement); unused by clients.
+message GetUserPrivacyModeResponse {
+  PrivacyMode privacy_mode = 1;
+}
+
+message RegisterSandMachineRequest {
+  string label = 1;
+  optional string local_tool_permission = 2; // "ask" | "always" | "never"
+  optional bool messages_enabled = 3;
+  string kind = 4;
+  optional string replaced_machine_id = 5;
+}
+
+message RegisterSandMachineResponse {
+  string credential = 1;
+  int64 expires_at_ms = 2;
+  bool credential_held = 3;
+}
+
+message UpdateSandMachineLocalToolPermissionRequest {
+  string machine_id = 1;
+  string local_tool_permission = 2;
+}
+
+message UpdateSandMachineLocalToolPermissionResponse {
+  SandMachine machine = 1;
+}
+
+message SandMachine {
+  string machine_id = 1;
+  string label = 2;
+  optional string local_tool_permission = 3;
+  bool messages_enabled = 4;
+  string kind = 5;
+  bool connected = 6;
+  optional int64 last_heartbeat_at_ms = 7;
+  int64 last_registered_at_ms = 8;
+}
+
+// ---------------------------------------------------------------------------------------------
+// GrokBotService: the computer channel
+//   IssueGrokBotUserComputerCredential            header profile B (bearer token)
+//   Watch / Poll / Submit / Withdraw              header profile A (credential in the body)
+// The chat, speech and voice RPCs of the same service are declared in chat.proto and voice.proto.
+// ---------------------------------------------------------------------------------------------
+
+service GrokBotService {
+  rpc IssueGrokBotUserComputerCredential(IssueGrokBotUserComputerCredentialRequest)
+      returns (IssueGrokBotUserComputerCredentialResponse);
+  rpc WatchGrokBotUserComputerRequests(WatchGrokBotUserComputerRequestsRequest)
+      returns (stream WatchGrokBotUserComputerRequestsEvent);
+  rpc PollGrokBotUserComputerRequests(PollGrokBotUserComputerRequestsRequest)
+      returns (PollGrokBotUserComputerRequestsResponse);
+  rpc SubmitGrokBotUserComputerResponses(SubmitGrokBotUserComputerResponsesRequest)
+      returns (SubmitGrokBotUserComputerResponsesResponse);
+  rpc WithdrawGrokBotUserComputerPresence(WithdrawGrokBotUserComputerPresenceRequest)
+      returns (WithdrawGrokBotUserComputerPresenceResponse);
+
+  // chat.proto
+  rpc ListGrokBotAgents(ListGrokBotAgentsRequest) returns (ListGrokBotAgentsResponse);
+  rpc ListGrokBotAgentStatuses(ListGrokBotAgentStatusesRequest) returns (ListGrokBotAgentStatusesResponse);
+  rpc ListGrokBotAgentSessions(ListGrokBotAgentSessionsRequest) returns (ListGrokBotAgentSessionsResponse);
+  rpc SetGrokBotAgentClientState(SetGrokBotAgentClientStateRequest) returns (SetGrokBotAgentClientStateResponse);
+  rpc GetGrokBotUserRuntimeSettings(GetGrokBotUserRuntimeSettingsRequest) returns (GetGrokBotUserRuntimeSettingsResponse);
+  rpc EnsureGrokBotDefaultMainAgent(EnsureGrokBotDefaultMainAgentRequest) returns (EnsureGrokBotDefaultMainAgentResponse);
+  rpc ListGrokBotTranscriptEntries(ListGrokBotTranscriptEntriesRequest) returns (ListGrokBotTranscriptEntriesResponse);
+  rpc WatchGrokBotTranscripts(WatchGrokBotTranscriptsRequest) returns (stream GrokBotTranscriptWatchFrame);
+  rpc PresignSandBoxStoreReads(PresignSandBoxStoreReadsRequest) returns (PresignSandBoxStoreReadsResponse);
+  rpc SendGrokBotUserMessage(SendGrokBotUserMessageRequest) returns (SendGrokBotUserMessageResponse);
+  rpc GetGrokBotSendStatus(GetGrokBotSendStatusRequest) returns (GetGrokBotSendStatusResponse);
+  rpc InterruptGrokBotAgentRun(InterruptGrokBotAgentRunRequest) returns (InterruptGrokBotAgentRunResponse);
+  rpc StartFreshGrokBotConversation(StartFreshGrokBotConversationRequest) returns (StartFreshGrokBotConversationResponse);
+  rpc GetDictationVocabulary(GetDictationVocabularyRequest) returns (GetDictationVocabularyResponse);
+  rpc ReportGrokBotClientPresence(ReportGrokBotClientPresenceRequest) returns (ReportGrokBotClientPresenceResponse);
+  rpc ResolveGrokBotLocalToolPermission(ResolveGrokBotLocalToolPermissionRequest) returns (ResolveGrokBotLocalToolPermissionResponse);
+
+  // Bot skills (aiserver/v1/skills.proto).
+  rpc AddGrokBotAgentSkill(AddGrokBotAgentSkillRequest) returns (AddGrokBotAgentSkillResponse);
+  rpc UpdateGrokBotAgentSkill(UpdateGrokBotAgentSkillRequest) returns (UpdateGrokBotAgentSkillResponse);
+  rpc RemoveGrokBotAgentSkill(RemoveGrokBotAgentSkillRequest) returns (RemoveGrokBotAgentSkillResponse);
+  rpc ListGrokBotAgentBotSkills(ListGrokBotAgentBotSkillsRequest) returns (ListGrokBotAgentBotSkillsResponse);
+
+  // voice.proto
+  rpc MintSandVoiceCallSecret(MintSandVoiceCallSecretRequest) returns (MintSandVoiceCallSecretResponse);
+  rpc VoiceCallHarnessSession(VoiceCallHarnessSessionRequest) returns (VoiceCallHarnessSessionResponse);
+  rpc VoiceCallHarnessTool(VoiceCallHarnessToolRequest) returns (VoiceCallHarnessToolResponse);
+  rpc RecordGrokBotVoiceCall(RecordGrokBotVoiceCallRequest) returns (RecordGrokBotVoiceCallResponse);
+}
+
+message IssueGrokBotUserComputerCredentialRequest {
+  string machine_id = 1;
+  string credential = 2;
+}
+
+message IssueGrokBotUserComputerCredentialResponse {
+  string credential = 1;
+  int64 expires_at_ms = 2;
+  bool server_authoritative = 3;
+}
+
+// Detail (by type name) of the failed_precondition error IssueGrokBotUserComputerCredential
+// answers once the user removed the computer from the account.
+message GrokBotUserComputerRemovedDetail {
+}
+
+message WatchGrokBotUserComputerRequestsRequest {
+  string machine_id = 1;
+  string credential = 2;
+  GrokBotUserComputerHello hello = 3;
+  string presence_token = 4;
+}
+
+message GrokBotUserComputerHello {
+  string label = 1;
+  string local_root = 2;
+  string terminals_folder = 3;
+  string standing = 4; // "ask" | "always" | "never"; "" when server_authoritative
+  bool supervised = 5;
+  string variant = 6; // "sand"
+  bool server_authoritative = 7;
+  GrokBotUserComputerCapabilities capabilities = 8;
+  string kind = 9;
+}
+
+message GrokBotUserComputerCapabilities {
+  optional bool messages_op = 1;
+  optional int32 messages_op_generation = 2;
+  optional bool local_standing_grants = 3;
+  optional bool ai_tool_setup = 4;
+  optional bool shell = 6;
+  repeated GrokBotUserComputerLocalTool mobile_local_tools = 7;
+  optional bool local_tool_app_consent = 8;
+  optional bool local_tool_grant_seen = 9;
+  optional string local_tool_helper_name = 10;
+  optional bool url_file_transfer = 11;
+  optional bool local_tool_image_uploads = 12;
+  optional bool desktop_mcp = 13;
+}
+
+message GrokBotUserComputerLocalTool {
+  string tool_id = 1;
+  string state = 2;
+  repeated string data_types = 3;
+  repeated string features = 4;
+  repeated string asked_data_types = 5;
+}
+
+message WatchGrokBotUserComputerRequestsEvent {
+  oneof event {
+    WatchGrokBotUserComputerConnected connected = 1;
+    WatchGrokBotUserComputerNotify notify = 2;
+    WatchGrokBotUserComputerHeartbeat heartbeat = 3;
+  }
+}
+
+message WatchGrokBotUserComputerConnected {
+  uint32 pending_request_count = 1;
+}
+
+message WatchGrokBotUserComputerNotify {
+}
+
+message WatchGrokBotUserComputerHeartbeat {
+  uint32 pending_request_count = 1;
+}
+
+message PollGrokBotUserComputerRequestsRequest {
+  string machine_id = 1;
+  string credential = 2;
+  repeated string ack_ids = 3; // queue ids (QueuedRequest.id) of the previous poll
+  uint32 limit = 4;
+}
+
+message PollGrokBotUserComputerRequestsResponse {
+  repeated GrokBotUserComputerQueuedRequest requests = 1;
+}
+
+message GrokBotUserComputerQueuedRequest {
+  string id = 1; // queue id, unique per delivery; acknowledged by the next poll
+  GrokBotUserComputerRequestFrame frame = 2;
+  int64 enqueued_at_ms = 3;
+}
+
+message GrokBotUserComputerRequestFrame {
+  string request_id = 1;
+  oneof frame {
+    GrokBotUserComputerExec exec = 2;
+    GrokBotUserComputerUpload upload = 3;
+    GrokBotUserComputerDownload download = 4;
+    GrokBotUserComputerRetireApproval retire_approval = 5;
+    GrokBotUserComputerCancel cancel = 6;
+    GrokBotUserComputerMessagesOp messages_op = 7;
+    GrokBotUserComputerLocalToolCall local_tool = 9;
+    GrokBotUserComputerDiscoverAiTool discover_ai_tool = 12;
+    GrokBotUserComputerPutFileToUrl put_file_to_url = 13;
+    GrokBotUserComputerGetFileFromUrl get_file_from_url = 14;
+    GrokBotUserComputerDesktopMcpOp desktop_mcp_op = 15;
+  }
+}
+
+message GrokBotUserComputerExec {
+  string server_message_json = 1; // proto3 JSON of agent.v1.ExecServerMessage
+  optional string approval_id = 2;
+  bool authorized_by_standing = 3;
+  bool authorized_by_approval = 4;
+}
+
+message GrokBotUserComputerUpload {
+  string path = 1;
+  optional string approval_id = 2;
+  bytes data = 3; // the whole file, up to 100 MiB
+  bool authorized_by_standing = 4;
+  bool authorized_by_approval = 5;
+}
+
+message GrokBotUserComputerDownload {
+  string path = 1;
+  optional string approval_id = 2;
+  bool authorized_by_standing = 3;
+  bool authorized_by_approval = 4;
+}
+
+message GrokBotUserComputerRetireApproval {
+  string approval_id = 1;
+}
+
+message GrokBotUserComputerCancel {
+}
+
+message GrokBotUserComputerMessagesOp {
+  string op_json = 1;
+  optional string approval_id = 2;
+  optional string send_key = 3;
+  optional bool draft_card = 4;
+  bool authorized_by_approval = 5;
+}
+
+message GrokBotUserComputerLocalToolCall {
+  string tool_id = 1;
+  string input_json = 2;
+  optional string approval_id = 3;
+  string conversation_id = 4;
+  repeated GrokBotUserComputerImageUpload image_uploads = 5;
+}
+
+message GrokBotUserComputerImageUpload {
+  string url = 1;
+  map<string, string> headers = 2;
+}
+
+message GrokBotUserComputerDiscoverAiTool {
+  string source = 1; // "claude_code" | "codex"
+  optional string approval_id = 2;
+  bool authorized_by_standing = 3;
+  bool authorized_by_approval = 4;
+}
+
+message GrokBotUserComputerPutFileToUrl {
+  string path = 1;
+  string url = 2;
+  map<string, string> headers = 3;
+  optional string approval_id = 4;
+  bool authorized_by_standing = 5;
+  bool authorized_by_approval = 6;
+}
+
+message GrokBotUserComputerGetFileFromUrl {
+  string path = 1;
+  string url = 2;
+  string sha256 = 3;
+  uint64 size_bytes = 4;
+  optional string approval_id = 5;
+  bool authorized_by_standing = 6;
+  bool authorized_by_approval = 7;
+}
+
+message GrokBotUserComputerDesktopMcpOp {
+  string op_json = 1;
+  optional string approval_id = 2;
+  bool authorized_by_standing = 3;
+  bool authorized_by_approval = 4;
+}
+
+message SubmitGrokBotUserComputerResponsesRequest {
+  string machine_id = 1;
+  string credential = 2;
+  repeated GrokBotUserComputerResponseFrame frames = 3;
+}
+
+message SubmitGrokBotUserComputerResponsesResponse {
+  uint32 accepted_count = 1;
+}
+
+message GrokBotUserComputerResponseFrame {
+  string request_id = 1;
+  oneof frame {
+    GrokBotUserComputerClientMessage client = 2;
+    GrokBotUserComputerControlMessage control = 3;
+    GrokBotUserComputerFile file = 4;
+    GrokBotUserComputerFileError file_error = 5;
+    GrokBotUserComputerMessagesResult messages_result = 6;
+    GrokBotUserComputerMessagesError messages_error = 7;
+    GrokBotUserComputerMessagesConsentResult messages_consent_result = 8;
+    GrokBotUserComputerMessagesAccepted messages_accepted = 9; // also the generic keep-alive
+    GrokBotUserComputerLocalToolAccepted local_tool_accepted = 10;
+    GrokBotUserComputerLocalToolResult local_tool_result = 11;
+    GrokBotUserComputerLocalToolPermissionPending local_tool_permission_pending = 12;
+    GrokBotUserComputerUrlTransfer url_transfer = 13;
+    GrokBotUserComputerDesktopMcpResult desktop_mcp_result = 14;
+  }
+}
+
+message GrokBotUserComputerClientMessage {
+  string message_json = 1; // proto3 JSON of agent.v1.ExecClientMessage
+}
+
+message GrokBotUserComputerControlMessage {
+  string message_json = 1; // proto3 JSON of agent.v1.ExecClientControlMessage
+  optional string cwd_state = 2; // "exists" | "missing" | "unset"
+}
+
+message GrokBotUserComputerFile {
+  bytes data = 1;
+  uint32 seq = 2;
+  bool last = 3;
+}
+
+message GrokBotUserComputerFileError {
+  string error = 1;
+}
+
+message GrokBotUserComputerMessagesResult {
+  string result_json = 1;
+  optional uint32 daemon_ms = 2;
+  optional uint32 helper_ms = 3;
+  optional uint32 sqlite_ms = 4;
+}
+
+message GrokBotUserComputerMessagesError {
+  string error = 1;
+  optional string error_code = 2;
+}
+
+enum GrokBotUserComputerMessagesConsentVerdict {
+  GROK_BOT_USER_COMPUTER_MESSAGES_CONSENT_VERDICT_UNSPECIFIED = 0;
+  GROK_BOT_USER_COMPUTER_MESSAGES_CONSENT_VERDICT_STANDING = 1;
+  GROK_BOT_USER_COMPUTER_MESSAGES_CONSENT_VERDICT_ASK = 2;
+  GROK_BOT_USER_COMPUTER_MESSAGES_CONSENT_VERDICT_REFUSED = 3;
+}
+
+message GrokBotUserComputerMessagesConsentResult {
+  GrokBotUserComputerMessagesConsentVerdict verdict = 1;
+  optional string reason = 2;
+}
+
+message GrokBotUserComputerMessagesAccepted {
+}
+
+message GrokBotUserComputerLocalToolAccepted {
+  bool permission_granted = 1;
+}
+
+message GrokBotUserComputerLocalToolResult {
+  string status = 1;
+  string output_json = 2;
+  string error = 3;
+  string reason_code = 4;
+}
+
+message GrokBotUserComputerLocalToolPermissionPending {
+  string reason = 1;
+}
+
+message GrokBotUserComputerUrlTransfer {
+  string sha256 = 1;
+  uint64 size_bytes = 2;
+}
+
+message GrokBotUserComputerDesktopMcpResult {
+  string result_json = 1;
+}
+
+message WithdrawGrokBotUserComputerPresenceRequest {
+  string machine_id = 1;
+  string credential = 2;
+  string presence_token = 3;
+}
+
+message WithdrawGrokBotUserComputerPresenceResponse {
+  bool withdrawn = 1;
+}

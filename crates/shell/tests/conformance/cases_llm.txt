@@ -1,0 +1,237 @@
+### llm-orient
+pwd | sed 's/.*\/w/w/' && ls
+### llm-ls-la-count
+ls -la | head -1 | cut -c1-5; ls -la | wc -l
+### llm-cat-heredoc-write
+cat <<'EOF' > hello.sh
+#!/bin/bash
+echo "Hello, $1!"
+EOF
+chmod +x hello.sh && ./hello.sh World
+### llm-echo-date
+echo "$(date +%Y)" | grep -c 20
+### llm-find-head
+find . -name '*.rs' | head -1 | wc -l
+### llm-find-type-sort
+find . -type f -name '*.rs' | sort
+### llm-grep-rn
+grep -rn foo . | sort
+### llm-grep-rn-include
+grep -rn "fn " --include="*.rs" . | sort
+### llm-mkdir-cd-touch
+mkdir -p a/b && cd a/b && touch x && ls && pwd | sed 's/.*\/w/w/'
+### llm-file-exists
+if [ -f five.txt ]; then echo "exists"; else echo "missing"; fi; [ -d src ] && echo "dir ok"; test -e nope || echo "no nope"
+### llm-wc-all
+wc -l *.txt | tail -1; wc -l src/*.rs
+### llm-head-tail-range
+head -n 4 five.txt | tail -n 2; sed -n '2,3p' five.txt
+### llm-cat-n-range
+cat -n five.txt | sed -n '2,3p'
+### llm-append-and-show
+echo "extra line" >> five.txt && tail -n 2 five.txt
+### llm-write-printf
+printf '%s\n' "first" "second" > list.txt && cat list.txt
+### llm-check-cmd
+command -v python9 >/dev/null 2>&1 && echo "has python" || echo "no python"; command -v ls >/dev/null 2>&1 && echo "has ls"
+### llm-stderr-to-null
+ls nope 2>/dev/null || echo "not found"
+### llm-or-true
+grep nope five.txt || true; echo $?
+### llm-count-files
+ls | wc -l; find . -type f | wc -l; ls src/*.rs | wc -l
+### llm-sed-inplace-check
+cp config.ini c.ini; sed -i 's/^foo=.*/foo=baz/' c.ini && grep '^foo=' c.ini
+### llm-replace-in-all
+for f in src/*.rs; do sed -i 's/fn /pub_fn /' "$f"; done; grep -c pub_fn src/*.rs
+### llm-backup-edit
+cp five.txt five.txt.bak && echo changed > five.txt && cat five.txt five.txt.bak | wc -l
+### llm-tree-ish
+find . -maxdepth 2 -not -name '.*' | sort
+### llm-csv-column
+tail -n +2 people.csv | cut -d, -f1 | sort
+### llm-csv-filter
+grep -v '^name' people.csv | while IFS=, read n a c; do [ "$a" -gt 28 ] && echo "$n"; done
+### llm-sum-column
+total=0; for a in $(tail -n +2 people.csv | cut -d, -f2); do total=$((total + a)); done; echo $total
+### llm-json-ish
+echo '{"name": "station", "version": 3}' > p.json; grep -o '"version": [0-9]*' p.json | cut -d' ' -f2; grep -o '"name": "[^"]*"' p.json | cut -d'"' -f4
+### llm-key-value
+grep '^key=' config.ini | cut -d= -f2; v=$(grep '^foo=' config.ini | cut -d= -f2); echo "foo is $v"
+### llm-multi-cmd-status
+mkdir -p out && cp five.txt out/ && ls out && echo "copied: $?"
+### llm-cleanup
+rm -rf out tmp_* 2>/dev/null; echo "clean $?"
+### llm-heredoc-multi-file
+cat > a.txt <<'EOF'
+alpha
+EOF
+cat > b.txt <<'EOF'
+beta
+EOF
+cat a.txt b.txt
+### llm-heredoc-code
+mkdir -p proj/src
+cat > proj/src/main.rs <<'EOF'
+fn main() {
+    let x = "it's $HOME";
+    println!("{}", x);
+}
+EOF
+wc -l proj/src/main.rs && grep -n 'let' proj/src/main.rs
+### llm-heredoc-unquoted-vars
+name=World
+cat > greet.txt <<EOF
+Hello, $name!
+Path: ${name}_file
+Sum: $((2+3))
+EOF
+cat greet.txt
+### llm-test-and-create
+[ -d build ] || mkdir build; [ -d build ] && echo ready
+### llm-loop-files
+for f in *.txt; do echo "$f: $(wc -l < "$f")"; done
+### llm-loop-seq
+for i in $(seq 1 3); do echo "step $i"; done
+### llm-while-counter
+n=0; while [ $n -lt 3 ]; do n=$((n+1)); done; echo "n=$n"
+### llm-string-check
+s="hello world"; if [[ "$s" == *world* ]]; then echo contains; fi; case "$s" in hello*) echo starts;; esac; [ -n "$s" ] && echo nonempty
+### llm-extension
+f=archive.tar.gz; echo "${f%.*}" "${f##*.}" "${f%%.*}"
+### llm-default-var
+echo "${UNSET_VAR:-default}" "${HOME:+home-set}"
+### llm-exit-code-capture
+ls nope >/dev/null 2>&1; rc=$?; echo "rc=$rc"; true; echo "rc=$?"
+### llm-pipe-count-sort
+cat fruits.txt | sort | uniq -c | sort -rn | head -1 | tr -s ' ' | sed 's/^ //'
+### llm-first-word
+head -1 people.csv | cut -d, -f1; echo "one two three" | cut -d' ' -f2
+### llm-line-count-var
+lines=$(wc -l < five.txt); echo "has $lines lines"; [ "$lines" -eq 5 ] && echo five
+### llm-trim-wc
+count=$(ls | wc -l | tr -d ' '); echo "[$count]" | grep -c '^\[[0-9]*\]$'
+### llm-echo-redirect-check
+echo "test content" > t.txt && cat t.txt && rm t.txt && ls t.txt 2>/dev/null; echo "done"
+### llm-diff-ish
+cp five.txt g.txt; if [ "$(sha256sum < five.txt)" = "$(sha256sum < g.txt)" ]; then echo same; fi
+### llm-which-shell
+echo "$0" | grep -c sh; echo $SHELL | grep -c /
+### llm-combined-redirect
+{ echo out; ls nope; } > log.txt 2>&1; wc -l < log.txt
+### llm-grep-count-if
+if grep -q "foo" docs/readme.md; then echo "found foo"; else echo "no foo"; fi
+### llm-find-exec-grep
+find . -name "*.md" -exec grep -l "Title" {} \;
+### llm-find-xargs-grep
+find . -name "*.rs" | xargs grep -n "TODO"
+### llm-ls-sort-head
+ls -1 | sort | head -3
+### llm-du-ish
+find . -type f -name '*.rs' -exec cat {} + | wc -c
+### llm-touch-ls
+touch marker && ls marker && rm marker
+### llm-nested-cmdsub
+echo "Files: $(ls | wc -l), Rust: $(find . -name '*.rs' | wc -l)"
+### llm-set-e-script
+set -e
+mkdir -p dist
+cp five.txt dist/
+echo "built"
+### llm-bash-c
+bash -c 'cd src && ls | head -1'
+### llm-and-chain-fail ~stderr
+cd nope && echo "in nope"; echo "still $(basename "$PWD")"
+### llm-function-usage
+log() { echo "[LOG] $*"; }; log starting; log "done with $(ls | wc -l) files" | sed 's/[0-9][0-9]*/N/'
+### llm-array-free-list
+files="five.txt fruits.txt"; for f in $files; do [ -f "$f" ] && echo "ok $f"; done
+### llm-printf-table
+printf '%-10s %5s\n' name size; for f in five.txt nonl.txt; do printf '%-10s %5d\n' "$f" "$(wc -c < "$f")"; done
+### llm-head-c-check
+head -c 5 five.txt; echo
+### llm-read-first-line
+read -r first < five.txt; echo "$first"
+### llm-tr-upper-var
+u=$(echo "$HOME" | tr 'a-z' 'A-Z' | sed 's/.*\/HOME/HOME/'); echo "$u"
+### llm-seq-math
+for i in 1 2 3; do echo $((i * i)); done | tr '\n' '+' | sed 's/+$//'; echo; echo $((1+4+9))
+### llm-mv-rename-ext
+for f in *.csv; do mv "$f" "${f%.csv}.tsv"; done; ls *.tsv
+### llm-overwrite-check
+echo v1 > ver.txt; echo v2 > ver.txt; cat ver.txt
+### llm-empty-file-check
+: > blank.txt; [ -s blank.txt ] || echo "blank is empty"; wc -c < blank.txt
+### llm-mkdir-nested-list
+mkdir -p project/{src,tests,docs} && ls project
+### llm-ls-recursive
+ls -R docs src | head -8
+### llm-cat-multiple-sep
+for f in src/sub/mod.rs nonl.txt; do echo "=== $f ==="; cat "$f"; echo; done
+### llm-grep-A-B
+grep -n -A1 'line3' five.txt; grep -B1 'line2' five.txt
+### llm-sed-delete-comment
+sed '/^#/d' config.ini | sed '/^$/d'
+### llm-sort-uniq-count
+sort fruits.txt | uniq -c | sort -k1,1nr -k2 | head -2 | tr -s ' '
+### llm-cut-ps-like
+echo "root  1234  0.0 cmd" | tr -s ' ' | cut -d' ' -f2
+### llm-base64-roundtrip
+echo -n "secret" | base64; echo c2VjcmV0 | base64 -d; echo
+### llm-sha-verify
+echo "data" > d.txt; sum=$(sha256sum d.txt | cut -d' ' -f1); echo "${#sum}"
+### llm-xxd-head
+printf 'PNG' | xxd | head -1
+### llm-errors-continue ~stderr
+cat nope.txt; echo "exit: $?"; ls; false; echo "exit: $?"
+### llm-sh-script-file
+cat > run.sh <<'EOF'
+set -e
+x=$1
+echo "got $x"
+[ "$x" = ok ] || exit 9
+echo fine
+EOF
+sh run.sh ok; echo "rc=$?"; sh run.sh bad; echo "rc=$?"
+### llm-env-var-inline
+NAME=test sh -c 'echo "name=$NAME"'; echo "name=[$NAME]"
+### llm-export-use
+export APP_MODE=debug; sh -c 'echo $APP_MODE'; echo $APP_MODE
+### llm-long-pipeline
+cat people.csv | tail -n +2 | sort -t, -k2 -n | head -1 | cut -d, -f1 | tr a-z A-Z
+### llm-dollar-question-chain
+true && echo "A:$?"; false || echo "B:$?"
+### llm-stat-size
+stat -c %s five.txt; stat -c '%n: %s bytes' five.txt
+### llm-basename-loop
+for p in src/main.rs docs/readme.md; do echo "$(basename "$p" | cut -d. -f1)"; done
+### llm-test-numeric-file-size
+size=$(wc -c < five.txt); if [ "$size" -gt 10 ]; then echo big; else echo small; fi
+### llm-quoted-spaces-file
+echo data > "my file.txt"; cat "my file.txt"; ls | grep -c 'my file'; rm "my file.txt"
+### llm-heredoc-append
+cat >> five.txt <<EOF
+line6
+EOF
+tail -1 five.txt; wc -l < five.txt
+### llm-tee-log
+echo "log entry" | tee -a app.log; cat app.log
+### llm-find-newer-size
+find . -type f -size +100c | wc -l
+### llm-comment-script
+# Step 1: setup
+mkdir -p work
+# Step 2: verify
+ls -d work
+### llm-subshell-cd
+(cd src && ls | wc -l); pwd | sed 's/.*\/w/w/'
+### llm-xargs-n1
+ls src/*.rs | xargs -n1 basename
+### llm-grep-v-empty
+grep -v '^$' docs/readme.md | wc -l; grep -c . docs/readme.md
+### llm-tail-follow-alt
+tail -n 3 five.txt
+### llm-uniq-check
+sort fruits.txt | uniq -d
+### llm-head-negative-alt
+total=$(wc -l < five.txt); head -n $((total - 1)) five.txt | tail -1

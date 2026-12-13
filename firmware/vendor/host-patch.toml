@@ -1,0 +1,7 @@
+# The firmware's patched wasm runtime for a host build (see README.md in this directory):
+#   cargo test --config ../../firmware/vendor/host-patch.toml     (from crates/apprt)
+# (Paths here are relative to `firmware/`, the parent of the directory holding this file.)
+[patch.crates-io]
+wasmparser = { path = "vendor/wasmparser" }
+wasmi = { path = "vendor/wasmi" }
+wasmi_ir = { path = "vendor/wasmi_ir" }

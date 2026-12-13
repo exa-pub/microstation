@@ -1,0 +1,13 @@
+# M5Stack Core2: 16 MB flash. OTA-ready: two 4 MB application slots (A/B).
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0x9000,    0x6000
+otadata,   data, ota,      0xf000,    0x2000
+phy_init,  data, phy,      0x11000,   0x1000
+ota_0,     app,  ota_0,    0x20000,   0x400000
+ota_1,     app,  ota_1,    0x420000,  0x400000
+# settings, saved networks, later tokens: sequential-storage map (src/platform/kv.rs)
+kv,        0x40, 0x00,     0x820000,  0x20000
+# reserved for a crash record
+crash,     0x40, 0x01,     0x840000,  0x10000
+# reserved for the filesystem (crates/vfs)
+storage,   data, littlefs, 0x850000,  0x7B0000

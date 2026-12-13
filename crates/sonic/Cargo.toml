@@ -1,0 +1,73 @@
+[package]
+name = "sonic"
+version = "0.1.0"
+edition = "2021"
+description = "Encrypted acoustic transfer of a WiFi password (crypto + audio modem), no_std"
+license = "MIT"
+
+[features]
+default = ["std"]
+# `std` only adds std::error::Error impls; the library is fully functional without it.
+std = []
+# Channel simulator used by tests, the robustness report and the CLI (host only).
+sim = ["std"]
+# Debug tracing of receiver decisions to stderr (host only).
+trace = ["std"]
+
+[dependencies]
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = { version = "0.11", default-features = false }
+hkdf = { version = "0.13", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+rand_core = { version = "0.10", default-features = false }
+subtle = { version = "2.6", default-features = false }
+zeroize = { version = "1.8", default-features = false }
+libm = "0.2"
+
+[dev-dependencies]
+# the Waveshare board's 24 -> 16 kHz decimator, for the capture chain's model (tests/waveshare_chain.rs)
+audiokit = { path = "../audiokit", default-features = false }
+
+[[example]]
+name = "robustness"
+required-features = ["sim"]
+
+[[test]]
+name = "modem"
+required-features = ["sim"]
+
+# Heavy DSP simulations: optimise tests even in the default (debug) profile.
+# (Profiles only apply at a workspace root; copy this there when the crate
+# joins a workspace, or simply run `cargo test --release`.)
+[profile.test]
+opt-level = 3
+[profile.dev]
+opt-level = 1
+
+[[test]]
+name = "session"
+required-features = ["sim"]
+
+[[example]]
+name = "sonic_cli"
+required-features = ["sim"]
+
+[[test]]
+name = "web_e2e"
+required-features = ["sim"]
+
+[[test]]
+name = "memory"
+required-features = ["sim"]
+
+[[test]]
+name = "waveshare_chain"
+required-features = ["sim"]
+
+[[test]]
+name = "core2_chain"
+required-features = ["sim"]
+
+[[test]]
+name = "dual"
+required-features = ["sim"]

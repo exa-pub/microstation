@@ -1,0 +1,191 @@
+--- a/esp-hal/src/dma/engine/gdma/mod.rs
++++ b/esp-hal/src/dma/engine/gdma/mod.rs
+@@ -128,6 +128,9 @@
+     ($ch:ident, $num:literal, $interrupt_in:ident, compatible = [$($compatible:ident),*]) => {
+         use $crate::peripherals::$ch;
+         impl $ch<'_> {
++            // (`INFO` through `black_box`: rustc 1.97's Xtensa back end fails with "Cannot
++            // select: PCREL_WRAPPER TargetConstantPool<INFO>" where the reference is folded
++            // into a large caller — the station firmware's I2S set-up; vendor/README.md)
+             pub(super) fn info() -> &'static ChannelInfo {
+                 #[handler(priority = Priority::max())]
+                 fn interrupt_handler() {
+@@ -142,7 +145,7 @@
+                     isr_out: None,
+                     compatible_peripherals: &[$(crate::dma::DmaPeripheral::$compatible.0),*],
+                 };
+-                &INFO
++                core::hint::black_box(&INFO)
+             }
+ 
+             pub(super) fn state() -> &'static ChannelState {
+@@ -172,6 +175,9 @@
+     ($ch:ident, $num:literal, $interrupt_in:ident, $interrupt_out:ident, compatible = [$($compatible:ident),*]) => {
+         use $crate::peripherals::$ch;
+         impl $ch<'_> {
++            // (`INFO` through `black_box`: rustc 1.97's Xtensa back end fails with "Cannot
++            // select: PCREL_WRAPPER TargetConstantPool<INFO>" where the reference is folded
++            // into a large caller — the station firmware's I2S set-up; vendor/README.md)
+             pub(super) fn info() -> &'static ChannelInfo {
+                 #[handler(priority = Priority::max())]
+                 fn interrupt_handler_in() {
+@@ -191,7 +197,7 @@
+                     isr_out: Some(Interrupt::$interrupt_out),
+                     compatible_peripherals: &[$(crate::dma::DmaPeripheral::$compatible.0),*],
+                 };
+-                &INFO
++                core::hint::black_box(&INFO)
+             }
+ 
+             pub(super) fn state() -> &'static ChannelState {
+--- a/esp-hal/src/dma/mod.rs
++++ b/esp-hal/src/dma/mod.rs
+@@ -1612,7 +1612,10 @@
+                 return Poll::Pending;
+             };
+ 
+-            self.tx.clear_interrupts();
++            // Clear what was seen, not everything: an event that arrives between the read above
++            // and this write (the end of the descriptor list, for one) must stay pending for the
++            // next poll. (As esp-hal 1.3.0 does.)
++            self.tx.clear_out(interrupts);
+ 
+             Poll::Ready(result)
+         }
+@@ -1698,7 +1701,10 @@
+                 return Poll::Pending;
+             };
+ 
+-            self.rx.clear_interrupts();
++            // Clear what was seen, not everything: an event that arrives between the read above
++            // and this write (`DescriptorEmpty`: the ring ran full and the DMA has stopped) must
++            // stay pending for the next poll, or the next wait never ends. (As esp-hal 1.3.0 does.)
++            self.rx.clear_in(interrupts);
+ 
+             Poll::Ready(result)
+         }
+--- a/esp-hal/src/psram/esp32.rs
++++ b/esp-hal/src/psram/esp32.rs
+@@ -57,6 +57,23 @@
+ 
+ #[procmacros::ram]
+ pub(crate) fn map_psram(mut config: PsramConfig) -> Range<usize> {
++    // (station) A valid ID gives the size (ESP-IDF does the same): the probe below cannot see
++    // the upper 2 MiB in `LowHigh` mode, which go through the APP CPU's cache, off until the
++    // second core is started. At most 4 MiB can be mapped; a larger chip's rest is unused.
++    let id = utils::PSRAM_ID.load(core::sync::atomic::Ordering::Relaxed);
++    if config.size.is_auto() && (id >> 8) & 0xff == utils::PSRAM_ID_KGD {
++        let mbit = match (id >> 21) & 0x7 {
++            0 => 16,
++            1 => 32,
++            2 => 64,
++            _ => 0,
++        };
++        if mbit > 0 {
++            let size = (mbit * 1024 * 1024 / 8).min(4 * 1024 * 1024);
++            info!("PSRAM chip of {} Mbit by its ID: mapping {} bytes", mbit, size);
++            config.size = PsramSize::Size(size);
++        }
++    }
+     if config.size.is_auto() {
+         const MAX_MEM_SIZE: usize = 4 * 1024 * 1024;
+ 
+@@ -468,6 +485,24 @@
+         // Update cs timing according to psram driving method.
+         psram_set_cs_timing_spi1(mode, clk_mode);
+         psram_set_cs_timing_spi0(mode, clk_mode); // SPI_CACHE_PORT
++        // (station) the chip's ID, as ESP-IDF reads it: back to SPI mode first (after a
++        // software reset the chip is still in QPI mode, and an ID read in SPI mode then
++        // returns garbage), then the read twice (IDF: the first read of some chips is wrong)
++        if clk_mode == PsramClkMode::PsramClkModeNorm {
++            psram_disable_qio_mode_spi1();
++            let mut id = psram_read_id_spi1(extra_dummy);
++            if (id >> 8) & 0xff != PSRAM_ID_KGD {
++                id = psram_read_id_spi1(extra_dummy);
++            }
++            PSRAM_ID.store(id, core::sync::atomic::Ordering::Relaxed);
++            info!(
++                "PS-RAM id {:#010x}: manufacturer {:#04x}, KGD {:#04x}, EID {:#04x}",
++                id,
++                id & 0xff,
++                (id >> 8) & 0xff,
++                (id >> 16) & 0xff
++            );
++        }
+         psram_enable_qio_mode_spi1(clk_mode, mode);
+ 
+         let psram_vaddr_mode = config.psram_vaddr_mode;
+@@ -725,6 +760,51 @@
+     }
+ 
+     const PSRAM_ENTER_QMODE: u32 = 0x35;
++    const PSRAM_EXIT_QMODE: u32 = 0xF5;
++    const PSRAM_DEVICE_ID: u16 = 0x9F;
++    /// "Known good die" byte of a valid ID (ESP-IDF `PSRAM_ID_KGD`).
++    pub(super) const PSRAM_ID_KGD: u32 = 0x5D;
++
++    /// (station) The ID read in `psram_init` (0 when not read): byte 0 manufacturer, byte 1
++    /// KGD, byte 2 EID, whose bits 7..5 give the density (0: 16 Mbit, 1: 32, 2: 64).
++    pub(super) static PSRAM_ID: core::sync::atomic::AtomicU32 =
++        core::sync::atomic::AtomicU32::new(0);
++
++    // (station) leave QPI mode: the command in QPI; ignored by a chip that is in SPI mode
++    #[ram]
++    fn psram_disable_qio_mode_spi1() {
++        let cmd: u32 = PSRAM_EXIT_QMODE;
++        let ps_cmd = PsramCmd {
++            tx_data: &cmd,
++            tx_data_bit_len: 8,
++            rx_data: core::ptr::null_mut(),
++            ..PsramCmd::default()
++        };
++        let (backup_usr, backup_usr1, backup_usr2) = psram_cmd_config_spi1(&ps_cmd);
++        psram_cmd_recv_start_spi1(core::ptr::null_mut(), 0, PsramCmdMode::PsramCmdQpi);
++        psram_cmd_end_spi1(backup_usr, backup_usr1, backup_usr2);
++    }
++
++    // (station) "read ID" (0x9F) in SPI mode: command, 24 address bits, the 32 bits of the ID
++    #[ram]
++    fn psram_read_id_spi1(extra_dummy: u32) -> u32 {
++        let mut id = [0u32; 2];
++        let ps_cmd = PsramCmd {
++            cmd: PSRAM_DEVICE_ID,
++            cmd_bit_len: 8,
++            addr: 0,
++            addr_bit_len: 24,
++            tx_data: core::ptr::null(),
++            tx_data_bit_len: 0,
++            rx_data: id.as_mut_ptr(),
++            rx_data_bit_len: 32,
++            dummy_bit_len: extra_dummy,
++        };
++        let (backup_usr, backup_usr1, backup_usr2) = psram_cmd_config_spi1(&ps_cmd);
++        psram_cmd_recv_start_spi1(id.as_mut_ptr(), 1, PsramCmdMode::PsramCmdSpi);
++        psram_cmd_end_spi1(backup_usr, backup_usr1, backup_usr2);
++        id[0]
++    }
+ 
+     // enter QPI mode
+     #[ram]
+--- a/esp-hal/src/spi/master/dma.rs
++++ b/esp-hal/src/spi/master/dma.rs
+@@ -389,7 +389,18 @@
+ 
+                 self.0.state.waker.register(cx.waker());
+                 self.0.enable_listen(Self::DONE_EVENTS, true);
+-                Poll::Pending
++
++                // On the ESP32 the "transfer done" flag and its interrupt enable bit are in the
++                // same register (SPI_SLAVE_REG). If the transfer ends while `enable_listen` does
++                // its read-modify-write, the write clears the flag, and the peripheral never
++                // requests the interrupt. Check the peripheral again to detect this case.
++                // (Backport of esp-rs/esp-hal#6972, esp-hal 1.3.0.)
++                if self.0.busy() {
++                    Poll::Pending
++                } else {
++                    self.0.clear_interrupts(Self::DONE_EVENTS);
++                    Poll::Ready(())
++                }
+             }
+         }
+         impl Drop for Fut {

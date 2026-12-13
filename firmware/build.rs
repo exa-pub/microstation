@@ -1,0 +1,134 @@
+use std::{env, fs, path::PathBuf};
+
+fn main() {
+    // ---- when this image was built (the lower bound of every clock source; a fixed value can
+    // be given for a reproducible build)
+    println!("cargo:rerun-if-env-changed=STATION_BUILD_UNIX");
+    let built = env::var("STATION_BUILD_UNIX").unwrap_or_else(|_| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+            .to_string()
+    });
+    println!("cargo:rustc-env=STATION_BUILD_UNIX={built}");
+
+    // ---- build-time configuration (see README.md)
+    for (var, default) in [
+        // HTTP `Date` time bootstrap: host, port, path
+        ("STATION_TIME_HOST", "connectivitycheck.gstatic.com"),
+        ("STATION_TIME_PORT", "80"),
+        ("STATION_TIME_PATH", "/generate_204"),
+        // the backend ("off" = stop at the home screen), the login website, and the
+        // client-version header ("" = the protocol crate's default)
+        ("STATION_API_BASE", "https://api2.cursor.sh"),
+        ("STATION_WEB_BASE", "https://cursor.com"),
+        ("STATION_CLIENT_VERSION", ""),
+        // base URL of the WiFi password page (empty = the sonic crate's default)
+        ("STATION_SONIC_URL", ""),
+        // ---- firmware self-update
+        // the version of this image (application descriptor, About, the update check): the
+        // CI sets the release's (`0.3.1`, `0.3.1-g1a2b3c4` for a pull request); a local build
+        // is a development build of the package version. The emulator tests build several
+        // versions from one tree.
+        (
+            "STATION_FW_VERSION",
+            concat!(env!("CARGO_PKG_VERSION"), "-dev"),
+        ),
+        // the update manifest; "" = this board's in the latest GitHub Release (platform/update.rs:
+        // https://github.com/exa-pub/microstation/releases/latest/download/manifest-<board>.json),
+        // "off" = no update source
+        ("STATION_UPDATE_URL", ""),
+        // tests: seconds from boot to the first check, seconds a new firmware gets to prove
+        // itself ("" = the product's timing), and "1" = panic when started on trial
+        ("STATION_UPDATE_FIRST_S", ""),
+        ("STATION_UPDATE_HEALTH_S", ""),
+        ("STATION_TEST_CRASH_ON_TRIAL", ""),
+    ] {
+        println!("cargo:rerun-if-env-changed={var}");
+        let mut value = env::var(var).unwrap_or_else(|_| default.into());
+        if var == "STATION_FW_VERSION" {
+            // the tag's `v0.3.1` and `0.3.1` are the same version; About shows it without the v
+            if let Some(rest) = value.strip_prefix('v') {
+                value = rest.into();
+            }
+        }
+        println!("cargo:rustc-env={var}={value}");
+    }
+
+    // ---- trust roots: certs/*.pem (+ STATION_TEST_CA), one NUL-terminated bundle in flash
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("certs");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rerun-if-env-changed=STATION_TEST_CA");
+    println!("cargo:rerun-if-env-changed=STATION_RX_RING");
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "pem"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    let extra = env::var("STATION_TEST_CA").unwrap_or_default();
+    if !extra.is_empty() {
+        println!("cargo:rerun-if-changed={extra}");
+        println!("cargo:warning=trusting the test CA {extra}: not a production image");
+        files.push(extra.into());
+    }
+    let mut bundle = String::new();
+    for f in &files {
+        let pem = fs::read_to_string(f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        assert!(
+            pem.contains("BEGIN CERTIFICATE"),
+            "{} is not a PEM certificate",
+            f.display()
+        );
+        bundle.push_str(pem.trim());
+        bundle.push('\n');
+    }
+    assert!(!bundle.is_empty(), "no trust roots in {}", dir.display());
+    bundle.push('\0');
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("roots.pem"),
+        bundle,
+    )
+    .unwrap();
+
+    // ---- the linker script: esp-hal's linkall.x, and on the ESP32 the network core's
+    // hottest code in IRAM (iram.x, between the memory regions and esp-hal's sections, so
+    // that its patterns come before esp-hal's catch-all; STATION_IRAM_HOT=off: without it)
+    println!("cargo:rerun-if-env-changed=STATION_IRAM_HOT");
+    println!("cargo:rerun-if-changed=iram.x");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    // (iram.x and the script around it are the ESP32's: `esp32.x`, and patterns measured on
+    // the ESP32's network core. The S3 links esp-hal's own script until its IRAM placement is
+    // measured.)
+    let hot = env::var("STATION_IRAM_HOT").as_deref() != Ok("off")
+        && env::var("CARGO_FEATURE_CHIP_ESP32").is_ok();
+    let script = if hot {
+        fs::copy("iram.x", out.join("iram.x")).unwrap();
+        fs::write(
+            out.join("station.x"),
+            "/* esp-hal's linkall.x with iram.x (build.rs) */\n\
+             INCLUDE \"memory.x\"\nINCLUDE \"alias.x\"\nINCLUDE \"iram.x\"\n\
+             INCLUDE \"esp32.x\"\nINCLUDE \"hal-defaults.x\"\n",
+        )
+        .unwrap();
+        println!("cargo:rustc-link-search={}", out.display());
+        "station.x"
+    } else {
+        "linkall.x"
+    };
+    // The S3's instruction and data buses map the same flash pages, so esp-hal's esp32s3.x keeps
+    // `.text` clear of the pages `.rodata` occupies with an empty NOLOAD section in front of it
+    // (`.rotext_dummy`). An output section without input sections gets ld's default flags,
+    // writable; it shares the LOAD segment of `.text`, and ld warns that the segment is RWX.
+    // Nothing reads those flags: the section holds no bytes, the image espflash makes from the
+    // sections has no permissions, and the bootloader maps code through the MMU read-only. Only
+    // this warning is turned off, and only for the S3 (the ESP32's script has no such section).
+    if env::var("CARGO_FEATURE_CHIP_ESP32S3").is_ok() {
+        println!("cargo:rustc-link-arg=-Wl,--no-warn-rwx-segments");
+    }
+    // must be the last linker script
+    println!("cargo:rustc-link-arg=-T{script}");
+}

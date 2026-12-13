@@ -1,0 +1,16 @@
+[package]
+name = "wakeword-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "C ABI over crates/wakeword for the Python trainer: the trainer computes features and scores with the device code itself"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wakeword = { path = "../../../crates/wakeword", features = ["std"] }
+
+[profile.release]
+opt-level = 3

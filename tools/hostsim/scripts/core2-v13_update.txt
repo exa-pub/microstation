@@ -1,0 +1,79 @@
+# Firmware self-update on the M5Stack Core2 preset (run with --fw 1.4.0): mock network, virtual
+# time, the product's timing. About with the version and "Check now", the choice in Settings,
+# the question before the restart, the new firmware on trial and confirmed.
+ap Home - -40
+
+# --- first boot: an open network, then the home clock
+wait-text 6000 "Home"
+tap-text "Home"
+wait-log 20000 "ui: route Home"
+expect-fw ota_0 1.4.0 settled
+
+# --- Settings -> Firmware updates: Automatic until the owner says otherwise
+key C
+wait-text 3000 "Brightness"
+scroll-to-text "Firmware updates"
+png core2_upd_1_settings.png
+tap-text "Firmware updates"
+wait-text 3000 "Install new versions:"
+png core2_upd_2_choice.png
+find-text "Ask"
+tap $x $y
+wait-no-text 3000 "Install new versions:"
+wait 2500
+expect-log "station: settings saved"
+
+# --- About: version, board, slot; nothing newer out there
+scroll-to-text "About"
+tap-text "About"
+wait-text 3000 "Check now"
+expect-text "Version 1.4.0"
+expect-text "M5Stack Core2 v1.3"
+expect-text "ota_0"
+png core2_upd_3_about.png
+fw-publish 1.4.0
+tap-text "Check now"
+wait-text 10000 "Up to date"
+expect-text "Re-install 1.4.0"
+png core2_upd_4_up_to_date.png
+
+# --- a new release: found by "Check now", downloaded, verified in the other slot
+fw-publish 1.5.0
+tap-text "Check now"
+wait-log 60000 "fwupdate: 1.5.0 staged in ota_1"
+# --- Ask: the station does not restart by itself
+wait-text 10000 "Restart to update to"
+expect-text "1.5.0"
+png core2_upd_5_restart_question.png
+tap-text "Later"
+wait-no-text 3000 "Restart to update to"
+expect-text "Ready: restart to update"
+png core2_upd_6_ready.png
+console fwupdate status
+wait-log 3000 "console: state: ready to install 1.5.0 (restart needed)"
+
+# --- the line on About is the way to say yes later
+tap-text "Ready: restart to update"
+wait-log 20000 "update: restarting into 1.5.0"
+wait-log 20000 "hostsim: station restarts"
+
+# --- the other slot, on trial; as far up as before (WiFi): confirmed
+wait-log 20000 "fwupdate: firmware 1.5.0 on trial, boot 1 of 3"
+expect-fw ota_1 1.5.0 trial
+wait-log 20000 "ui: route Home"
+wait-log 60000 "fwupdate: firmware 1.5.0 confirmed"
+wait-text 3000 "Updated to 1.5.0"
+png core2_upd_7_confirmed.png
+wait-no-text 10000 "Updated to 1.5.0"
+key C
+wait-text 3000 "Brightness"
+scroll-to-text "About"
+tap-text "About"
+wait-text 3000 "Check now"
+expect-text "Version 1.5.0"
+expect-text "ota_1"
+png core2_upd_8_updated.png
+console fwupdate status
+wait-log 3000 "console: version: 1.5.0"
+wait-log 3000 "console: slot: ota_1"
+wait-log 3000 "console: mode: ask"

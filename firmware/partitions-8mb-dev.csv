@@ -1,0 +1,12 @@
+# Waveshare ESP32-S3-ePaper-1.54, bring-up images (`--features bringup`: 3.9 MB, more than a
+# slot of partitions-8mb.csv): one application slot of 7 MB, no self-update ("no A/B flash
+# layout"). kv, crash and storage sit where partitions-8mb.csv has them, so the settings and
+# the files stay when a board goes from one image to the other.
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0x9000,    0x6000
+otadata,   data, ota,      0xf000,    0x2000
+phy_init,  data, phy,      0x11000,   0x1000
+ota_0,     app,  ota_0,    0x20000,   0x740000
+kv,        0x40, 0x00,     0x760000,  0x20000
+crash,     0x40, 0x01,     0x780000,  0x10000
+storage,   data, littlefs, 0x790000,  0x70000

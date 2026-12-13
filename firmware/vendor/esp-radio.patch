@@ -1,0 +1,2909 @@
+--- a/esp-radio/blobpatch.rs
++++ b/esp-radio/blobpatch.rs
+@@ -0,0 +1,234 @@
++//! Build step of the station's own receive path (`src/wifi/ownrx.rs`, ESP32 only, off with the
++//! feature `blob-rx`): copies of two objects of Espressif's WiFi libraries in which a few
++//! symbols are weakened or renamed, so that functions of ours take their place at link time.
++//!
++//! * weakened: the object's own definition stays but loses against a strong one of ours, and
++//!   every reference to the name — also the object's calls to itself — reaches ours;
++//! * renamed (same length, in place in the string table): the library's function stays
++//!   callable under the new name, and the old name is free for a wrapper of ours.
++//!
++//! The patched objects are given to the linker as `-l:NAME.o` ahead of the libraries; every
++//! symbol they define is then defined before the linker looks into the archives, so it never
++//! takes the original members out of them. Nothing else
++//! of the libraries changes. The libraries are read from cargo's registry copy of
++//! `esp-wifi-sys-esp32` (the version below); a library that is not the analysed one is refused
++//! by the sizes of the patched functions.
++use std::{
++    fs,
++    path::{Path, PathBuf},
++};
++
++/// The crate whose libraries are patched (must be the version in the lock file).
++const SYS_CRATE: &str = "esp-wifi-sys-esp32-0.3.0";
++
++enum Kind {
++    Weaken,
++    Rename(&'static str),
++}
++
++struct Op {
++    lib: &'static str,
++    member: &'static str,
++    symbol: &'static str,
++    /// The function's size in the analysed library (a guard against another version).
++    size: u32,
++    kind: Kind,
++}
++
++const OPS: &[Op] = &[
++    // the descriptor ring: ours (allocation, recycling) and its processing (`ownrx`)
++    Op {
++        lib: "pp",
++        member: "wdev.o",
++        symbol: "wdevProcessRxSucDataAll",
++        size: 0xd2,
++        kind: Kind::Weaken,
++    },
++    Op {
++        lib: "pp",
++        member: "wdev.o",
++        symbol: "wDev_AppendRxBlocks",
++        size: 0x128,
++        kind: Kind::Weaken,
++    },
++    Op {
++        lib: "pp",
++        member: "wdev.o",
++        symbol: "wDev_Rxbuf_Init",
++        size: 0x1f2,
++        kind: Kind::Weaken,
++    },
++    Op {
++        lib: "pp",
++        member: "wdev.o",
++        symbol: "wDev_Rxbuf_Deinit",
++        size: 0x61,
++        kind: Kind::Weaken,
++    },
++    // the supplicant installs a key: wrapped, to reset the replay counters of the fast path
++    Op {
++        lib: "net80211",
++        member: "ieee80211_supplicant.o",
++        symbol: "esp_wifi_set_sta_key_internal",
++        size: 0x60,
++        kind: Kind::Rename("blb_wifi_set_sta_key_internal"),
++    },
++];
++
++/// Writes the patched objects to `out` and returns their paths.
++pub fn run(out: &Path) -> Result<Vec<PathBuf>, String> {
++    let libs = find_libs()?;
++    let mut done = Vec::new();
++    let mut members: Vec<(&str, &str)> = OPS.iter().map(|o| (o.lib, o.member)).collect();
++    members.dedup();
++    for (lib, member) in members {
++        let path = libs.join(format!("lib{lib}.a"));
++        println!("cargo:rerun-if-changed={}", path.display());
++        let archive = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
++        let mut obj = ar_member(&archive, member)
++            .ok_or_else(|| format!("{member} not in {}", path.display()))?
++            .to_vec();
++        for op in OPS.iter().filter(|o| o.lib == lib && o.member == member) {
++            patch(&mut obj, op).map_err(|e| format!("{member}: {}: {e}", op.symbol))?;
++        }
++        let dst = out.join(format!("ownrx-{lib}-{member}"));
++        fs::write(&dst, &obj).map_err(|e| format!("{}: {e}", dst.display()))?;
++        done.push(dst);
++    }
++    Ok(done)
++}
++
++fn find_libs() -> Result<PathBuf, String> {
++    let home = std::env::var_os("CARGO_HOME")
++        .map(PathBuf::from)
++        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))
++        .ok_or("neither CARGO_HOME nor HOME is set")?;
++    let src = home.join("registry").join("src");
++    let dirs = fs::read_dir(&src).map_err(|e| format!("{}: {e}", src.display()))?;
++    for d in dirs.flatten() {
++        let libs = d.path().join(SYS_CRATE).join("libs");
++        if libs.join("libpp.a").is_file() {
++            return Ok(libs);
++        }
++    }
++    Err(format!(
++        "{SYS_CRATE} not found under {} (the own receive path patches its libraries; \
++         build with the feature `blob-rx` to do without)",
++        src.display()
++    ))
++}
++
++/// The data of member `name` of a GNU archive.
++fn ar_member<'a>(ar: &'a [u8], name: &str) -> Option<&'a [u8]> {
++    if !ar.starts_with(b"!<arch>\n") {
++        return None;
++    }
++    let mut pos = 8;
++    // GNU long names: "//" holds them, a member named "/N" has the one at offset N
++    let mut long: &[u8] = &[];
++    while pos + 60 <= ar.len() {
++        let hdr = &ar[pos..pos + 60];
++        let id = core::str::from_utf8(&hdr[..16]).ok()?.trim_end();
++        let size: usize = core::str::from_utf8(&hdr[48..58])
++            .ok()?
++            .trim()
++            .parse()
++            .ok()?;
++        let data = ar.get(pos + 60..pos + 60 + size)?;
++        let member = if id == "//" {
++            long = data;
++            None
++        } else if let Some(n) = id.strip_prefix('/').and_then(|n| n.parse::<usize>().ok()) {
++            let s = long.get(n..)?;
++            let end = s.iter().position(|&c| c == b'/' || c == b'\n')?;
++            core::str::from_utf8(&s[..end]).ok()
++        } else {
++            id.strip_suffix('/')
++        };
++        if member == Some(name) {
++            return Some(data);
++        }
++        pos += 60 + size + (size & 1);
++    }
++    None
++}
++
++fn u16_at(b: &[u8], o: usize) -> usize {
++    u16::from_le_bytes([b[o], b[o + 1]]) as usize
++}
++
++fn u32_at(b: &[u8], o: usize) -> u32 {
++    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
++}
++
++/// Applies one operation to a relocatable ELF32 little-endian object.
++fn patch(obj: &mut [u8], op: &Op) -> Result<(), String> {
++    if !obj.starts_with(b"\x7fELF\x01\x01") {
++        return Err("not an ELF32 LE object".into());
++    }
++    let shoff = u32_at(obj, 0x20) as usize;
++    let shentsize = u16_at(obj, 0x2e);
++    let shnum = u16_at(obj, 0x30);
++    let sh = |i: usize| shoff + i * shentsize;
++    let symtab = (0..shnum)
++        .find(|&i| u32_at(obj, sh(i) + 4) == 2)
++        .ok_or("no symbol table")?;
++    let (sym_off, sym_size) = (
++        u32_at(obj, sh(symtab) + 16) as usize,
++        u32_at(obj, sh(symtab) + 20) as usize,
++    );
++    let strtab = u32_at(obj, sh(symtab) + 24) as usize;
++    let (str_off, str_size) = (
++        u32_at(obj, sh(strtab) + 16) as usize,
++        u32_at(obj, sh(strtab) + 20) as usize,
++    );
++    let name_at = |obj: &[u8], n: usize| -> String {
++        let s = &obj[str_off + n..str_off + str_size];
++        let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
++        String::from_utf8_lossy(&s[..end]).into_owned()
++    };
++    let count = sym_size / 16;
++    let mut found = None;
++    for i in 0..count {
++        let e = sym_off + i * 16;
++        if name_at(obj, u32_at(obj, e) as usize) == op.symbol {
++            found = Some(e);
++        }
++    }
++    let e = found.ok_or("symbol not found")?;
++    let info = obj[e + 12];
++    let (bind, typ) = (info >> 4, info & 0xf);
++    if bind != 1 || typ != 2 || u16_at(obj, e + 14) == 0 {
++        return Err(format!("not a defined global function (info {info:#x})"));
++    }
++    let size = u32_at(obj, e + 8);
++    if size != op.size {
++        return Err(format!(
++            "size {size:#x}, the analysed library has {:#x}: another library version",
++            op.size
++        ));
++    }
++    match op.kind {
++        Kind::Weaken => obj[e + 12] = (2 << 4) | typ,
++        Kind::Rename(new) => {
++            if new.len() != op.symbol.len() {
++                return Err("a rename must keep the length".into());
++            }
++            let n = u32_at(obj, e) as usize;
++            // no other symbol may share these bytes of the string table (suffix merging), and
++            // the new name must not exist
++            for i in 0..count {
++                let o = sym_off + i * 16;
++                let m = u32_at(obj, o) as usize;
++                if o != e && m >= n && m < n + op.symbol.len() {
++                    return Err("its name is shared with another symbol".into());
++                }
++                if name_at(obj, m) == new {
++                    return Err(format!("{new} exists already"));
++                }
++            }
++            obj[str_off + n..str_off + n + new.len()].copy_from_slice(new.as_bytes());
++        }
++    }
++    Ok(())
++}
+--- a/esp-radio/build.rs
++++ b/esp-radio/build.rs
+@@ -7,6 +7,8 @@
+ };
+ 
+ use esp_config::{Value, generate_config_from_yaml_definition};
++
++mod blobpatch;
+ use esp_metadata_generated::{Chip, assert_unique_features};
+ 
+ fn main() -> Result<(), Box<dyn Error>> {
+@@ -161,6 +163,19 @@
+         format!("./ld/{}_provides.x", chip.name()),
+         out.join("libesp-radio.a"),
+     )?;
++    // The station's own receive path (`src/wifi/ownrx.rs`): patched copies of two objects of
++    // the WiFi libraries, given to the linker by the script below (`blobpatch.rs`).
++    println!("cargo:rerun-if-changed=blobpatch.rs");
++    if cfg!(feature = "wifi") && !cfg!(feature = "blob-rx") && chip.name() == "esp32" {
++        let objs = blobpatch::run(&out).map_err(|e| format!("own receive path: {e}"))?;
++        // `-l:NAME.o`: the object is loaded where it stands on the command line, before the
++        // libraries of `esp-wifi-sys` (a dependency of this crate, so its libraries follow)
++        for o in objs {
++            let name = o.file_name().unwrap().to_string_lossy().into_owned();
++            println!("cargo:rustc-link-lib=dylib:+verbatim={name}");
++        }
++    }
++
+     // exploit the fact that linkers treat an unknown library format as a linker
+     // script
+     println!("cargo:rustc-link-lib=esp-radio");
+--- a/esp-radio/Cargo.toml
++++ b/esp-radio/Cargo.toml
+@@ -259,6 +259,11 @@
+     "xarxa-driver?/defmt",
+ ]
+ esp-alloc = ["dep:esp-alloc"]
++station-trace = ["dep:tracehook"]
++# The station's receive path as the WiFi library has it (the copy into a buffer of the library
++# per frame), instead of ours (`src/wifi/ownrx.rs`, ESP32 only): for A/B measurements and as a
++# fallback.
++blob-rx = []
+ esp-now = [
+     "wifi",
+     "__has_unstable_feature_enabled",
+@@ -430,6 +435,10 @@
+ features = ["alloc"]
+ default-features = false
+ 
++[dependencies.tracehook]
++path = "../../../crates/tracehook"
++optional = true
++
+ [dependencies.bt-hci]
+ version = "0.9.0"
+ optional = true
+--- a/esp-radio/src/compat/queue.rs
++++ b/esp-radio/src/compat/queue.rs
+@@ -94,6 +94,16 @@
+         Some(tick)
+     };
+ 
++    // station bring-up: the library's thread may be held here before it takes its next event
++    #[cfg(feature = "station-trace")]
++    {
++        crate::wifi::rxhold::wait_seen();
++        crate::wifi::rxhold::on_wait(|| handle.messages_waiting());
++    }
++    // backpressure: the library's thread waits here while the receive queue is short of room
++    // (it holds no lock of its own at this point; `wifi::rxpace`)
++    crate::wifi::rxpace::on_wait();
++
+     unsafe { handle.receive(item.cast(), timeout) as i32 }
+ }
+ 
+--- a/esp-radio/src/wifi/internal.rs
++++ b/esp-radio/src/wifi/internal.rs
+@@ -6,9 +6,7 @@
+ use crate::{
+     common_adapter::*,
+     sys::include::{
+-        ESP_WIFI_OS_ADAPTER_MAGIC,
+-        ESP_WIFI_OS_ADAPTER_VERSION,
+-        wifi_init_config_t,
++        ESP_WIFI_OS_ADAPTER_MAGIC, ESP_WIFI_OS_ADAPTER_VERSION, wifi_init_config_t,
+         wifi_osi_funcs_t,
+     },
+ };
+--- a/esp-radio/src/wifi/mod.rs
++++ b/esp-radio/src/wifi/mod.rs
+@@ -107,6 +107,18 @@
+ pub mod scan;
+ pub mod sta;
+ 
++/// Station bring-up (`station-trace`): hold the receive path at scheduled times.
++#[cfg(feature = "station-trace")]
++pub mod rxhold;
++
++/// Backpressure: hold frames back at the radio while the receive queue is short of room.
++pub mod rxpace;
++
++/// The station's own receive path (ESP32): the descriptor ring and the data frames from the
++/// access point, without the WiFi library's copy (`blobpatch.rs` links it in its place).
++#[cfg(all(esp32, not(feature = "blob-rx")))]
++pub mod ownrx;
++
+ pub(crate) mod os_adapter;
+ pub(crate) mod state;
+ 
+@@ -994,6 +1006,56 @@
+ 
+ static TX_QUEUE_SIZE: AtomicUsize = AtomicUsize::new(0);
+ 
++/// Received frames that were dropped because the receive queue (`rx_queue_size`) was full:
++/// the stack had not taken the earlier ones yet. Each is a frame the peer has to send again.
++pub static RX_QUEUE_DROPPED: AtomicUsize = AtomicUsize::new(0);
++/// The most station frames that were ever alive at a time (`sta_rx_held`).
++pub static RX_QUEUE_PEAK: AtomicUsize = AtomicUsize::new(0);
++/// How often the stack had a frame to send and was told to wait because `tx_queue_size`
++/// frames were with the radio already.
++pub static TX_QUEUE_FULL: AtomicUsize = AtomicUsize::new(0);
++
++/// Station bring-up (`station-trace`): the TCP header of an Ethernet frame carrying IPv4:
++/// (source port, destination port, sequence, acknowledgement, window, payload bytes, flags,
++/// offset of the TCP header).
++#[cfg(feature = "station-trace")]
++fn trace_tcp(f: &[u8]) -> Option<(u16, u16, u32, u32, u16, u16, u8, usize)> {
++    if f.len() < 14 + 20 + 20 || f[12] != 0x08 || f[13] != 0x00 {
++        return None;
++    }
++    let ip = &f[14..];
++    let ihl = usize::from(ip[0] & 0xf) * 4;
++    if ip[9] != 6 || ip.len() < ihl + 20 {
++        return None;
++    }
++    let total = usize::from(u16::from_be_bytes([ip[2], ip[3]]));
++    let tcp = &ip[ihl..];
++    let doff = usize::from(tcp[12] >> 4) * 4;
++    let be32 = |i: usize| u32::from_be_bytes([tcp[i], tcp[i + 1], tcp[i + 2], tcp[i + 3]]);
++    Some((
++        u16::from_be_bytes([tcp[0], tcp[1]]),
++        u16::from_be_bytes([tcp[2], tcp[3]]),
++        be32(4),
++        be32(8),
++        u16::from_be_bytes([tcp[14], tcp[15]]),
++        total.saturating_sub(ihl + doff) as u16,
++        tcp[13],
++        14 + ihl,
++    ))
++}
++
++/// Station frames alive: received and not yet given back, wherever they are — in the receive
++/// queue, with the station's network stack, or with whoever the stack handed one to. Each holds
++/// one of the WiFi library's receive buffers (internal RAM, 1.6 kB for a full frame), so this is
++/// what the receive path costs in internal RAM. The queue counts as full when this reaches its
++/// capacity (`rx_queue_size`), and `rxpace` holds the radio before that.
++static RX_HELD: AtomicUsize = AtomicUsize::new(0);
++
++/// Station frames alive (see `RX_HELD`): the receive queue's fill as the radio sees it.
++pub fn sta_rx_held() -> usize {
++    RX_HELD.load(Ordering::Relaxed)
++}
++
+ /// A receive packet queue.
+ ///
+ /// This struct is to encapsulate the queue AND the waker, so waking the waker
+@@ -1025,8 +1087,18 @@
+             .map_err(|_| WifiError::OutOfMemory)
+     }
+ 
++    /// The frames the queue may hold: its capacity (station bring-up: or less, `RX_QUEUE_LIMIT`).
++    fn cap(&self) -> usize {
++        #[cfg(feature = "station-trace")]
++        match RX_QUEUE_LIMIT.load(Ordering::Relaxed) {
++            0 => {}
++            limit => return limit.min(self.queue.capacity()),
++        }
++        self.queue.capacity()
++    }
++
+     fn push_back(&mut self, packet: PacketBuffer) -> Result<(), PacketBuffer> {
+-        if self.len() >= self.queue.capacity() {
++        if self.len() >= self.cap() {
+             return Err(packet);
+         }
+ 
+@@ -1059,6 +1131,23 @@
+ static DATA_QUEUE_RX_STA: NonReentrantMutex<PacketQueue> =
+     NonReentrantMutex::new(PacketQueue::new());
+ 
++/// Has the stack as many frames with the radio as it may (`rxpace`)?
++fn tx_full() -> bool {
++    WIFI_TX_INFLIGHT.load(Ordering::Relaxed) >= TX_QUEUE_SIZE.load(Ordering::Relaxed)
++}
++
++/// Room in the receive queue (`rxpace`): frames that wait for the stack. (Frames the stack
++/// has taken and a reader has not read yet do not count: a reader that stops for seconds must
++/// not keep the radio held for everybody.)
++fn rx_room() -> usize {
++    DATA_QUEUE_RX_STA.with(|queue| queue.cap().saturating_sub(queue.len()))
++}
++
++/// Station bring-up (`station-trace`): the receive queue holds at most this many frames, if
++/// fewer than it was made for (0: no limit) — to try queue lengths without a new image.
++#[cfg(feature = "station-trace")]
++pub static RX_QUEUE_LIMIT: AtomicUsize = AtomicUsize::new(0);
++
+ /// Common errors.
+ #[derive(Display, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+@@ -1244,16 +1333,60 @@
+     len: u16,
+     eb: *mut c_types::c_void,
+ ) -> esp_err_t {
+-    let packet = PacketBuffer { buffer, len, eb };
+-    // We must handle the result outside of the lock because
+-    // PacketBuffer::drop must not be called in a critical section.
+-    // Dropping an PacketBuffer will call `esp_wifi_internal_free_rx_buffer`
+-    // which will try to lock an internal mutex. If the mutex is already taken,
+-    // the function will try to trigger a context switch, which will fail if we
+-    // are in an interrupt-free context.
+-    match DATA_QUEUE_RX_STA.with(|queue| queue.push_back(packet)) {
+-        Ok(()) => include::ESP_OK as esp_err_t,
+-        _ => {
++    // The frame stays in the WiFi library's receive buffer (internal RAM) until whoever ends
++    // up with it drops it: nothing is copied. The frames alive are counted (`RX_HELD`) against
++    // the queue's capacity; `rxpace` holds the radio before they reach it.
++    let cap = DATA_QUEUE_RX_STA.with(|queue| queue.cap());
++    let full = RX_HELD.load(Ordering::Relaxed) >= cap;
++    // station bring-up: a DROP hold drops what the library hands up (as a full queue does)
++    #[cfg(feature = "station-trace")]
++    let held = rxhold::drop_now();
++    // station bring-up: counts (TCP segments sent again, frames per wake of the thread)
++    #[cfg(feature = "station-trace")]
++    rxhold::rx_frame(
++        // SAFETY: the library's buffer of `len` bytes, valid until it is freed below
++        unsafe { core::slice::from_raw_parts(buffer as *const u8, len as usize) },
++    );
++    #[cfg(not(feature = "station-trace"))]
++    let held = false;
++    #[cfg(feature = "station-trace")]
++    if tracehook::now() != 0 {
++        // SAFETY: the library's buffer of `len` bytes, valid until it is freed below
++        let frame = unsafe { core::slice::from_raw_parts(buffer as *const u8, len as usize) };
++        if let Some((_, dst, seq, _, _, payload, _, _)) = trace_tcp(frame) {
++            tracehook::ev(
++                tracehook::kind::RX_CB,
++                dst,
++                seq,
++                u32::from(payload) | u32::from(full) << 17,
++                RX_HELD.load(Ordering::Relaxed) as u32,
++            );
++        }
++    }
++    // (The library's buffer is always freed outside the queue's lock — when the
++    // `PacketBuffer` that holds it is dropped: freeing takes a mutex of the library, and a
++    // context switch for it fails in an interrupt-free context.)
++    RX_HELD.fetch_add(1, Ordering::Relaxed);
++    let packet = PacketBuffer {
++        buffer,
++        len,
++        eb,
++        counted: true,
++    };
++    let queued = if full || held {
++        Err(packet)
++    } else {
++        DATA_QUEUE_RX_STA.with(|queue| queue.push_back(packet))
++    };
++    match queued {
++        Ok(()) => {
++            RX_QUEUE_PEAK.fetch_max(RX_HELD.load(Ordering::Relaxed), Ordering::Relaxed);
++            include::ESP_OK as esp_err_t
++        }
++        Err(_packet) => {
++            if !held {
++                RX_QUEUE_DROPPED.fetch_add(1, Ordering::Relaxed);
++            }
+             debug!("RX QUEUE FULL");
+             include::ESP_ERR_NO_MEM as esp_err_t
+         }
+@@ -1265,7 +1398,12 @@
+     len: u16,
+     eb: *mut c_types::c_void,
+ ) -> esp_err_t {
+-    let packet = PacketBuffer { buffer, len, eb };
++    let packet = PacketBuffer {
++        buffer,
++        len,
++        eb,
++        counted: false,
++    };
+     // We must handle the result outside of the critical section because
+     // PacketBuffer::drop must not be called in a critical section.
+     // Dropping an PacketBuffer will call `esp_wifi_internal_free_rx_buffer`
+@@ -1301,8 +1439,11 @@
+     trace!("esp_wifi_tx_done_cb");
+ 
+     decrement_inflight_counter();
++    #[cfg(feature = "station-trace")]
++    rxhold::tx_done();
+ 
+     TRANSMIT_WAKER.wake();
++    STACK_TX_WAKER.wake();
+ }
+ 
+ pub(crate) fn wifi_start_scan(
+@@ -1386,6 +1527,8 @@
+         pub(crate) buffer: *mut c_types::c_void,
+         pub(crate) len: u16,
+         pub(crate) eb: *mut c_types::c_void,
++        /// A station frame, counted in `RX_HELD` while it lives.
++        pub(crate) counted: bool,
+     }
+ 
+     unsafe impl Send for PacketBuffer {}
+@@ -1393,17 +1536,122 @@
+     impl Drop for PacketBuffer {
+         fn drop(&mut self) {
+             trace!("Dropping PacketBuffer, freeing memory");
+-            unsafe { esp_wifi_internal_free_rx_buffer(self.eb) };
++            rx_release(self.buffer, self.eb);
++            if self.counted {
++                RX_HELD.fetch_sub(1, Ordering::Relaxed);
++            }
++            #[cfg(all(esp32, not(feature = "blob-rx")))]
++            ownrx::consumed();
++        }
++    }
++
++    /// The one place a received frame's buffer goes back to whoever filled it: today the WiFi
++    /// library, which frees its buffer (`eb`). Every frame ends here — dropped in the radio's
++    /// queue, by the stack, or by a reader that held it (`RxFrame`) — so a receive ring of our
++    /// own recycles its descriptor here instead. Not in a critical section (the library's
++    /// free takes a lock of its own).
++    fn rx_release(buffer: *mut c_types::c_void, eb: *mut c_types::c_void) {
++        // a frame in our own receive ring (`ownrx`): its descriptors go back to the MAC
++        #[cfg(all(esp32, not(feature = "blob-rx")))]
++        if ownrx::is_ours(eb) {
++            ownrx::free(buffer, eb);
++            return;
+         }
++        // (the library's buffer is found from `eb` alone)
++        let _ = buffer;
++        unsafe { esp_wifi_internal_free_rx_buffer(eb) };
+     }
+ 
+     impl PacketBuffer {
+         pub fn as_slice_mut(&mut self) -> &mut [u8] {
+             unsafe { core::slice::from_raw_parts_mut(self.buffer as *mut u8, self.len as usize) }
+         }
++
++        pub fn as_slice(&self) -> &[u8] {
++            unsafe { core::slice::from_raw_parts(self.buffer as *const u8, self.len as usize) }
++        }
+     }
+ }
+ 
++// ---- the station's own network stack: frames taken one by one, sent one by one
++
++/// A received station frame (Ethernet II), taken off the receive queue by [`sta_rx_pop`]. It
++/// stays in the WiFi library's receive buffer — internal RAM — until it is dropped; until then
++/// it counts against the receive queue's capacity (`rx_queue_size`) and against `rxpace`'s
++/// margin, wherever it is. Dropping it in a critical section is not allowed (freeing takes a
++/// lock of the library).
++#[derive(Debug)]
++pub struct RxFrame(PacketBuffer);
++
++impl RxFrame {
++    /// The frame, from its Ethernet header.
++    pub fn as_slice(&self) -> &[u8] {
++        self.0.as_slice()
++    }
++
++    /// The frame, to be changed in place.
++    pub fn as_mut_slice(&mut self) -> &mut [u8] {
++        self.0.as_slice_mut()
++    }
++}
++
++/// The oldest received station frame, if any.
++pub fn sta_rx_pop() -> Option<RxFrame> {
++    let packet = DATA_QUEUE_RX_STA.with(|queue| queue.pop_front())?;
++    #[cfg(feature = "station-trace")]
++    {
++        rxhold::took();
++        if tracehook::now() != 0 {
++            if let Some((_, dst, seq, _, _, payload, _, _)) = trace_tcp(packet.as_slice()) {
++                tracehook::ev(tracehook::kind::RX_INGEST, dst, seq, u32::from(payload), 0);
++            }
++        }
++    }
++    Some(RxFrame(packet))
++}
++
++/// Wake `waker` when a station frame is received.
++pub fn sta_rx_register_waker(waker: &core::task::Waker) {
++    DATA_QUEUE_RX_STA.with(|q| q.register_waker(waker));
++}
++
++/// May a frame be sent now (link up, room in the send queue)?
++pub fn sta_can_send() -> bool {
++    InterfaceType::Station.link_state() == LinkState::Up
++        && WIFI_TX_INFLIGHT.load(Ordering::SeqCst) < TX_QUEUE_SIZE.load(Ordering::Relaxed)
++}
++
++/// Send one Ethernet frame (the library copies it); `false` if there is no room now — the
++/// frame is then not sent (and `TX_QUEUE_FULL` counts it).
++pub fn sta_send(frame: &mut [u8]) -> bool {
++    if InterfaceType::Station.link_state() != LinkState::Up || !InterfaceType::Station.can_send() {
++        return false;
++    }
++    InterfaceType::Station.increase_in_flight_counter();
++    #[cfg(feature = "station-trace")]
++    if tracehook::now() != 0
++        && let Some((src, _, _, ack, win, payload, flags, _)) = trace_tcp(frame)
++    {
++        tracehook::ev(
++            tracehook::kind::TX_SEG,
++            src,
++            ack,
++            u32::from(win),
++            u32::from(payload) | u32::from(flags) << 16,
++        );
++    }
++    esp_wifi_send_data(wifi_interface_t_WIFI_IF_STA, frame);
++    true
++}
++
++/// Wake `waker` when a frame has been sent (there is room again). One registration, apart
++/// from the one the embassy-net driver uses.
++pub fn sta_tx_register_waker(waker: &core::task::Waker) {
++    STACK_TX_WAKER.register(waker)
++}
++
++static STACK_TX_WAKER: AtomicWaker = AtomicWaker::new();
++
+ /// Wi-Fi interface mode.
+ #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+ #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+@@ -1439,7 +1687,11 @@
+     }
+ 
+     fn can_send(&self) -> bool {
+-        WIFI_TX_INFLIGHT.load(Ordering::SeqCst) < TX_QUEUE_SIZE.load(Ordering::Relaxed)
++        let can = WIFI_TX_INFLIGHT.load(Ordering::SeqCst) < TX_QUEUE_SIZE.load(Ordering::Relaxed);
++        if !can {
++            TX_QUEUE_FULL.fetch_add(1, Ordering::Relaxed);
++        }
++        can
+     }
+ 
+     fn increase_in_flight_counter(&self) {
+@@ -1994,6 +2246,14 @@
+         // fail if we are in an interrupt-free context.
+         let buffer = data.as_slice_mut();
+         dump_packet_info(buffer);
++        #[cfg(feature = "station-trace")]
++        rxhold::took();
++        #[cfg(feature = "station-trace")]
++        if tracehook::now() != 0 {
++            if let Some((_, dst, seq, _, _, payload, _, _)) = trace_tcp(buffer) {
++                tracehook::ev(tracehook::kind::RX_INGEST, dst, seq, u32::from(payload), 0);
++            }
++        }
+ 
+         f(buffer)
+     }
+@@ -2041,6 +2301,13 @@
+             || (interface == wifi_interface_t_WIFI_IF_AP
+                 && !matches!(access_point_state(), WifiAccessPointState::Started))
+         {
++            // The frame is dropped: give its in-flight slot back. `consume_token` has counted
++            // it, and no "tx done" will ever come for it; without this the counter never
++            // returns to 0 and after `tx_queue_size` such frames nothing is sent or received
++            // any more. (Fixed upstream by esp-rs/esp-hal#6721.)
++            decrement_inflight_counter();
++            TRANSMIT_WAKER.wake();
++            STACK_TX_WAKER.wake();
+             return;
+         }
+ 
+@@ -2091,12 +2358,7 @@
+ // (but 0.1 clashes with embassy-time-driver)
+ pub(crate) mod embassy_02 {
+     use embassy_net_driver_02::{
+-        Capabilities,
+-        Driver,
+-        HardwareAddress,
+-        LinkState,
+-        RxToken,
+-        TxToken,
++        Capabilities, Driver, HardwareAddress, LinkState, RxToken, TxToken,
+     };
+ 
+     use super::*;
+@@ -2174,12 +2436,7 @@
+ 
+ pub(crate) mod xarxa {
+     use xarxa_driver::{
+-        Capabilities,
+-        Driver,
+-        HardwareAddress,
+-        LinkState,
+-        NotSupported,
+-        PacketBuf,
++        Capabilities, Driver, HardwareAddress, LinkState, NotSupported, PacketBuf,
+         config::PACKET_BUF_SIZE,
+     };
+ 
+@@ -2733,6 +2990,8 @@
+ 
+             DATA_QUEUE_RX_AP.with(|queue| queue.change_capacity(config.rx_queue_size))?;
+             DATA_QUEUE_RX_STA.with(|queue| queue.change_capacity(config.rx_queue_size))?;
++            // (one slot more than the queue holds: a frame's slot is still taken while the
++            // stack looks at the frame it has just taken from the queue)
+ 
+             TX_QUEUE_SIZE.store(config.tx_queue_size, Ordering::Relaxed);
+ 
+--- a/esp-radio/src/wifi/os_adapter/mod.rs
++++ b/esp-radio/src/wifi/os_adapter/mod.rs
+@@ -430,10 +430,24 @@
+             task_func,
+             param,
+             prio,
+-            core_id,
++            // A thread the WiFi library asks for without naming a core is pinned to the first
++            // core: esp-rtos 0.4.0 must not have a thread that can move between the cores
++            // (esp-rs/esp-hal#6490: the switch runs on the outgoing thread's stack while the
++            // other core may already resume it there).
++            core_id.or(Some(0)),
+             stack_depth as usize,
+         );
+         *(task_handle as *mut usize) = task.as_ptr() as usize;
++        // (the thread that `wifi::rxpace` may hold)
++        crate::wifi::rxpace::task_created(task_name, task.as_ptr().cast());
++        #[cfg(feature = "station-trace")]
++        {
++            info!(
++                "wifi: the WiFi library's thread {:?} (priority {}, core {:?}, stack {})",
++                task_name, prio, core_id, stack_depth
++            );
++            crate::wifi::rxhold::task_created(task_name, task.as_ptr());
++        }
+ 
+         1
+     }
+--- a/esp-radio/src/wifi/ownrx.rs
++++ b/esp-radio/src/wifi/ownrx.rs
+@@ -0,0 +1,1620 @@
++//! The station's own receive path (ESP32): the MAC's receive descriptor ring is ours, and data
++//! frames from the access point go from the ring to the stack's queue without the WiFi
++//! library. Why: `docs/decisions/wifi-rx-ring.md`. The registers and descriptor layout used
++//! below were read from the disassembly of `libpp.a` (esp-wifi-sys-esp32 0.3.0) and confirmed
++//! on boards; register names follow esp32-open-mac.
++//!
++//! **What the library did per frame** (`wdevProcessRxSucDataAll` → `wDev_ProcessRxSucData` →
++//! `wDev_IndicateFrame` / `wDev_IndicateAmpdu`): allocate a buffer (`esf_buf_alloc`, a heap
++//! block under the allocator's lock), copy the frame out of the DMA buffer into it, give the
++//! descriptor back, queue the buffer for its thread with a second event (`lmacRxDone` →
++//! `pp_post`), then `ppRxPkt` → `sta_input`: reordering of a block-ack session, the CCMP
++//! replay check, 802.11 → Ethernet, the callback into esp-radio.
++//!
++//! **What this module does** (in the library's thread, on the receive event the interrupt
++//! posts; `blobpatch.rs` puts our functions in the library's place):
++//!
++//! * the ring: [`wDev_Rxbuf_Init`] makes `static_rx_buf_num` descriptors over one contiguous
++//!   block of internal RAM, so that a frame the MAC writes across two descriptors lies in one
++//!   piece; [`wDev_AppendRxBlocks`] (the library's slow path gives its descriptors back
++//!   through it) and our own frees put descriptors back in ring order, so that it stays so.
++//! * [`wdevProcessRxSucDataAll`]: walks the finished frames from the ring's head. A PPDU — one
++//!   frame, or an A-MPDU, which the MAC writes as a stream of `[4-byte header][MPDU]`
++//!   subframes — is parsed in place. A CCMP data frame from the access point to us (decrypted
++//!   by the MAC: its key is in the MAC's key table) is turned into an Ethernet frame in place
++//!   (14 bytes written over the end of its 802.11 and LLC headers), put in order (block-ack
++//!   reordering per TID), checked against replays (the packet number per TID), and queued for
++//!   the stack as a pointer into the ring. Everything else — management, control, EAPOL,
++//!   broadcast, unprotected, fragments, A-MSDU, errors — goes to the library's own
++//!   `wDev_ProcessRxSucData` as before (a frame inside an A-MPDU that is not ours is copied
++//!   into a library buffer the way `wDev_IndicateAmpdu` does it).
++//! * the stack frees a frame ([`free`]): its descriptors return to the ring.
++//! * backpressure: while the stack's queue has fewer than `rxpace::HOLD_MARGIN` places, the
++//!   ring is not drained; it fills, and the MAC stops acknowledging, so the access point keeps
++//!   the frames (as `rxpace` did by holding the whole library thread — sending goes on now).
++//!
++//! A frame is copied (into a block of the internal heap, as the library copies every frame)
++//! only when it spans the end of the ring or a gap in its order, or when the MAC has few
++//! descriptors left ([`COPY_BELOW`]).
++use core::{
++    ptr::null_mut,
++    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
++};
++
++use super::{
++    DATA_QUEUE_RX_STA, RX_HELD, RX_QUEUE_DROPPED, RX_QUEUE_PEAK, private::PacketBuffer, rx_room,
++    rxpace,
++};
++use crate::{hal::ram, sys::c_types::c_void};
++
++// ---- the WiFi library's symbols used here
++
++#[repr(C)]
++pub(crate) struct Desc {
++    /// `size:12 length:12 _:5 err_eof:1 eof:1 owner:1`
++    w0: u32,
++    buf: *mut u8,
++    next: *mut Desc,
++}
++
++/// The library's receive bookkeeping (first words; the rest is not ours).
++#[repr(C)]
++struct WDevCtrl {
++    /// The oldest descriptor the library has not looked at yet (the MAC's list starts here).
++    head: *mut Desc,
++    /// The last descriptor of the MAC's list.
++    tail: *mut Desc,
++    /// The descriptor array (the library's `wDev_Rxbuf_Deinit` frees it).
++    array: *mut Desc,
++}
++
++unsafe extern "C" {
++    static mut wDevCtrl: WDevCtrl;
++    /// The library's transmit/receive state; `+0x3c4`: the size of a receive buffer.
++    static pTxRx: *mut u8;
++    /// The library's build configuration; word 6: A-MSDU reception (larger buffers).
++    static g_wifi_menuconfig: [u32; 8];
++    fn wDev_ProcessRxSucData(eof: *mut Desc, count: u16, arg: u32);
++    fn wdev_csi_len_align(buf: *const u8) -> u16;
++    fn lmacRxDone(eb: *mut c_void);
++    fn lmacProcessRxSucData();
++    fn esf_buf_alloc(a: u32, typ: u32, size: u32) -> *mut c_void;
++    fn esf_buf_recycle(eb: *mut c_void);
++    fn pm_on_data_rx(ta: *const u8, ifidx: u32, ra: *const u8, flags: u32);
++    fn rc_get_trc(ifidx: u32, ta: *const u8) -> *mut c_void;
++    fn rcUpdateRxDone(trc: *mut c_void, rxctrl: *const u8);
++    fn blb_wifi_set_sta_key_internal(
++        alg: i32,
++        addr: *const u8,
++        key_idx: i32,
++        set_tx: i32,
++        seq: *const u8,
++        seq_len: usize,
++        key: *const u8,
++        key_len: usize,
++        key_flag: u32,
++    ) -> i32;
++}
++
++// ---- MAC registers (esp32-open-mac's names in brackets)
++
++const MAC: usize = 0x3FF7_3000;
++/// RX control: bit 0 reload the descriptor list (self-clearing), bit 31 RX enable [RX_CTRL].
++const RX_CTRL: usize = MAC + 0x084;
++/// The list's first descriptor [RX_DESCR_BASE].
++const RX_BASE: usize = MAC + 0x088;
++/// The descriptor the MAC fills next; reads 0x3FF0_0000 when it has run out [RX_DESCR_NEXT].
++const RX_NEXT: usize = MAC + 0x08c;
++/// The last descriptor the MAC finished [RX_DESCR_LAST].
++const RX_LAST: usize = MAC + 0x090;
++
++fn reg(a: usize) -> u32 {
++    // SAFETY: a register of the WiFi MAC
++    unsafe { (a as *const u32).read_volatile() }
++}
++
++fn reg_write(a: usize, v: u32) {
++    // SAFETY: a register of the WiFi MAC
++    unsafe { (a as *mut u32).write_volatile(v) }
++}
++
++const NULL_DESC: u32 = 0x3FF0_0000;
++
++// ---- knobs and counters
++
++/// The ring is ours (set by [`wDev_Rxbuf_Init`]).
++static ACTIVE: AtomicBool = AtomicBool::new(false);
++/// Below this many descriptors left to the MAC, descriptors held for [`SKIP_US`] are passed
++/// over by the ring's order, and a frame given back whose descriptor is next in that order
++/// wakes the library's thread at once to give it back (else that waits for the next receive
++/// event).
++pub static WAKE_BELOW: AtomicU32 = AtomicU32::new(8);
++/// With fewer descriptors than this left to the MAC, a frame is copied into a block of the
++/// internal heap (as the WiFi library copies every frame) and its descriptors are free at
++/// once: frames a reader holds never keep the MAC short (beacons included). 4: a third fewer
++/// copies than 6 with a ring of 16, the MAC never ran dry (`docs/decisions/wifi-rx-ring.md`).
++pub static COPY_BELOW: AtomicU32 = AtomicU32::new(4);
++/// A copy into the internal heap is made only while this many bytes stay free after it; below,
++/// the frame is dropped as when the heap has no block ([`RESERVE_DROPS`]): what the ring copies
++/// never takes the heap the WiFi library, TLS and the call need (0: no reserve).
++pub static COPY_RESERVE: AtomicU32 = AtomicU32::new(16 * 1024);
++/// With the MAC short of descriptors: a descriptor whose frame has been held this long, µs,
++/// is passed over by the ring's order (a younger one is waited for).
++pub static SKIP_US: AtomicU32 = AtomicU32::new(2_000);
++/// Descriptors of the ring (set before the controller starts; 0: the library's
++/// `static_rx_buf_num`, which its configuration check limits to 25).
++pub static RING_WANT: AtomicU32 = AtomicU32::new(0);
++/// How long a hole in a block-ack sequence is waited for, µs.
++pub static REORDER_TIMEOUT_US: AtomicU32 = AtomicU32::new(50_000);
++
++// (FRAMES, AMPDUS, COPIED_SHORT, RETRIES and DATA_SEEN count per frame for the bring-up
++// console only: `station-trace`; 0 in production)
++
++/// Data frames handed to the stack by the fast path.
++pub static FRAMES: AtomicU32 = AtomicU32::new(0);
++/// Of them, the ones copied into a block of the internal heap (not in one piece — across the
++/// ring's end or a descriptor passed over — or the MAC short: [`COPY_BELOW`]).
++pub static COPIED: AtomicU32 = AtomicU32::new(0);
++/// Frames dropped because the frames alive had reached the receive queue's capacity after a
++/// hold had run out (the last resort; counted in `RX_QUEUE_DROPPED` too).
++pub static DROPPED: AtomicU32 = AtomicU32::new(0);
++/// PPDUs handed to the library's own path.
++pub static SLOW: AtomicU32 = AtomicU32::new(0);
++/// Subframes of an A-MPDU handed to the library (copied into one of its buffers).
++pub static SLOW_SUB: AtomicU32 = AtomicU32::new(0);
++/// QoS data frames of the access point that went to the library (their places in the
++/// window are kept by placeholders).
++pub static SLOW_DATA: AtomicU32 = AtomicU32::new(0);
++/// Subframes of an A-MPDU received with an error (dropped).
++pub static ERRORS: AtomicU32 = AtomicU32::new(0);
++/// A-MPDUs seen.
++pub static AMPDUS: AtomicU32 = AtomicU32::new(0);
++/// Frames that waited for a hole in their block-ack sequence.
++pub static REORDERED: AtomicU32 = AtomicU32::new(0);
++/// Holes given up after [`REORDER_TIMEOUT_US`].
++pub static REORDER_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
++/// Frames dropped as duplicates (their place in the window taken).
++pub static DUPLICATES: AtomicU32 = AtomicU32::new(0);
++/// Windows started again after a window's worth of frames in a row behind them.
++pub static RESYNCS: AtomicU32 = AtomicU32::new(0);
++/// Frames behind the window (already handed up, or their hole given up), dropped.
++pub static LATE: AtomicU32 = AtomicU32::new(0);
++/// Frames dropped by the replay check (packet number not above the last one of its TID).
++pub static REPLAYS: AtomicU32 = AtomicU32::new(0);
++/// Block-ack requests of the access point to us seen.
++pub static BARS_SEEN: AtomicU32 = AtomicU32::new(0);
++/// Block-ack requests that moved a window.
++pub static BARS: AtomicU32 = AtomicU32::new(0);
++/// Frames dropped because the internal heap had no block for a copy.
++pub static NO_MEM: AtomicU32 = AtomicU32::new(0);
++/// Frames dropped instead of copied because the copy would have left less than
++/// [`COPY_RESERVE`] of the internal heap free.
++pub static RESERVE_DROPS: AtomicU32 = AtomicU32::new(0);
++/// Copies made because the MAC was short of descriptors ([`COPY_BELOW`]; of [`COPIED`]).
++pub static COPIED_SHORT: AtomicU32 = AtomicU32::new(0);
++/// Data frames to us that the access point sent again (retry bit).
++pub static RETRIES: AtomicU32 = AtomicU32::new(0);
++/// Data frames to us seen in the ring (of them [`RETRIES`] sent again).
++pub static DATA_SEEN: AtomicU32 = AtomicU32::new(0);
++/// Times a descriptor went back to a MAC that had run out of them.
++pub static MAC_DRY: AtomicU32 = AtomicU32::new(0);
++/// Copies of frames across the ring's end (of [`COPIED`]).
++pub static COPIED_WRAP: AtomicU32 = AtomicU32::new(0);
++/// Descriptors skipped by the ring's order while their frame was held ([`SKIP_US`]).
++pub static SKIPPED: AtomicU32 = AtomicU32::new(0);
++/// Frames given back that woke the library's thread.
++pub static WAKES: AtomicU32 = AtomicU32::new(0);
++/// The fewest descriptors the MAC had (whoever reads it may set it to `u32::MAX`).
++pub static RING_LEAST: AtomicU32 = AtomicU32::new(u32::MAX);
++/// Descriptors in the ring.
++pub static RING_SIZE: AtomicU32 = AtomicU32::new(0);
++/// Bytes per descriptor.
++pub static RING_BUF: AtomicU32 = AtomicU32::new(0);
++/// Pairwise keys installed (each resets the replay counters and the reorder windows).
++pub static KEYS: AtomicU32 = AtomicU32::new(0);
++
++/// Is the own receive path running?
++pub fn active() -> bool {
++    ACTIVE.load(Relaxed)
++}
++
++/// The clock of the library thread's work: read once per receive event (reading the ESP32's
++/// timer waits for it to latch: it showed in profiles with a read per frame and per window).
++static EVENT_NOW: AtomicU32 = AtomicU32::new(0);
++
++#[ram]
++fn ev_now() -> u32 {
++    EVENT_NOW.load(Relaxed)
++}
++
++/// µs from `since` to `now` (clock values of [`now`]); 0 if `since` is later — a start time is
++/// stored `| 1` (0 means "none"), one microsecond after the clock read in the same event. (As
++/// a plain `wrapping_sub` that read as 71 minutes: a reorder hole of the same receive event was
++/// given up at once, the access point's retry of the frame arrived "behind the window" and
++/// was dropped, and TCP had to send it again — 25–100 segments per MB on a weak link.)
++#[ram]
++fn elapsed(now: u32, since: u32) -> u32 {
++    let e = now.wrapping_sub(since);
++    if (e as i32) < 0 { 0 } else { e }
++}
++
++fn now() -> u32 {
++    esp_hal::time::Instant::now()
++        .duration_since_epoch()
++        .as_micros() as u32
++}
++
++// ---- state shared with the stack's task (frees) — everything else is the library thread's
++
++/// Descriptors referenced by frames not yet given back, per descriptor (frames are given back
++/// on either core: atomics, no lock).
++static REFS: [AtomicU32; MAX_DESC] = [const { AtomicU32::new(0) }; MAX_DESC];
++/// When each descriptor's frames were handed up (µs).
++static HANDED: [AtomicU32; MAX_DESC] = [const { AtomicU32::new(0) }; MAX_DESC];
++/// Descriptors processed and no longer referenced, not yet back in the MAC's list.
++static FREED: [AtomicU32; MAX_DESC / 32] = [const { AtomicU32::new(0) }; MAX_DESC / 32];
++
++/// Descriptors in the MAC's list (appended and not yet processed).
++static IN_LIST: AtomicU32 = AtomicU32::new(0);
++/// `Ring::next_rel`, readable by [`consumed`].
++static NEXT_REL: AtomicU32 = AtomicU32::new(0);
++/// A hold is on: µs when it began (0: none).
++static HELD_SINCE: AtomicU32 = AtomicU32::new(0);
++/// A pairwise key was installed: the library thread resets its per-TID state.
++static KEY_RESET: AtomicBool = AtomicBool::new(false);
++/// The access point's address (from the pairwise key), our address.
++static mut PEER: [u8; 6] = [0; 6];
++static mut OWN: [u8; 6] = [0; 6];
++
++/// The most descriptors a ring may have (the per-descriptor tables are static: 3 words each).
++const MAX_DESC: usize = 32;
++
++// ---- the ring
++
++struct Ring {
++    desc: *mut Desc,
++    buf: *mut u8,
++    n: usize,
++    b: usize,
++    /// The descriptor expected after the list's tail, in ring order.
++    next_rel: usize,
++}
++
++static mut RING: Ring = Ring {
++    desc: null_mut(),
++    buf: null_mut(),
++    n: 0,
++    b: 0,
++    next_rel: 0,
++};
++
++fn ring() -> &'static mut Ring {
++    // SAFETY: the ring is set up once, and its fields are used by the library thread only
++    unsafe { &mut *core::ptr::addr_of_mut!(RING) }
++}
++
++impl Ring {
++    fn index(&self, d: *const Desc) -> usize {
++        (d as usize - self.desc as usize) / core::mem::size_of::<Desc>()
++    }
++
++    fn at(&self, i: usize) -> *mut Desc {
++        // SAFETY: i < n
++        unsafe { self.desc.add(i) }
++    }
++
++    #[ram]
++    /// Back into the MAC's list, at its tail (the library's `wDev_AppendRxBlocks` for one
++    /// descriptor, without its canaries: our buffers are contiguous).
++    fn append(&mut self, i: usize) {
++        let d = self.at(i);
++        let b = self.b as u32;
++        // SAFETY: a descriptor of ours that the MAC does not own; the list's tail is linked
++        // with the MAC told to reload, interrupts off as the library does it
++        unsafe {
++            (*d).w0 = (1 << 31) | (b << 12) | b;
++            (*d).next = null_mut();
++            // (only this thread links descriptors into the list; the MAC follows `next`)
++            let ctrl = &mut *core::ptr::addr_of_mut!(wDevCtrl);
++            if ctrl.head.is_null() {
++                ctrl.head = d;
++                ctrl.tail = d;
++                reg_write(RX_BASE, d as u32);
++            } else {
++                (*ctrl.tail).next = d;
++                ctrl.tail = d;
++                reg_write(RX_CTRL, reg(RX_CTRL) | 1);
++            }
++            // the reload is quick; the library waits for it too
++            let mut spin = 100_000;
++            while reg(RX_CTRL) & 1 != 0 && spin > 0 {
++                spin -= 1;
++            }
++            // the MAC had run out of descriptors: start it again at the one after its last
++            if reg(RX_NEXT) == NULL_DESC {
++                MAC_DRY.fetch_add(1, Relaxed);
++                let last = (reg(RX_LAST) | NULL_DESC) as *mut Desc;
++                if last != d && !last.is_null() && dram(last as u32) {
++                    let next = (*last).next;
++                    if !next.is_null() {
++                        reg_write(RX_BASE, next as u32);
++                    }
++                }
++            }
++        }
++        IN_LIST.fetch_add(1, Relaxed);
++        self.set_next((i + 1) % self.n);
++    }
++
++    /// The descriptor that goes back next in ring order (also for [`consumed`], on either core).
++    fn set_next(&mut self, i: usize) {
++        self.next_rel = i;
++        NEXT_REL.store(i as u32, Relaxed);
++    }
++
++    /// Puts freed descriptors back in ring order, so that the buffers of consecutive
++    /// descriptors in the MAC's list follow each other in memory (a frame the MAC writes across
++    /// them lies in one piece). With fewer than [`WAKE_BELOW`] left to the MAC, a descriptor
++    /// whose frame has been held for [`SKIP_US`] is passed over (it comes back on the next lap;
++    /// a frame written across the jump is copied); a younger one is waited for.
++    #[ram]
++    fn release(&mut self) {
++        if self.n == 0 {
++            return;
++        }
++        let (want, skip, t) = (WAKE_BELOW.load(Relaxed), SKIP_US.load(Relaxed), ev_now());
++        for _ in 0..2 * self.n {
++            let i = self.next_rel;
++            if take_freed(i) {
++                self.append(i);
++                continue;
++            }
++            if IN_LIST.load(Relaxed) >= want || REFS[i].load(Relaxed) == 0 {
++                // enough with the MAC; or `i` is in the MAC's list (a lap), or being given back
++                // this moment
++                break;
++            }
++            // (a young one is waited for even with the MAC very short: its reader is about to
++            // give it back, and a descriptor passed over stays out until the next lap)
++            let age = elapsed(t, HANDED[i].load(Relaxed));
++            if age < skip {
++                wake_in(skip - age);
++                break;
++            }
++            SKIPPED.fetch_add(1, Relaxed);
++            self.set_next((i + 1) % self.n);
++        }
++    }
++}
++
++fn dram(a: u32) -> bool {
++    (0x3FFA_E000..0x4000_0000).contains(&a)
++}
++
++/// Marks descriptor `i` free (no frame references it any more).
++#[ram]
++fn set_freed(i: usize) {
++    FREED[i / 32].fetch_or(1 << (i % 32), Relaxed);
++}
++
++#[ram]
++fn is_freed(i: usize) -> bool {
++    FREED[i / 32].load(Relaxed) & (1 << (i % 32)) != 0
++}
++
++#[ram]
++fn take_freed(i: usize) -> bool {
++    FREED[i / 32].fetch_and(!(1 << (i % 32)), Relaxed) & (1 << (i % 32)) != 0
++}
++
++/// `ic_init`: the receive ring. One contiguous block of internal RAM, so that a frame the MAC
++/// writes across descriptors lies in one piece. Kept for the program's life (a later `init`
++/// with the same size takes it again): frames the stack still holds may point into it.
++#[unsafe(no_mangle)]
++unsafe extern "C" fn wDev_Rxbuf_Init(n: u32) -> i32 {
++    let ring = ring();
++    // the buffer size as the library has it (2212 B with A-MSDU reception)
++    unsafe {
++        if g_wifi_menuconfig[6] != 0 {
++            (pTxRx.add(0x3c4) as *mut u32).write(0x8a4);
++        }
++    }
++    let b = unsafe { (pTxRx.add(0x3c4) as *const u32).read() } as usize;
++    let n = match RING_WANT.load(Relaxed) {
++        0 => n as usize,
++        w => w as usize,
++    }
++    .clamp(2, MAX_DESC);
++    if ring.desc.is_null() || ring.n != n || ring.b != b {
++        let desc = unsafe { crate::compat::malloc::malloc_internal(n * 12) } as *mut Desc;
++        let buf = unsafe { crate::compat::malloc::malloc_internal(n * b) };
++        if desc.is_null() || buf.is_null() || !dram(buf as u32) || !dram(desc as u32) {
++            error!("own rx: no internal RAM for {} x {} B", n, b);
++            return 0x101;
++        }
++        ring.desc = desc;
++        ring.buf = buf;
++        ring.n = n;
++        ring.b = b;
++    }
++    for r in REFS.iter() {
++        r.store(0, Relaxed);
++    }
++    for f in FREED.iter() {
++        f.store(0, Relaxed);
++    }
++    for i in 0..n {
++        let d = ring.at(i);
++        // SAFETY: our descriptor array; the MAC does not run yet
++        unsafe {
++            (*d).w0 = (1 << 31) | ((b as u32) << 12) | b as u32;
++            (*d).buf = ring.buf.add(i * b);
++            (*d).next = if i + 1 < n {
++                ring.at(i + 1)
++            } else {
++                null_mut()
++            };
++        }
++    }
++    ring.set_next(0);
++    IN_LIST.store(n as u32, Relaxed);
++    HELD_SINCE.store(0, Relaxed);
++    RING_SIZE.store(n as u32, Relaxed);
++    RING_BUF.store(b as u32, Relaxed);
++    unsafe {
++        let ctrl = &mut *core::ptr::addr_of_mut!(wDevCtrl);
++        ctrl.head = ring.at(0);
++        ctrl.tail = ring.at(n - 1);
++        // (the library's `wDev_Rxbuf_Deinit` would free this; ours does not)
++        ctrl.array = ring.desc;
++        // byte 48: promiscuous reception off, as the library's init leaves it
++        (core::ptr::addr_of_mut!(wDevCtrl) as *mut u8)
++            .add(48)
++            .write_volatile(0);
++        OWN = super::InterfaceType::Station.mac_address();
++    }
++    reset_tids();
++    wake_init();
++    ACTIVE.store(true, Relaxed);
++    info!("own rx: ring of {} x {} B at {:#x}", n, b, ring.buf as u32);
++    0
++}
++
++/// `ic_deinit`: the ring stays (see [`wDev_Rxbuf_Init`]); frames waiting for a hole are freed.
++#[unsafe(no_mangle)]
++unsafe extern "C" fn wDev_Rxbuf_Deinit() {
++    ACTIVE.store(false, Relaxed);
++    flush_all();
++    unsafe {
++        let ctrl = &mut *core::ptr::addr_of_mut!(wDevCtrl);
++        ctrl.head = null_mut();
++        ctrl.array = null_mut();
++    }
++}
++
++/// The library gives descriptors back (`wDev_DiscardFrame` after its copy; never anything
++/// else here): the chain `first..=last`. They go back into the MAC's list in ring order, by
++/// [`Ring::release`].
++#[unsafe(no_mangle)]
++unsafe extern "C" fn wDev_AppendRxBlocks(first: *mut Desc, last: *mut Desc, _count: u16) {
++    let ring = ring();
++    let mut d = first;
++    while !d.is_null() {
++        set_freed(ring.index(d));
++        if d == last {
++            break;
++        }
++        // SAFETY: a chain of our descriptors
++        d = unsafe { (*d).next };
++    }
++}
++
++/// The receive event of the library's thread (posted by the MAC interrupt,
++/// `lmacProcessRxSucData`; `arg` is the MAC time then, which the library keeps with a frame).
++#[unsafe(no_mangle)]
++#[ram]
++unsafe extern "C" fn wdevProcessRxSucDataAll(arg: u32) {
++    EVENT_NOW.store(now(), Relaxed);
++    let ring = ring();
++    if KEY_RESET.swap(false, Relaxed) {
++        reset_tids();
++    }
++    ring.release();
++    let margin = rxpace::HOLD_MARGIN.load(Relaxed);
++    let cap = DATA_QUEUE_RX_STA.with(|queue| queue.cap());
++    let mut processed = false;
++    loop {
++        // SAFETY: the library's bookkeeping, used by its thread (this one)
++        let head = unsafe { (*core::ptr::addr_of!(wDevCtrl)).head };
++        if head.is_null() {
++            break;
++        }
++        let last = (reg(RX_LAST) | NULL_DESC) as *mut Desc;
++        // the frame's descriptors: up to the one with `eof`
++        let (mut d, mut count) = (head, 1u16);
++        let complete = loop {
++            // SAFETY: a descriptor of the list
++            let w0 = unsafe { core::ptr::addr_of!((*d).w0).read_volatile() };
++            if w0 & (1 << 30) != 0 {
++                break true;
++            }
++            if d == last {
++                break false;
++            }
++            d = unsafe { (*d).next };
++            if d.is_null() {
++                break false;
++            }
++            count += 1;
++        };
++        if !complete {
++            break;
++        }
++        // backpressure: leave the frame in the ring while the stack's queue is short of room,
++        // or the frames alive have reached the queue's capacity — the ring fills and the MAC
++        // stops acknowledging
++        if margin != 0 && hold_wanted(margin, cap) {
++            let t = ev_now();
++            let since = HELD_SINCE.load(Relaxed);
++            if since == 0 {
++                HELD_SINCE.store(t | 1, Relaxed);
++                wake_in(rxpace::HOLD_LIMIT_US.load(Relaxed));
++                rxpace::HOLDS.fetch_add(1, Relaxed);
++                break;
++            }
++            let limit = rxpace::HOLD_LIMIT_US.load(Relaxed);
++            if elapsed(t, since) < limit {
++                wake_in(limit - elapsed(t, since));
++                break;
++            }
++            // ran out of time: go on (what does not fit is dropped)
++            end_hold(t, true);
++        } else if HELD_SINCE.load(Relaxed) != 0 {
++            end_hold(ev_now(), false);
++        }
++        IN_LIST.fetch_sub(u32::from(count), Relaxed);
++        RING_LEAST.fetch_min(IN_LIST.load(Relaxed), Relaxed);
++        process(ring, head, d, count, arg, cap);
++        processed = true;
++        ring.release();
++        if d == last {
++            break;
++        }
++    }
++    reorder_timeouts();
++    if processed {
++        ring.release();
++    }
++}
++
++// ---- a timer that wakes the library thread when a hold or a reorder hole runs out of time
++// (no frame may arrive meanwhile: a held ring is full, and the MAC then receives nothing)
++
++static mut WAKE_TIMER: crate::sys::include::ets_timer = crate::sys::include::ets_timer {
++    next: null_mut(),
++    expire: 0,
++    period: 0,
++    func: None,
++    priv_: null_mut(),
++};
++/// When the armed timer fires (µs, `now()`; 0: not armed).
++static WAKE_AT: AtomicU32 = AtomicU32::new(0);
++
++unsafe extern "C" fn wake_cb(_: *mut c_void) {
++    WAKE_AT.store(0, Relaxed);
++    // posts the receive event with the MAC time, as the interrupt does
++    unsafe { lmacProcessRxSucData() };
++}
++
++fn wake_init() {
++    let t = core::ptr::addr_of_mut!(WAKE_TIMER);
++    // SAFETY: our timer, set up once before the receive path runs
++    if unsafe { (*t).priv_.is_null() } {
++        crate::compat::timer_compat::compat_timer_setfn(t, wake_cb, null_mut());
++    }
++}
++
++/// Wakes the library thread `us` from now, unless it is already woken earlier.
++fn wake_in(us: u32) {
++    let t = core::ptr::addr_of_mut!(WAKE_TIMER);
++    // SAFETY: set up by `wake_init`
++    if unsafe { (*t).priv_.is_null() } {
++        return;
++    }
++    let now = ev_now();
++    let at = now.wrapping_add(us) | 1;
++    let armed = WAKE_AT.load(Relaxed);
++    if armed != 0 && (armed.wrapping_sub(now) as i32) > 0 && (armed.wrapping_sub(at) as i32) <= 0 {
++        return;
++    }
++    WAKE_AT.store(at, Relaxed);
++    crate::compat::timer_compat::compat_timer_arm_us(t, us.max(100), false);
++}
++
++/// Hold the ring? (as `rxpace` holds the library's thread when the WiFi library's receive path
++/// is used)
++fn hold_wanted(margin: usize, cap: usize) -> bool {
++    rx_room() < margin || RX_HELD.load(Relaxed) >= cap
++}
++
++fn end_hold(t: u32, fallback: bool) {
++    let since = HELD_SINCE.swap(0, Relaxed);
++    if since == 0 {
++        return;
++    }
++    let us = elapsed(t, since);
++    rxpace::HOLD_US_TOTAL.fetch_add(us, Relaxed);
++    rxpace::HOLD_US_MAX.fetch_max(us, Relaxed);
++    if fallback {
++        rxpace::HOLD_FALLBACKS.fetch_add(1, Relaxed);
++    }
++}
++
++/// A frame was given back: if a hold no longer needs to go on (or has run out of time), or
++/// freed descriptors wait while the MAC runs short, the library's thread is woken.
++#[ram]
++pub(crate) fn consumed() {
++    if !active() {
++        return;
++    }
++    let since = HELD_SINCE.load(Relaxed);
++    let wake = (since != 0
++        && (rx_room() >= rxpace::HOLD_MARGIN.load(Relaxed)
++            || elapsed(now(), since) >= rxpace::HOLD_LIMIT_US.load(Relaxed)))
++        || IN_LIST.load(Relaxed) < WAKE_BELOW.load(Relaxed)
++            && (SKIP_US.load(Relaxed) == 0 || is_freed(NEXT_REL.load(Relaxed) as usize));
++    if wake {
++        WAKES.fetch_add(1, Relaxed);
++        // posts the receive event with the MAC time, as the interrupt does
++        unsafe { lmacProcessRxSucData() };
++    }
++}
++
++// ---- one PPDU
++
++/// The bytes of a PPDU: its descriptors' buffers, in list order.
++struct Stream {
++    segs: [(*mut u8, usize); 16],
++    first: [usize; 16],
++    n: usize,
++    len: usize,
++}
++
++impl Stream {
++    /// Where stream offset `o` lies: (segment, offset in it).
++    #[ram]
++    fn find(&self, o: usize) -> Option<(usize, usize)> {
++        let mut base = 0;
++        for s in 0..self.n {
++            if o < base + self.segs[s].1 {
++                return Some((s, o - base));
++            }
++            base += self.segs[s].1;
++        }
++        None
++    }
++
++    /// `[o, o + n)` if it lies in one segment (nearly always: the read is then a word access).
++    #[ram]
++    fn at(&self, o: usize, n: usize) -> Option<*mut u8> {
++        // (the common case: the whole PPDU in the first segment)
++        if o + n <= self.segs[0].1 {
++            // SAFETY: inside segment 0
++            return Some(unsafe { self.segs[0].0.add(o) });
++        }
++        let (s, k) = self.find(o)?;
++        // SAFETY: inside segment s
++        (k + n <= self.segs[s].1).then(|| unsafe { self.segs[s].0.add(k) })
++    }
++
++    #[ram]
++    fn byte(&self, o: usize) -> u8 {
++        match self.at(o, 1) {
++            // SAFETY: inside a segment
++            Some(p) => unsafe { *p },
++            None => 0,
++        }
++    }
++
++    #[ram]
++    fn u16(&self, o: usize) -> u16 {
++        match self.at(o, 2) {
++            // SAFETY: two bytes inside a segment
++            Some(p) => unsafe { (p as *const u16).read_unaligned() },
++            None => u16::from_le_bytes([self.byte(o), self.byte(o + 1)]),
++        }
++    }
++
++    #[ram]
++    fn u32(&self, o: usize) -> u32 {
++        match self.at(o, 4) {
++            // SAFETY: four bytes inside a segment
++            Some(p) => unsafe { (p as *const u32).read_unaligned() },
++            None => u32::from_le_bytes([
++                self.byte(o),
++                self.byte(o + 1),
++                self.byte(o + 2),
++                self.byte(o + 3),
++            ]),
++        }
++    }
++
++    /// The six bytes at `o` as (low word, high half-word): a MAC address compared by words.
++    #[ram]
++    fn mac(&self, o: usize) -> (u32, u16) {
++        (self.u32(o), self.u16(o + 4))
++    }
++
++    /// `[o, o + len)` as one piece of memory, if it is one: (pointer, first segment, segments).
++    #[ram]
++    fn piece(&self, o: usize, len: usize) -> Option<(*mut u8, usize, usize)> {
++        let (s0, k0) = self.find(o)?;
++        let (s1, _) = self.find(o + len - 1)?;
++        for s in s0..s1 {
++            // SAFETY: pointer arithmetic on our buffers
++            if unsafe { self.segs[s].0.add(self.segs[s].1) } != self.segs[s + 1].0 {
++                return None;
++            }
++        }
++        // SAFETY: inside segment s0
++        Some((unsafe { self.segs[s0].0.add(k0) }, s0, s1 - s0 + 1))
++    }
++
++    fn copy_out(&self, o: usize, dst: &mut [u8]) {
++        let Some((mut s, mut k)) = self.find(o) else {
++            return;
++        };
++        let mut done = 0;
++        while done < dst.len() && s < self.n {
++            let n = (self.segs[s].1 - k).min(dst.len() - done);
++            // SAFETY: inside segment s
++            unsafe {
++                core::ptr::copy_nonoverlapping(self.segs[s].0.add(k), dst.as_mut_ptr().add(done), n)
++            };
++            done += n;
++            s += 1;
++            k = 0;
++        }
++    }
++
++    #[ram]
++    fn write_u16(&self, o: usize, v: u16) {
++        for (k, b) in v.to_le_bytes().into_iter().enumerate() {
++            if let Some(p) = self.at(o + k, 1) {
++                // SAFETY: inside a segment of our buffers
++                unsafe { *p = b };
++            }
++        }
++    }
++
++    #[ram]
++    fn write_u32(&self, o: usize, v: u32) {
++        match self.at(o, 4) {
++            // SAFETY: four bytes inside a segment of our buffers
++            Some(p) => unsafe { (p as *mut u32).write_unaligned(v) },
++            None => {
++                self.write_u16(o, v as u16);
++                self.write_u16(o + 2, (v >> 16) as u16);
++            }
++        }
++    }
++}
++
++/// Our address and the access point's, as (low word, high half-word).
++fn own_mac() -> (u32, u16) {
++    // SAFETY: written at ring init (this thread reads)
++    let a = unsafe { OWN };
++    (
++        u32::from_le_bytes([a[0], a[1], a[2], a[3]]),
++        u16::from_le_bytes([a[4], a[5]]),
++    )
++}
++
++fn peer_mac() -> (u32, u16) {
++    // SAFETY: written at key install (a byte copy; this thread reads)
++    let a = unsafe { PEER };
++    (
++        u32::from_le_bytes([a[0], a[1], a[2], a[3]]),
++        u16::from_le_bytes([a[4], a[5]]),
++    )
++}
++
++#[ram]
++fn process(ring: &mut Ring, head: *mut Desc, eof: *mut Desc, count: u16, arg: u32, cap: usize) {
++    // SAFETY: the frame's descriptors, finished by the MAC
++    let rx = unsafe { (*head).buf };
++    let w1 = unsafe { (rx.add(4) as *const u32).read() };
++    let promisc = unsafe {
++        (core::ptr::addr_of!(wDevCtrl) as *const u8)
++            .add(48)
++            .read_volatile()
++    };
++    let csi = unsafe { wdev_csi_len_align(rx) };
++    // nothing special on (sniffer, CSI)
++    let plain = promisc == 0 && csi == 0 && usize::from(count) <= 16;
++    if !plain {
++        slow(ring, head, eof, count, arg);
++        return;
++    }
++    // the stream of the PPDU
++    let mut st = Stream {
++        segs: [(null_mut(), 0); 16],
++        first: [0; 16],
++        n: 0,
++        len: 0,
++    };
++    let mut d = head;
++    loop {
++        // SAFETY: the chain head..=eof
++        let (w, buf) = unsafe { (core::ptr::addr_of!((*d).w0).read_volatile(), (*d).buf) };
++        let len = ((w >> 12) & 0xfff) as usize;
++        st.segs[st.n] = (buf, len);
++        st.first[st.n] = ring.index(d);
++        st.n += 1;
++        st.len += len;
++        if d == eof {
++            break;
++        }
++        d = unsafe { (*d).next };
++    }
++    let (own, peer) = (own_mac(), peer_mac());
++    let agg = w1 & (1 << 27) != 0;
++    // (bit 28 of word 0 of the receive control, the MAC's address filter for the station's
++    // interface, is not relied on: the addresses of every MPDU are checked below)
++    #[cfg(feature = "station-trace")]
++    count_retries(&st, agg, own);
++    if !agg {
++        // one MPDU at 28; word 6 is its header (length incl. MIC and FCS, state in byte 3)
++        let hdr = st.u32(24);
++        if !mpdu_is_ours(&st, 28, hdr, own, peer) {
++            peek_control(&st, 28, hdr);
++            gap_if_data(&st, 28);
++            slow(ring, head, eof, count, arg);
++            return;
++        }
++    }
++    // SAFETY: the library's bookkeeping, used by its thread (this one): the frame leaves the list
++    unsafe {
++        let ctrl = &mut *core::ptr::addr_of_mut!(wDevCtrl);
++        ctrl.head = (*eof).next;
++        (*eof).next = null_mut();
++    }
++    let mut refs = [0u8; 16];
++    let mut out: [Option<Rx>; 16] = [const { None }; 16];
++    let mut outs = 0;
++    // subframes: [header][MPDU], each padded to 4 bytes; the first header is word 6
++    let mut o = 24;
++    let mut ppdu_trc = false;
++    #[cfg(feature = "station-trace")]
++    if agg {
++        AMPDUS.fetch_add(1, Relaxed);
++    }
++    while o + 4 + 24 <= st.len {
++        let hdr = st.u32(o);
++        let sig_len = (hdr & 0xfff) as usize;
++        if sig_len < 28 || sig_len > 1599 {
++            break;
++        }
++        let prot = st.u16(o + 4) & 0x4000 != 0;
++        // what the MAC stored: header word and MPDU without FCS (and without MIC if it decrypted)
++        let stored = sig_len - if prot { 8 } else { 0 };
++        if o + stored > st.len {
++            break;
++        }
++        if !ppdu_trc {
++            ppdu_trc = true;
++            // the library's per-frame bookkeeping for a data PPDU from the access point
++            unsafe {
++                let ta = core::ptr::addr_of!(PEER).cast::<u8>();
++                let trc = rc_get_trc(0, ta);
++                if !trc.is_null() {
++                    rcUpdateRxDone(trc, rx);
++                }
++            }
++        }
++        if mpdu_is_ours(&st, o + 4, hdr, own, peer) {
++            if let Some(f) = take(&st, o, hdr, cap, &mut refs) {
++                if outs < out.len() {
++                    out[outs] = Some(f);
++                    outs += 1;
++                }
++            }
++        } else if agg {
++            gap_if_data(&st, o + 4);
++            slow_sub(&st, rx, o, hdr, arg);
++        }
++        o += (stored + 3) & !3;
++        if !agg {
++            break;
++        }
++    }
++    // descriptors no frame holds are free; the others when their frames are given back
++    // (the frames are not visible to anybody before `reorder` below)
++    let t = ev_now();
++    for s in 0..st.n {
++        HANDED[st.first[s]].store(t, Relaxed);
++        REFS[st.first[s]].store(u32::from(refs[s]), Relaxed);
++        if refs[s] == 0 {
++            set_freed(st.first[s]);
++        }
++    }
++    for f in out.iter_mut().take(outs) {
++        if let Some(f) = f.take() {
++            reorder(f);
++        }
++    }
++}
++
++/// Data frames to us that the access point sent again (retry bit), in every subframe of the
++/// PPDU (bring-up: `station-trace`; a pass over every PPDU's subframes only to count).
++#[cfg(feature = "station-trace")]
++fn count_retries(st: &Stream, agg: bool, own: (u32, u16)) {
++    let mut o = 24;
++    while o + 4 + 24 <= st.len {
++        let hdr = st.u32(o);
++        let sig_len = (hdr & 0xfff) as usize;
++        if sig_len < 28 || sig_len > 1599 {
++            break;
++        }
++        let fc = st.u16(o + 4);
++        if fc & 0x000c == 0x0008 && st.mac(o + 8) == own {
++            DATA_SEEN.fetch_add(1, Relaxed);
++            if fc & 0x0800 != 0 {
++                RETRIES.fetch_add(1, Relaxed);
++            }
++        }
++        o += (sig_len - if fc & 0x4000 != 0 { 8 } else { 0 } + 3) & !3;
++        if !agg {
++            break;
++        }
++    }
++}
++
++/// The library's path for a whole PPDU (it copies, then gives the descriptors back through
++/// [`wDev_AppendRxBlocks`]).
++fn slow(_ring: &mut Ring, _head: *mut Desc, eof: *mut Desc, count: u16, arg: u32) {
++    SLOW.fetch_add(1, Relaxed);
++    // SAFETY: the library's own function for the frame at the list's head
++    unsafe { wDev_ProcessRxSucData(eof, count, arg) };
++}
++
++/// A subframe of an A-MPDU that is not for the fast path (EAPOL, say): copied into a buffer
++/// of the library and queued for its thread, as `wDev_IndicateAmpdu` does it.
++fn slow_sub(st: &Stream, rx: *const u8, o: usize, hdr: u32, arg: u32) {
++    let sig_len = (hdr & 0xfff) as usize;
++    let prot = st.u16(o + 4) & 0x4000 != 0;
++    let stored = sig_len - if prot { 8 } else { 0 };
++    if hdr >> 24 != 0 {
++        // received with an error (the library drops these as well, or reports a MIC failure
++        // of TKIP, which a CCMP network does not use)
++        ERRORS.fetch_add(1, Relaxed);
++        return;
++    }
++    SLOW_SUB.fetch_add(1, Relaxed);
++    // SAFETY: the library's allocator and buffer layout (`esf_buf`: +4 its descriptor, whose
++    // +4 is the buffer; +44 the receive info), as `wDev_IndicateAmpdu` fills them
++    unsafe {
++        let eb = esf_buf_alloc(0, 7, ((sig_len + 28) & 0xfff) as u32);
++        if eb.is_null() {
++            return;
++        }
++        let edesc = *(eb.cast::<u8>().add(4) as *const *mut Desc);
++        let dst = (*edesc).buf;
++        core::ptr::copy_nonoverlapping(rx, dst, 24);
++        let dst = core::slice::from_raw_parts_mut(dst.add(24), stored);
++        st.copy_out(o, dst);
++        let info = *(eb.cast::<u8>().add(44) as *const *mut u8);
++        (info.add(4) as *mut u32).write(arg);
++        let ctrl = core::ptr::addr_of!(wDevCtrl) as *const u8;
++        *info.add(8) = *ctrl.add(44);
++        *info.add(9) = *ctrl.add(45);
++        let w = info as *mut u32;
++        w.write(w.read() | 16);
++        let rxw0 = (rx as *const u32).read();
++        if rxw0 & 0x7000_0000 != 0 {
++            lmacRxDone(eb);
++        } else {
++            esf_buf_recycle(eb);
++        }
++    }
++}
++
++/// Is the MPDU at stream offset `m` (header word `hdr`) a frame for the fast path: CCMP data
++/// from the access point to us, decrypted by the MAC without error, one TID, not fragmented,
++/// not an A-MSDU, LLC/SNAP, not EAPOL?
++#[ram]
++fn mpdu_is_ours(st: &Stream, m: usize, hdr: u32, own: (u32, u16), peer: (u32, u16)) -> bool {
++    if hdr >> 24 != 0 {
++        return false;
++    }
++    let fc = st.u16(m);
++    // data (type 2), from DS only, protected, no more-fragments
++    if fc & 0x000c != 0x0008 || (fc >> 8) & 0x03 != 0x02 || fc & 0x4000 == 0 || fc & 0x0400 != 0 {
++        return false;
++    }
++    let subtype = (fc >> 4) & 0xf;
++    // data or QoS data (no null functions)
++    if subtype != 0 && subtype != 8 {
++        return false;
++    }
++    let qos = subtype == 8;
++    let mut hl = 24;
++    if qos {
++        let qc = st.u16(m + 24);
++        if qc & 0x80 != 0 || qc & 0xf > 7 {
++            return false;
++        }
++        hl = if fc & 0x8000 != 0 { 30 } else { 26 };
++    }
++    if st.u16(m + 22) & 0xf != 0 || st.mac(m + 4) != own || st.mac(m + 10) != peer {
++        return false;
++    }
++    // CCMP header with the extended IV, key 0
++    let kb = st.byte(m + hl + 3);
++    if kb & 0x20 == 0 || kb >> 6 != 0 {
++        return false;
++    }
++    let sig_len = (hdr & 0xfff) as usize;
++    let llc = m + hl + 8;
++    // the stored MPDU without MIC and FCS ends at m + sig_len - 12
++    if llc + 8 > m + sig_len - 12 {
++        return false;
++    }
++    // AA AA 03 00 00 00, and a type that is not EAPOL (88 8E)
++    st.u32(llc) == 0x0003_aaaa && st.u16(llc + 4) == 0 && st.u16(llc + 6) != 0x8e88
++}
++
++/// A frame for the stack.
++struct Rx {
++    ptr: *mut u8,
++    len: u16,
++    /// `eb` of its `PacketBuffer`: the descriptors it holds (see [`tag`]), or null (a copy).
++    eb: *mut c_void,
++    tid: u8,
++    sn: u16,
++    pn: u64,
++    retry: bool,
++}
++
++/// `eb` of a frame in the ring: bit 0 set, bits 1..8 its first descriptor, 9..12 their number - 1.
++fn tag(first: usize, n: usize) -> *mut c_void {
++    (1 | (first << 1) | ((n - 1) << 9)) as *mut c_void
++}
++
++/// Is `eb` a frame of ours (in the ring)?
++#[ram]
++pub(crate) fn is_ours(eb: *mut c_void) -> bool {
++    eb as usize & 1 != 0
++}
++
++/// Takes the MPDU of the subframe at `o`: Ethernet header written in place, a pointer into the
++/// ring (its descriptors counted in `refs`) or a copy into a block of the internal heap (not in
++/// one piece, or the MAC short of descriptors: [`COPY_BELOW`]). Counted as a frame
++/// alive (`RX_HELD`); when those have reached the queue's capacity (a hold ran out of time) it is
++/// dropped — the last resort — and only its place in the reorder window is kept.
++#[ram]
++fn take(st: &Stream, o: usize, hdr: u32, cap: usize, refs: &mut [u8; 16]) -> Option<Rx> {
++    let m = o + 4;
++    let sig_len = (hdr & 0xfff) as usize;
++    let fc = st.u16(m);
++    let qos = (fc >> 4) & 0x8 != 0;
++    let hl = if qos {
++        if fc & 0x8000 != 0 { 30 } else { 26 }
++    } else {
++        24
++    };
++    let tid = if qos { (st.u16(m + 24) & 0x7) as u8 } else { 8 };
++    let sn = st.u16(m + 22) >> 4;
++    let retry = fc & 0x0800 != 0;
++    let c = m + hl;
++    // the library's power-save bookkeeping for a data frame (`ppRxProtoProc`)
++    if let (Some(ta), Some(ra)) = (st.at(m + 10, 6), st.at(m + 4, 6)) {
++        unsafe { pm_on_data_rx(ta, 0, ra, u32::from((fc >> 8) as u8)) };
++    }
++    if RX_HELD.load(Relaxed) >= cap {
++        DROPPED.fetch_add(1, Relaxed);
++        RX_QUEUE_DROPPED.fetch_add(1, Relaxed);
++        return Some(Rx {
++            ptr: null_mut(),
++            len: 0,
++            eb: null_mut(),
++            tid,
++            sn,
++            pn: 0,
++            retry,
++        });
++    }
++    let pn = u64::from(st.u16(c)) | u64::from(st.u32(c + 4)) << 16;
++    // the Ethernet header goes over the end of the CCMP header and the LLC/SNAP header:
++    // destination (address 1), source (address 3), the SNAP type, read before writing
++    let (d0, d1) = st.mac(m + 4);
++    let (s0, s1) = st.mac(m + 16);
++    let typ = st.u16(c + 8 + 6);
++    let start = c + 8 + 8 - 14;
++    st.write_u32(start, d0);
++    st.write_u16(start + 4, d1);
++    st.write_u16(start + 6, s0 as u16);
++    st.write_u16(start + 8, (s0 >> 16) as u16);
++    st.write_u16(start + 10, s1);
++    st.write_u16(start + 12, typ);
++    let end = m + sig_len - 12;
++    let len = end - start;
++    let short = IN_LIST.load(Relaxed) < COPY_BELOW.load(Relaxed);
++    let piece = if short { None } else { st.piece(start, len) };
++    let (ptr, eb) = match piece {
++        Some((p, s0, ns)) => {
++            for r in refs.iter_mut().skip(s0).take(ns) {
++                *r += 1;
++            }
++            (p, tag(st.first[s0], ns))
++        }
++        None => {
++            // (the reserve: dropped, as without a block, rather than taking the heap that low)
++            // SAFETY: a query of the allocator
++            let free = unsafe { crate::compat::malloc::get_free_internal_heap_size() };
++            let reserved = free < COPY_RESERVE.load(Relaxed) as usize + len;
++            // SAFETY: the internal heap, as the library's own receive buffers
++            let p = if reserved {
++                null_mut()
++            } else {
++                unsafe { crate::compat::malloc::malloc_internal(len) }
++            };
++            if p.is_null() {
++                // dropped, its place kept in the reorder window (TCP asks for it again)
++                if reserved {
++                    RESERVE_DROPS.fetch_add(1, Relaxed);
++                } else {
++                    NO_MEM.fetch_add(1, Relaxed);
++                }
++                return Some(Rx {
++                    ptr: null_mut(),
++                    len: 0,
++                    eb: null_mut(),
++                    tid,
++                    sn,
++                    pn: 0,
++                    retry,
++                });
++            }
++            COPIED.fetch_add(1, Relaxed);
++            if short {
++                #[cfg(feature = "station-trace")]
++                COPIED_SHORT.fetch_add(1, Relaxed);
++            } else if st.first[..st.n].contains(&(ring().n - 1)) && st.first[..st.n].contains(&0) {
++                COPIED_WRAP.fetch_add(1, Relaxed);
++            }
++            // SAFETY: a block of `len` bytes, ours until the frame is given back
++            let dst = unsafe { core::slice::from_raw_parts_mut(p, len) };
++            st.copy_out(start, dst);
++            (p, (1 | COPY_TAG) as *mut c_void)
++        }
++    };
++    let held = RX_HELD.fetch_add(1, Relaxed) + 1;
++    RX_QUEUE_PEAK.fetch_max(held, Relaxed);
++    Some(Rx {
++        ptr,
++        len: len as u16,
++        eb,
++        tid,
++        sn,
++        pn,
++        retry,
++    })
++}
++
++/// `eb` of a frame copied into a heap block: [`tag`]'s bit 0 and this bit.
++const COPY_TAG: usize = 1 << 13;
++
++/// A frame of ours is given back (`rx_release`): its descriptors may go back into the ring, or
++/// its copy's block goes back to the heap. No lock of ours: the frame may be given back on
++/// either core.
++#[ram]
++pub(crate) fn free(buffer: *mut c_void, eb: *mut c_void) {
++    let t = eb as usize;
++    if t & COPY_TAG != 0 {
++        // SAFETY: the block `take` allocated for this frame
++        unsafe { crate::compat::malloc::free(buffer.cast()) };
++        return;
++    }
++    let first = (t >> 1) & 0xff;
++    let n = ((t >> 9) & 0xf) + 1;
++    let ring_n = ring().n;
++    for k in 0..n {
++        let i = (first + k) % ring_n;
++        if REFS[i].fetch_sub(1, Relaxed) == 1 {
++            set_freed(i);
++        }
++    }
++}
++
++// ---- block-ack reordering and the replay check, per TID (8: frames without QoS)
++
++const WIN: usize = 64;
++
++struct Tid {
++    init: bool,
++    head: u16,
++    held: u8,
++    since: u32,
++    last_pn: u64,
++    pn_known: bool,
++    last_sn: u16,
++    /// Frames in a row that were behind the window.
++    behind: u8,
++    slots: [Option<Rx>; WIN],
++}
++
++static mut TIDS: [Option<alloc::boxed::Box<Tid>>; 9] = [const { None }; 9];
++
++fn tids() -> &'static mut [Option<alloc::boxed::Box<Tid>>; 9] {
++    // SAFETY: used by the library thread only
++    unsafe { &mut *core::ptr::addr_of_mut!(TIDS) }
++}
++
++fn tid_state(t: usize) -> Option<&'static mut Tid> {
++    let slot = &mut tids()[t];
++    if slot.is_none() {
++        *slot = Some(alloc::boxed::Box::new(Tid {
++            init: false,
++            head: 0,
++            held: 0,
++            since: 0,
++            last_pn: 0,
++            // with a key installed the counter starts at 0; before, the first frame sets it
++            pn_known: KEYS.load(Relaxed) != 0,
++            last_sn: 0xffff,
++            behind: 0,
++            slots: [const { None }; WIN],
++        }));
++    }
++    slot.as_deref_mut()
++}
++
++/// A new key or association: windows start again, replay counters at 0.
++fn reset_tids() {
++    flush_all();
++    for t in tids().iter_mut().flatten() {
++        t.init = false;
++        t.last_pn = 0;
++        t.pn_known = KEYS.load(Relaxed) != 0;
++        t.last_sn = 0xffff;
++    }
++}
++
++/// Frames waiting in the reorder windows, all TIDs (the library thread's: a receive event with
++/// none skips the windows' timeouts).
++static REORDER_HELD: AtomicU32 = AtomicU32::new(0);
++
++/// Frees every frame waiting for a hole.
++fn flush_all() {
++    REORDER_HELD.store(0, Relaxed);
++    for t in tids().iter_mut().flatten() {
++        for s in t.slots.iter_mut() {
++            if let Some(f) = s.take() {
++                drop_rx(f);
++            }
++        }
++        t.held = 0;
++    }
++}
++
++fn drop_rx(f: Rx) {
++    if f.ptr.is_null() {
++        // a placeholder (`gap_if_data`)
++        return;
++    }
++    // a PacketBuffer frees its descriptors or its pool slot
++    drop(PacketBuffer {
++        buffer: f.ptr.cast(),
++        len: f.len,
++        eb: f.eb,
++        counted: true,
++    });
++}
++
++#[ram]
++fn reorder(f: Rx) {
++    let Some(t) = tid_state(usize::from(f.tid)) else {
++        drop_rx(f);
++        return;
++    };
++    if f.tid == 8 {
++        // no QoS: no block-ack session; a retry of the last frame is a duplicate
++        if f.retry && f.sn == t.last_sn {
++            DUPLICATES.fetch_add(1, Relaxed);
++            drop_rx(f);
++            return;
++        }
++        t.last_sn = f.sn;
++        deliver(t, f);
++        return;
++    }
++    if !t.init {
++        t.init = true;
++        t.head = f.sn;
++    }
++    let mut d = usize::from(f.sn.wrapping_sub(t.head) & 0xfff);
++    if d >= 2048 && t.behind as usize + 1 >= WIN {
++        // a window's worth in a row behind it: the access point's sequence went on without
++        // this window (frames of the TID took the library's path for a while — `ownrx off` —
++        // or a block-ack session restarted unseen); start again here rather than drop the TID's
++        // frames for good (the replay check still holds them to rising packet numbers)
++        RESYNCS.fetch_add(1, Relaxed);
++        advance(t, f.sn);
++        t.behind = 0;
++        d = 0;
++    }
++    if d >= 2048 {
++        // behind the window: seen or given up
++        t.behind = t.behind.saturating_add(1);
++        LATE.fetch_add(1, Relaxed);
++        drop_rx(f);
++        return;
++    }
++    t.behind = 0;
++    if d >= WIN {
++        // beyond the window: it moves so that this frame is its last
++        let to = f.sn.wrapping_sub(WIN as u16 - 1) & 0xfff;
++        advance(t, to);
++    }
++    let i = usize::from(f.sn) % WIN;
++    if t.slots[i].is_some() {
++        DUPLICATES.fetch_add(1, Relaxed);
++        drop_rx(f);
++        return;
++    }
++    if f.sn != t.head {
++        REORDERED.fetch_add(1, Relaxed);
++        if t.held == 0 {
++            t.since = ev_now() | 1;
++        }
++        t.held += 1;
++        REORDER_HELD.fetch_add(1, Relaxed);
++        t.slots[i] = Some(f);
++        return;
++    }
++    t.slots[i] = Some(f);
++    t.held += 1;
++    REORDER_HELD.fetch_add(1, Relaxed);
++    drain(t);
++}
++
++/// Hands up the frames from the window's start that have arrived.
++#[ram]
++fn drain(t: &mut Tid) {
++    loop {
++        let i = usize::from(t.head) % WIN;
++        let Some(f) = t.slots[i].take() else { break };
++        t.held -= 1;
++        REORDER_HELD.fetch_sub(1, Relaxed);
++        t.head = (t.head + 1) & 0xfff;
++        deliver(t, f);
++    }
++    if t.held != 0 {
++        t.since = ev_now() | 1;
++    }
++}
++
++/// Moves the window's start to `to`: what has arrived before it is handed up, holes are given up.
++#[ram]
++fn advance(t: &mut Tid, to: u16) {
++    while t.head != to {
++        let i = usize::from(t.head) % WIN;
++        if let Some(f) = t.slots[i].take() {
++            t.held -= 1;
++            REORDER_HELD.fetch_sub(1, Relaxed);
++            deliver(t, f);
++        }
++        t.head = (t.head + 1) & 0xfff;
++    }
++    drain(t);
++}
++
++fn reorder_timeouts() {
++    let limit = REORDER_TIMEOUT_US.load(Relaxed);
++    if REORDER_HELD.load(Relaxed) == 0 {
++        return;
++    }
++    let tnow = ev_now();
++    for t in tids().iter_mut().flatten() {
++        if t.held != 0 && elapsed(tnow, t.since) >= limit {
++            REORDER_TIMEOUTS.fetch_add(1, Relaxed);
++            // skip to the next frame that has arrived
++            let mut to = t.head;
++            for _ in 0..WIN {
++                if t.slots[usize::from(to) % WIN].is_some() {
++                    break;
++                }
++                to = (to + 1) & 0xfff;
++            }
++            advance(t, to);
++        }
++    }
++    // a hole still open: wake up when it runs out, even if no frame comes
++    for t in tids().iter().flatten() {
++        if t.held != 0 {
++            let el = elapsed(tnow, t.since);
++            wake_in(limit.saturating_sub(el));
++        }
++    }
++}
++
++/// In order: the replay check, then into the stack's queue.
++#[ram]
++fn deliver(t: &mut Tid, f: Rx) {
++    if f.ptr.is_null() {
++        // the place of a frame the library took: nothing to hand up
++        return;
++    }
++    if t.pn_known && f.pn <= t.last_pn {
++        REPLAYS.fetch_add(1, Relaxed);
++        drop_rx(f);
++        return;
++    }
++    t.last_pn = f.pn;
++    t.pn_known = true;
++    #[cfg(feature = "station-trace")]
++    FRAMES.fetch_add(1, Relaxed);
++    let packet = PacketBuffer {
++        buffer: f.ptr.cast(),
++        len: f.len,
++        eb: f.eb,
++        counted: true,
++    };
++    #[cfg(feature = "station-trace")]
++    super::rxhold::rx_frame(
++        // SAFETY: the frame, valid until its PacketBuffer is dropped
++        unsafe { core::slice::from_raw_parts(f.ptr, usize::from(f.len)) },
++    );
++    if let Err(p) = DATA_QUEUE_RX_STA.with(|queue| queue.push_back(packet)) {
++        RX_QUEUE_DROPPED.fetch_add(1, Relaxed);
++        drop(p);
++    }
++}
++
++/// A QoS data frame of the access point that goes to the library (EAPOL, an error, …) still
++/// takes its sequence number in our window of its TID: a placeholder fills it, else the
++/// window would wait for it until the reorder timeout.
++fn gap_if_data(st: &Stream, m: usize) {
++    let fc = st.u16(m);
++    if fc & 0x00fc != 0x0088 || (fc >> 8) & 0x03 != 0x02 {
++        return;
++    }
++    let mut ta = [0u8; 6];
++    st.copy_out(m + 10, &mut ta);
++    // SAFETY: written at key install (this thread reads)
++    // (to us only: frames to a group address count in a sequence of their own)
++    if ta != unsafe { PEER } || st.mac(m + 4) != own_mac() {
++        return;
++    }
++    SLOW_DATA.fetch_add(1, Relaxed);
++    let tid = st.u16(m + 24) & 0xf;
++    if tid > 7 {
++        return;
++    }
++    reorder(Rx {
++        ptr: null_mut(),
++        len: 0,
++        eb: null_mut(),
++        tid: tid as u8,
++        sn: st.u16(m + 22) >> 4,
++        pn: 0,
++        retry: fc & 0x0800 != 0,
++    });
++}
++
++/// A frame for the library: if it is the access point's block-ack request or ADDBA request,
++/// our window of its TID moves as the library's does.
++fn peek_control(st: &Stream, m: usize, hdr: u32) {
++    if hdr >> 24 != 0 {
++        return;
++    }
++    let fc = st.u16(m);
++    let mut ta = [0u8; 6];
++    st.copy_out(m + 10, &mut ta);
++    // SAFETY: written at key install (this thread reads)
++    if ta != unsafe { PEER } || st.mac(m + 4) != own_mac() {
++        return;
++    }
++    if fc & 0x00fc == 0x0084 {
++        BARS_SEEN.fetch_add(1, Relaxed);
++        // BlockAckReq: control (2 bytes, TID in bits 12..15), starting sequence (bits 4..15)
++        let tid = usize::from(st.u16(m + 16) >> 12);
++        let ssn = st.u16(m + 18) >> 4;
++        if tid < 8 {
++            if let Some(t) = tid_state(tid) {
++                if t.init {
++                    let d = ssn.wrapping_sub(t.head) & 0xfff;
++                    if d != 0 && d < 2048 {
++                        BARS.fetch_add(1, Relaxed);
++                        advance(t, ssn);
++                    }
++                }
++            }
++        }
++    } else if fc & 0x40fc == 0x00d0 && st.byte(m + 24) == 3 && st.byte(m + 25) == 0 {
++        // ADDBA request: parameters (TID in bits 2..5), timeout, starting sequence
++        let tid = usize::from((st.u16(m + 27) >> 2) & 0xf);
++        let ssn = st.u16(m + 31) >> 4;
++        if tid < 8 {
++            if let Some(t) = tid_state(tid) {
++                if t.init {
++                    advance(t, ssn);
++                }
++                t.init = true;
++                t.head = ssn;
++            }
++        }
++    }
++}
++
++/// The supplicant installs a key (wrapper of the library's function, `blobpatch.rs`). A
++/// pairwise key starts the replay counters and reorder windows again, and names the access
++/// point whose frames the fast path takes.
++#[unsafe(no_mangle)]
++unsafe extern "C" fn esp_wifi_set_sta_key_internal(
++    alg: i32,
++    addr: *const u8,
++    key_idx: i32,
++    set_tx: i32,
++    seq: *const u8,
++    seq_len: usize,
++    key: *const u8,
++    key_len: usize,
++    key_flag: u32,
++) -> i32 {
++    // wpa_supplicant's KEY_FLAG_PAIRWISE
++    if key_flag & 0x20 != 0 && !addr.is_null() {
++        unsafe {
++            core::ptr::copy_nonoverlapping(addr, core::ptr::addr_of_mut!(PEER).cast(), 6);
++        }
++        KEYS.fetch_add(1, Relaxed);
++        KEY_RESET.store(true, Relaxed);
++    }
++    unsafe {
++        blb_wifi_set_sta_key_internal(
++            alg, addr, key_idx, set_tx, seq, seq_len, key, key_len, key_flag,
++        )
++    }
++}
++
++/// How many counters [`counters`] has.
++pub const COUNTERS: usize = 30;
++/// Counters from this index on are levels (the ring's state), not counts.
++pub const LEVELS_FROM: usize = 26;
++
++/// The counters, by name (for a console or a heartbeat line).
++pub fn counters() -> [(&'static str, u32); COUNTERS] {
++    [
++        ("frames", FRAMES.load(Relaxed)),
++        ("copied", COPIED.load(Relaxed)),
++        ("dropped", DROPPED.load(Relaxed)),
++        ("no_mem", NO_MEM.load(Relaxed)),
++        ("reserve_drops", RESERVE_DROPS.load(Relaxed)),
++        ("copied_short", COPIED_SHORT.load(Relaxed)),
++        ("slow", SLOW.load(Relaxed)),
++        ("slow_sub", SLOW_SUB.load(Relaxed)),
++        ("slow_data", SLOW_DATA.load(Relaxed)),
++        ("errors", ERRORS.load(Relaxed)),
++        ("ampdus", AMPDUS.load(Relaxed)),
++        ("reordered", REORDERED.load(Relaxed)),
++        ("reorder_timeouts", REORDER_TIMEOUTS.load(Relaxed)),
++        ("duplicates", DUPLICATES.load(Relaxed)),
++        ("late", LATE.load(Relaxed)),
++        ("resyncs", RESYNCS.load(Relaxed)),
++        ("replays", REPLAYS.load(Relaxed)),
++        ("bars_seen", BARS_SEEN.load(Relaxed)),
++        ("bars", BARS.load(Relaxed)),
++        ("keys", KEYS.load(Relaxed)),
++        ("data_seen", DATA_SEEN.load(Relaxed)),
++        ("retries", RETRIES.load(Relaxed)),
++        ("mac_dry", MAC_DRY.load(Relaxed)),
++        ("copied_wrap", COPIED_WRAP.load(Relaxed)),
++        ("skipped", SKIPPED.load(Relaxed)),
++        ("wakes", WAKES.load(Relaxed)),
++        ("in_list", IN_LIST.load(Relaxed)),
++        ("ring_least", RING_LEAST.load(Relaxed)),
++        ("ring", RING_SIZE.load(Relaxed)),
++        ("buf", RING_BUF.load(Relaxed)),
++    ]
++}
+--- a/esp-radio/src/wifi/rxhold.rs
++++ b/esp-radio/src/wifi/rxhold.rs
+@@ -0,0 +1,359 @@
++//! Station bring-up (`station-trace`): hold the station's receive path at scheduled times — an
++//! experiment on 802.11 flow control (does the radio still acknowledge what arrives while
++//! nothing drains its receive descriptors, and what does the access point do about it).
++//!
++//! Two kinds of hold, on one schedule (`COUNT` holds of `LEN` µs, one every `PERIOD` µs from
++//! `START`, on esp-hal's clock):
++//!
++//! * [`STALL`]: the WiFi library's own thread (the one it creates as "wifi"/"ppTask") is put to
++//!   sleep when it next comes back to wait for work, for `LEN` µs. It holds no lock there and
++//!   interrupts stay on: the MAC keeps receiving into its DMA descriptors and the interrupt
++//!   handler keeps posting to the thread's queue, but nothing recycles a descriptor and nothing
++//!   is handed up. While it sleeps the descriptor list the MAC fills is sampled every
++//!   [`SAMPLE_US`].
++//! * [`DROP`]: the library runs as usual and our receive callback drops every frame it is handed
++//!   (the control: frames lost after the radio acknowledged them).
++//!
++//! What happened in each hold is kept in [`REC`] (written by the thread that held, read by the
++//! console afterwards), and marked in the station's timeline trace (`MARK` with x 0x4801 / 0x4802
++//! at a stall's start / end, 0x4803 at a drop hold's first frame; a = the hold's number, b = its
++//! start / end on esp-hal's clock).
++use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering::Relaxed};
++
++/// No hold.
++pub const OFF: u32 = 0;
++/// Holds stall the WiFi library's thread.
++pub const STALL: u32 = 1;
++/// Holds drop what the library hands up.
++pub const DROP: u32 = 2;
++
++/// [`OFF`], [`STALL`] or [`DROP`].
++pub static MODE: AtomicU32 = AtomicU32::new(OFF);
++/// esp-hal clock (low 32 bits of the microseconds) of the first hold.
++pub static START: AtomicU32 = AtomicU32::new(0);
++/// Length of a hold, µs.
++pub static LEN: AtomicU32 = AtomicU32::new(0);
++/// From one hold's start to the next, µs.
++pub static PERIOD: AtomicU32 = AtomicU32::new(1);
++/// Number of holds.
++pub static COUNT: AtomicU32 = AtomicU32::new(0);
++
++/// The WiFi library's thread (set when it is created).
++static WIFI_TASK: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
++
++/// Holds that can be recorded.
++pub const MAX_HOLDS: usize = 64;
++/// Interval at which the descriptor list is sampled during a stall.
++pub const SAMPLE_US: u32 = 250;
++
++/// Per hold: [0] start, [1] end (esp-hal µs, low 32 bits; 0: not held), [2] free descriptors at
++/// the start, [3] fewest free during the hold, [4] µs after the start when the fewest were first
++/// seen, [5] free at the end, [6] events waiting in the thread's queue at the end, [7] frames
++/// dropped (DROP) / samples taken (STALL).
++pub static REC: [[AtomicU32; 8]; MAX_HOLDS] =
++    [const { [const { AtomicU32::new(0) }; 8] }; MAX_HOLDS];
++
++fn clock() -> u32 {
++    esp_hal::time::Instant::now()
++        .duration_since_epoch()
++        .as_micros() as u32
++}
++
++/// `common_task_create`: remembers the library's thread.
++pub(crate) fn task_created(name: &str, task: *mut ()) {
++    if name == "wifi" || name == "ppTask" {
++        WIFI_TASK.store(task, Relaxed);
++    }
++}
++
++/// Is the library's thread known?
++pub fn wifi_task_known() -> bool {
++    !WIFI_TASK.load(Relaxed).is_null()
++}
++
++/// Arms a schedule (clears the records).
++pub fn arm(mode: u32, start: u32, len_us: u32, period_us: u32, count: u32) {
++    MODE.store(OFF, Relaxed);
++    for r in REC.iter() {
++        for v in r.iter() {
++            v.store(0, Relaxed);
++        }
++    }
++    START.store(start, Relaxed);
++    LEN.store(len_us, Relaxed);
++    PERIOD.store(period_us.max(len_us + 1), Relaxed);
++    COUNT.store(count.min(MAX_HOLDS as u32), Relaxed);
++    MODE.store(mode, Relaxed);
++}
++
++/// The hold `now` falls into, if any: (index, its scheduled start). `span`: how long after
++/// its scheduled start a hold may begin.
++fn window(now: u32, span: u32) -> Option<(usize, u32)> {
++    let start = START.load(Relaxed);
++    let rel = now.wrapping_sub(start);
++    if rel as i32 <= 0 {
++        return None;
++    }
++    let period = PERIOD.load(Relaxed);
++    let k = rel / period;
++    if k >= COUNT.load(Relaxed) || rel % period >= span {
++        return None;
++    }
++    Some((k as usize, start.wrapping_add(k * period)))
++}
++
++const MAC: usize = 0x3FF7_3000;
++/// Register of the descriptor the MAC fills next (low 20 bits of its address).
++const RX_NEXT: usize = MAC + 0x08c;
++
++fn reg(addr: usize) -> u32 {
++    // SAFETY: a register of the WiFi MAC; reading it has no side effect
++    unsafe { (addr as *const u32).read_volatile() }
++}
++
++fn dram(addr: u32) -> bool {
++    (0x3FFA_E000..0x4000_0000).contains(&addr) && addr & 3 == 0
++}
++
++/// The descriptors the MAC can still fill: from the one it fills next along the list, those
++/// that do not hold a frame (`has_data`, bit 30, clear). Descriptor: word 0
++/// `size:12 length:12 _:6 has_data:1 owner:1`, word 1 buffer, word 2 next (esp32-open-mac).
++/// Also returns the length of the list from there.
++pub fn free_descriptors() -> (u32, u32) {
++    let mut d = reg(RX_NEXT);
++    if d != 0 {
++        d |= 0x3FF0_0000;
++    }
++    let (mut free, mut len) = (0, 0);
++    while dram(d) && len < 64 {
++        // SAFETY: a descriptor of the MAC's receive list in internal RAM (checked above);
++        // reading it has no side effect
++        let (w0, next) = unsafe {
++            (
++                (d as *const u32).read_volatile(),
++                ((d + 8) as *const u32).read_volatile(),
++            )
++        };
++        len += 1;
++        if w0 & (1 << 30) == 0 {
++            free += 1;
++        }
++        d = next;
++    }
++    (free, len)
++}
++
++/// Raw view for the console: (next register, last register, base register, the first 16
++/// descriptors' word 0 from `next` on).
++pub fn ring_raw() -> (u32, u32, u32, [u32; 16]) {
++    let mut words = [0u32; 16];
++    let mut d = reg(RX_NEXT);
++    if d != 0 {
++        d |= 0x3FF0_0000;
++    }
++    for w in words.iter_mut() {
++        if !dram(d) {
++            break;
++        }
++        // SAFETY: as in `free_descriptors`
++        unsafe {
++            *w = (d as *const u32).read_volatile();
++            d = ((d + 8) as *const u32).read_volatile();
++        }
++    }
++    (reg(RX_NEXT), reg(MAC + 0x090), reg(MAC + 0x088), words)
++}
++
++/// `queue_receive`: the calling thread is about to wait for work. If it is the library's thread
++/// and a stall is due, it sleeps first. `waiting` counts the events in the queue it waits on.
++pub(crate) fn on_wait(waiting: impl Fn() -> usize) {
++    if MODE.load(Relaxed) != STALL {
++        return;
++    }
++    let me = crate::preempt::current_task().as_ptr().cast::<()>();
++    if me != WIFI_TASK.load(Relaxed) {
++        return;
++    }
++    let t0 = clock();
++    // (a stall begins at the thread's first wait after its scheduled start — within half a
++    // period — and lasts LEN from there: a short one is not missed while the thread is busy)
++    let Some((k, _)) = window(t0, PERIOD.load(Relaxed) / 2) else {
++        return;
++    };
++    let rec = &REC[k];
++    if rec[0].load(Relaxed) != 0 {
++        return;
++    }
++    rec[0].store(t0, Relaxed);
++    tracehook::ev(tracehook::kind::MARK, 0x4801, k as u32, t0, 0);
++    let len = LEN.load(Relaxed);
++    let (free0, _) = free_descriptors();
++    let (mut least, mut least_at, mut samples) = (free0, 0, 0);
++    loop {
++        let el = clock().wrapping_sub(t0);
++        if el >= len {
++            break;
++        }
++        crate::preempt::usleep(SAMPLE_US.min(len - el));
++        let (free, _) = free_descriptors();
++        samples += 1;
++        if free < least {
++            least = free;
++            least_at = clock().wrapping_sub(t0);
++        }
++    }
++    let (free1, _) = free_descriptors();
++    let t1 = clock();
++    rec[2].store(free0, Relaxed);
++    rec[3].store(least, Relaxed);
++    rec[4].store(least_at, Relaxed);
++    rec[5].store(free1, Relaxed);
++    rec[6].store(waiting() as u32, Relaxed);
++    rec[7].store(samples, Relaxed);
++    rec[1].store(t1, Relaxed);
++    tracehook::ev(tracehook::kind::MARK, 0x4802, k as u32, t1, least);
++}
++
++/// `recv_cb_sta`: drop this frame (a DROP hold is on)?
++pub(crate) fn drop_now() -> bool {
++    if MODE.load(Relaxed) != DROP {
++        return false;
++    }
++    let now = clock();
++    let Some((k, sched)) = window(now, LEN.load(Relaxed)) else {
++        return false;
++    };
++    let rec = &REC[k];
++    if rec[0].load(Relaxed) == 0 {
++        rec[0].store(sched, Relaxed);
++        rec[1].store(sched.wrapping_add(LEN.load(Relaxed)), Relaxed);
++        tracehook::ev(tracehook::kind::MARK, 0x4803, k as u32, sched, 0);
++    }
++    rec[7].fetch_add(1, Relaxed);
++    true
++}
++
++// ---- the backpressure holds of `rxpace` and the receive path, counted (bring-up)
++
++/// `rxpace` holds by length: < 1, < 2, < 5, < 10 ms, ≥ 10 ms ended by room, ran out the limit.
++pub static PACE_HIST: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
++/// `rxpace` holds in which the receive descriptors ran out (fewest free ≤ 1): the access point
++/// met a full ring and got no block-ack.
++pub static PACE_RING_FULL: AtomicU32 = AtomicU32::new(0);
++/// `rxpace` holds that began while the stack's frames to send filled the radio's send queue.
++pub static PACE_TX_FULL: AtomicU32 = AtomicU32::new(0);
++/// "Sent" callbacks of the library while one of its threads was held by `rxpace`.
++pub static PACE_TX_DONE: AtomicU32 = AtomicU32::new(0);
++/// The most frames the library handed up between two waits of its thread.
++pub static RX_PER_WAKE_MAX: AtomicU32 = AtomicU32::new(0);
++/// TCP segments with data received.
++pub static RX_SEGS: AtomicU32 = AtomicU32::new(0);
++/// Of them, those that began below the highest sequence seen on their connection (sent again
++/// by the peer).
++pub static RX_RETX: AtomicU32 = AtomicU32::new(0);
++
++/// Frames the stack took during `rxpace` holds / during holds that ran out the limit.
++pub static PACE_TOOK: AtomicU32 = AtomicU32::new(0);
++/// See [`PACE_TOOK`].
++pub static PACE_TOOK_FALLBACK: AtomicU32 = AtomicU32::new(0);
++static TOOK_NOW: AtomicU32 = AtomicU32::new(0);
++
++static PACING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
++static PACE_LEAST: AtomicU32 = AtomicU32::new(0);
++static RX_SINCE_WAIT: AtomicU32 = AtomicU32::new(0);
++/// Per connection (by its port here, `port % 4`): the port, the highest sequence end seen.
++static SEQ_PORT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
++static SEQ_END: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
++
++/// `rxpace::on_wait`: a hold begins.
++pub(crate) fn pace_begin(t0: u32) {
++    TOOK_NOW.store(0, Relaxed);
++    PACING.store(true, Relaxed);
++    PACE_LEAST.store(free_descriptors().0, Relaxed);
++    let inflight = super::WIFI_TX_INFLIGHT.load(Relaxed);
++    if inflight >= super::TX_QUEUE_SIZE.load(Relaxed) {
++        PACE_TX_FULL.fetch_add(1, Relaxed);
++    }
++    tracehook::ev(tracehook::kind::MARK, 0x4811, inflight as u32, t0, 0);
++}
++
++/// `rxpace::on_wait`: a step of a hold (samples the descriptors).
++pub(crate) fn pace_step() {
++    PACE_LEAST.fetch_min(free_descriptors().0, Relaxed);
++}
++
++/// `rxpace::on_wait`: a hold ends after `us`.
++pub(crate) fn pace_end(t0: u32, us: u32, fallback: bool) {
++    PACING.store(false, Relaxed);
++    let took = TOOK_NOW.load(Relaxed);
++    PACE_TOOK.fetch_add(took, Relaxed);
++    if fallback {
++        PACE_TOOK_FALLBACK.fetch_add(took, Relaxed);
++    }
++    let least = PACE_LEAST.load(Relaxed);
++    if least <= 1 {
++        PACE_RING_FULL.fetch_add(1, Relaxed);
++    }
++    let i = match us {
++        _ if fallback => 5,
++        0..1000 => 0,
++        1000..2000 => 1,
++        2000..5000 => 2,
++        5000..10000 => 3,
++        _ => 4,
++    };
++    PACE_HIST[i].fetch_add(1, Relaxed);
++    tracehook::ev(
++        tracehook::kind::MARK,
++        0x4812,
++        least,
++        t0.wrapping_add(us),
++        us,
++    );
++}
++
++/// `consume_token`: the stack took a frame.
++pub(crate) fn took() {
++    if PACING.load(Relaxed) {
++        TOOK_NOW.fetch_add(1, Relaxed);
++    }
++}
++
++/// `esp_wifi_tx_done_cb`.
++pub(crate) fn tx_done() {
++    if PACING.load(Relaxed) {
++        PACE_TX_DONE.fetch_add(1, Relaxed);
++    }
++}
++
++/// `queue_receive`: if the caller is the library's thread, a wait of it.
++pub(crate) fn wait_seen() {
++    if crate::preempt::current_task().as_ptr().cast::<()>() == WIFI_TASK.load(Relaxed) {
++        RX_PER_WAKE_MAX.fetch_max(RX_SINCE_WAIT.swap(0, Relaxed), Relaxed);
++    }
++}
++
++/// `recv_cb_sta`: a frame handed up (in the library's thread).
++pub(crate) fn rx_frame(frame: &[u8]) {
++    RX_SINCE_WAIT.fetch_add(1, Relaxed);
++    let Some((_, dst, seq, _, _, payload, flags, _)) = super::trace_tcp(frame) else {
++        return;
++    };
++    if payload == 0 || flags & 0x02 != 0 {
++        return;
++    }
++    RX_SEGS.fetch_add(1, Relaxed);
++    let i = usize::from(dst) % 4;
++    let end = seq.wrapping_add(u32::from(payload));
++    if SEQ_PORT[i].swap(u32::from(dst), Relaxed) != u32::from(dst) {
++        SEQ_END[i].store(end, Relaxed);
++        return;
++    }
++    let high = SEQ_END[i].load(Relaxed);
++    if (seq.wrapping_sub(high) as i32) < 0 {
++        RX_RETX.fetch_add(1, Relaxed);
++    }
++    if (end.wrapping_sub(high) as i32) > 0 {
++        SEQ_END[i].store(end, Relaxed);
++    }
++}
+--- a/esp-radio/src/wifi/rxpace.rs
++++ b/esp-radio/src/wifi/rxpace.rs
+@@ -0,0 +1,124 @@
++//! Backpressure on the station's receive path: hold frames back at the radio instead of
++//! dropping them.
++//!
++//! A received station frame stays in its receive buffer (a descriptor of the station's own
++//! ring, `ownrx`, or a copy in the internal heap) until whoever ends up with it drops it (`RxFrame`): in the receive queue, with the network stack, or with the
++//! reader the stack handed its payload to. Frames alive count against the queue's capacity
++//! (`rx_queue_size`); one that arrives when it is reached is dropped, *after* the radio has
++//! acknowledged it to the access point, and costs the sender a TCP retransmission (9–23 per
++//! 20–50 ms of dropping, measured; a stream can stall into a retransmission timeout).
++//!
++//! Instead the receive ring is not drained (`ownrx`; with the library's own receive path, its
++//! thread is held where it waits for its next event, `queue_receive`) while fewer than
++//! [`HOLD_MARGIN`] frames' room is left (the station sets 8, with a ring of 16 descriptors),
++//! until there is room again or [`HOLD_LIMIT_US`] has passed. Interrupts stay on: the MAC goes
++//! on receiving into its free DMA descriptors, and when they are all used it stops acknowledging (it sends no
++//! block-ack), so the access point keeps the frames and sends them again; nothing that was
++//! acknowledged is lost. Meanwhile the core runs the reader and the stack.
++//!
++//! Why a time limit: the access point keeps unacknowledged frames for only so long. Measured
++//! (`docs/decisions/receive-window.md`): it delivered every frame after holds of 20–30 ms,
++//! and began to give frames up after about 24 ms of unanswered attempts; it also lowers its
++//! rate at once (6 Mbit/s after 20 ms, 1 Mbit/s from 30 ms) and needs 10–150 ms to climb back.
++//! The limit (15 ms) stays below the first loss even if the descriptors were full from the
++//! hold's first moment. When it runs out the thread goes on (a "fallback"), and what then finds
++//! no room is dropped. (Until 2026-12-12 the station's TCP could also ask for a hold when a
++//! reader fell behind, `WANT_HOLD`: it no longer does — the copies of its store take what a
++//! slow reader leaves — and the request is gone.)
++//!
++//! Only the thread the library creates as "wifi" / "ppTask" is ever held; every other caller of
++//! `queue_receive` returns at once. The hold sleeps in steps of [`STEP_US`]: no lock is taken
++//! while it sleeps, nothing is allocated.
++use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering::Relaxed};
++
++/// Frames' room that must be left for the WiFi library's thread to go on (0: never hold). About
++/// what the thread hands up between two of its waits: the ten frames its receive descriptors
++/// can hold, plus what arrives while it hands them up. The station sets 8 (its own receive ring
++/// has 16 descriptors).
++pub static HOLD_MARGIN: AtomicUsize = AtomicUsize::new(12);
++/// The longest a hold may last, µs.
++pub static HOLD_LIMIT_US: AtomicU32 = AtomicU32::new(15_000);
++
++/// Holds so far.
++pub static HOLDS: AtomicU32 = AtomicU32::new(0);
++/// Holds that ran out [`HOLD_LIMIT_US`].
++pub static HOLD_FALLBACKS: AtomicU32 = AtomicU32::new(0);
++/// Holds for room that ended early because the frames to send filled the radio's send queue:
++/// what the stack sends waits for this thread.
++pub static TX_RELEASES: AtomicU32 = AtomicU32::new(0);
++/// Time spent in holds, µs (wraps after 71 minutes of holding).
++pub static HOLD_US_TOTAL: AtomicU32 = AtomicU32::new(0);
++/// The longest hold, µs (whoever reads it may set it to 0).
++pub static HOLD_US_MAX: AtomicU32 = AtomicU32::new(0);
++
++/// Interval at which a held thread looks again.
++const STEP_US: u32 = 250;
++
++/// The WiFi library's thread (set when it is created).
++static WIFI_TASK: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
++
++fn clock() -> u32 {
++    esp_hal::time::Instant::now()
++        .duration_since_epoch()
++        .as_micros() as u32
++}
++
++/// `common_task_create`: remembers the library's thread.
++pub(crate) fn task_created(name: &str, task: *mut ()) {
++    if name == "wifi" || name == "ppTask" {
++        WIFI_TASK.store(task, Relaxed);
++    }
++}
++
++fn wanted(margin: usize) -> bool {
++    super::rx_room() < margin
++}
++
++/// `queue_receive`: the calling thread is about to wait for its next event. If it is the
++/// library's thread and a hold is wanted, it sleeps until it is not or the limit has passed.
++pub(crate) fn on_wait() {
++    // the own receive path holds the ring itself, and lets the thread run (`ownrx`)
++    #[cfg(all(esp32, not(feature = "blob-rx")))]
++    if super::ownrx::active() {
++        return;
++    }
++    let margin = HOLD_MARGIN.load(Relaxed);
++    if margin == 0 || !wanted(margin) {
++        return;
++    }
++    if crate::preempt::current_task().as_ptr().cast::<()>() != WIFI_TASK.load(Relaxed) {
++        return;
++    }
++    let t0 = clock();
++    let limit = HOLD_LIMIT_US.load(Relaxed);
++    #[cfg(feature = "station-trace")]
++    super::rxhold::pace_begin(t0);
++    let mut fallback = false;
++    loop {
++        crate::preempt::usleep(STEP_US);
++        #[cfg(feature = "station-trace")]
++        super::rxhold::pace_step();
++        if !wanted(margin) {
++            break;
++        }
++        // nothing the stack sends leaves while this thread is held: go on (a stack that takes
++        // a frame only with room to send would stall both directions)
++        if super::tx_full() {
++            TX_RELEASES.fetch_add(1, Relaxed);
++            break;
++        }
++        if clock().wrapping_sub(t0) >= limit {
++            fallback = true;
++            break;
++        }
++    }
++    let us = clock().wrapping_sub(t0);
++    HOLDS.fetch_add(1, Relaxed);
++    HOLD_US_TOTAL.fetch_add(us, Relaxed);
++    HOLD_US_MAX.fetch_max(us, Relaxed);
++    if fallback {
++        HOLD_FALLBACKS.fetch_add(1, Relaxed);
++    }
++    #[cfg(feature = "station-trace")]
++    super::rxhold::pace_end(t0, us, fallback);
++}
+--- a/esp-radio/src/wifi/scan.rs
++++ b/esp-radio/src/wifi/scan.rs
+@@ -8,9 +8,7 @@
+ use crate::{
+     sys::include,
+     wifi::{
+-        Ssid,
+-        WifiController,
+-        WifiError,
++        Ssid, WifiController, WifiError,
+         ap::{AccessPointInfo, convert_ap_info},
+         esp_wifi_result,
+     },

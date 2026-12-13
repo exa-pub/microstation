@@ -1,0 +1,39 @@
+[target.xtensa-esp32-none-elf]
+runner = "espflash flash --monitor --chip esp32 --flash-size 16mb --partition-table partitions.csv"
+
+[target.xtensa-esp32s3-none-elf]
+runner = "espflash flash --monitor --chip esp32s3 --flash-size 8mb --partition-table partitions-8mb.csv"
+
+[env]
+ESP_LOG = "info"
+# esp-hal's default copies every switch table and merged constant of the whole program into
+# DRAM "for performance": 28 KB here (the wasm interpreter and the shell are made of them),
+# taken from the main stack. They stay in flash; no code of ours runs while the cache is off
+# (flash operations run with interrupts masked and the other core parked: platform/flash.rs).
+ESP_HAL_CONFIG_PLACE_SWITCH_TABLES_IN_RAM = "false"
+# MbedTLS's C code is compiled -O2 instead of -Os: mbedtls/station-mbedtls.h is put in front
+# of every C file built for the target (the only C in the build), found through the
+# compiler's include path. The reasons and the numbers are in that file. `cargo clean
+# --release -p mbedtls-rs-sys` after a change: cargo does not rebuild the library for it.
+TARGET_CFLAGS = "-include station-mbedtls.h"
+C_INCLUDE_PATH = { value = "mbedtls", relative = true }
+
+[build]
+target = "xtensa-esp32-none-elf"
+rustflags = [
+    "-C", "link-arg=-nostartfiles",
+    # .eh_frame is not loaded (esp-hal's eh_frame.x) and nothing unwinds: its lookup table is dead weight in flash
+    "-C", "link-arg=-Wl,--no-eh-frame-hdr",
+    # panic locations (file, line, column) are not kept: the crash report is the message plus the
+    # backtrace, which `xtensa-esp32-elf-addr2line -e station-fw` turns into file:line
+    "-Zlocation-detail=none",
+    # the loop form of SHA-256 in the `sha2` crate instead of the unrolled one (10 KB less;
+    # TLS uses MbedTLS' own)
+    "--cfg", "sha2_backend_soft=\"compact\"",
+]
+
+[unstable]
+build-std = ["alloc", "core"]
+# core/alloc pick their small algorithms (sorting, integer formatting, rotate): the firmware has
+# 16 instances of the sort routines alone
+build-std-features = ["optimize_for_size"]

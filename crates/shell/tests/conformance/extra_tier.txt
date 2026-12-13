@@ -1,0 +1,41 @@
+# Conformance cases that need the `extra` tier of the shell (cargo feature `extra`):
+# they use xxd, md5sum, tac, tee, xargs or brace expansion. A build without the feature
+# (`cargo test --no-default-features --features flash`, what the firmware links) must differ
+# from bash in exactly these cases and in no other; the test fails if one of them starts to
+# pass (move it out of this list) or if an unlisted case differs.
+edge-xargs-with-pipe
+edge-grep-rl-then-sed
+edge-brace-in-quotes-and-cmd
+edge-brace-seq-loop
+edge-base64-binary-roundtrip
+edge-xxd-reverse-roundtrip
+llm-find-xargs-grep
+llm-mkdir-nested-list
+llm-xxd-head
+llm-tee-log
+llm-xargs-n1
+var-braces-edge
+for-brace
+brace-basic
+brace-nested
+brace-var
+brace-mkdir
+find-pipe-xargs
+tee-basic
+sed-special-repl
+sed-nonl
+sort-empty-lines
+xargs-basic
+xargs-n
+xargs-I
+xargs-cmd
+xargs-empty
+xargs-quotes
+xargs-rm
+xargs-grep
+md5
+xxd-basic
+xxd-plain
+xxd-cols
+tac-basic
+dev-null-zero

@@ -1,0 +1,7 @@
+# Cases of cases_*.txt that are expected to differ from bash, with the reason.
+# Format: <case-name> <reason>
+background-wait stderr only: `cmd &` prints a one-line note naming the job's output file (bash prints nothing; here the job's output does not go to the caller's stream)
+background-dollar-bang stderr only: same note for `cmd &`
+semicolon-after-amp stderr only: same note for `cmd &`
+wc-m wc -m counts UTF-8 characters; the reference ran in the C locale where characters are bytes
+edge-length-utf8 ${#x} counts UTF-8 characters; the reference ran in the C locale where characters are bytes

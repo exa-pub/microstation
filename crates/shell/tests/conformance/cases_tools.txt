@@ -1,0 +1,472 @@
+### ls-basic
+ls
+### ls-a
+ls -a
+### ls-A
+ls -A | head -3
+### ls-1
+ls -1 src
+### ls-dir-arg
+ls src docs
+### ls-file-arg
+ls five.txt src/main.rs
+### ls-R
+ls -R src
+### ls-d
+ls -d src */ | sort
+### ls-missing !stderr
+ls nope; echo $?
+### ls-mixed-missing ~stderr
+ls five.txt nope; echo $?
+### ls-empty-dir
+ls empty; ls -a empty
+### ls-glob
+ls *.txt
+### ls-p
+ls -p | head -4
+### ls-r
+ls -r src
+### ls-l-fields
+ls -l five.txt | tr -s ' ' | cut -d' ' -f5,9; ls -l five.txt | cut -c1
+### ls-l-count
+ls -l src | wc -l; ls -la src | wc -l
+### ls-S
+ls -S src/*.rs
+### cat-basic
+cat five.txt
+### cat-multi
+cat src/sub/mod.rs nonl.txt five.txt | head -3
+### cat-n
+cat -n five.txt | head -2
+### cat-stdin
+echo piped | cat; echo dash | cat - five.txt | head -2
+### cat-missing !stderr
+cat nope; echo $?
+### cat-dir !stderr
+cat src; echo $?
+### cat-missing-continue ~stderr
+cat nope five.txt | head -1; cat five.txt nope > /dev/null; echo $?
+### cat-empty
+cat empty.txt; echo $?
+### head-default
+seq 1 20 | head
+### head-n
+head -n 2 five.txt; head -3 five.txt; head -n1 five.txt
+### head-c
+head -c 7 five.txt; echo; printf 'abcdef' | head -c 3; echo
+### head-multi
+head -n 1 five.txt fruits.txt
+### head-more-than-file
+head -n 100 five.txt | wc -l; head -n 0 five.txt | wc -l
+### head-missing !stderr
+head nope; echo $?
+### tail-default
+seq 1 20 | tail
+### tail-n
+tail -n 2 five.txt; tail -1 five.txt; tail -n1 five.txt
+### tail-plus
+tail -n +4 five.txt; seq 1 5 | tail -n +3
+### tail-c
+tail -c 6 five.txt; printf 'abcdef' | tail -c 2; echo
+### tail-nonl
+tail -n 1 nonl.txt; echo; printf 'a\nb\nc' | tail -n 2; echo
+### tail-pipe-large
+seq 1 5000 | tail -n 3
+### tail-multi
+tail -n 1 five.txt fruits.txt
+### tail-file-more
+tail -n 100 five.txt | wc -l
+### wc-basic
+wc five.txt; wc -l five.txt; wc -w five.txt; wc -c five.txt
+### wc-stdin
+wc -l < five.txt; cat five.txt | wc -l; cat five.txt | wc; echo "a b c" | wc -w
+### wc-multi
+wc -l five.txt fruits.txt; wc five.txt nonl.txt empty.txt
+### wc-nonl
+wc -l nonl.txt; printf 'a\nb' | wc -l; wc -c < nonl.txt
+### wc-m
+printf 'héllo\n' | wc -m; printf 'héllo\n' | wc -c
+### wc-lc
+wc -lc five.txt; wc -cl five.txt; wc -lw < five.txt
+### wc-missing !stderr
+wc nope; echo $?
+### cp-basic
+cp five.txt copy.txt; cat copy.txt | wc -l; cp five.txt src/; ls src
+### cp-overwrite
+echo a > a.txt; echo b > b.txt; cp a.txt b.txt; cat b.txt
+### cp-r
+cp -r src src2; find src2 | sort; cp -r src docs; find docs | sort
+### cp-dir-no-r ~stderr
+cp src nope2; echo $?; ls nope2 2>/dev/null
+### cp-multi-to-dir
+cp five.txt fruits.txt empty; ls empty
+### cp-missing ~stderr
+cp nope x; echo $?
+### cp-same ~stderr
+cp five.txt five.txt; echo $?
+### cp-multi-not-dir ~stderr
+cp five.txt fruits.txt nonl.txt; echo $?
+### mv-basic
+mv five.txt renamed.txt; ls *.txt | grep -c five; cat renamed.txt | head -1
+### mv-to-dir
+mv fruits.txt src; ls src; mv src/fruits.txt .; ls fruits.txt
+### mv-dir
+mv src source; ls source; mv source docs; ls docs
+### mv-overwrite
+echo a > a.txt; echo b > b.txt; mv a.txt b.txt; cat b.txt; ls a.txt 2>/dev/null; echo $?
+### mv-missing ~stderr
+mv nope x; echo $?
+### rm-basic
+rm five.txt; ls five.txt 2>/dev/null; echo $?
+### rm-multi
+rm five.txt fruits.txt; ls *.txt
+### rm-missing !stderr
+rm nope; echo $?
+### rm-f-missing
+rm -f nope; echo $?
+### rm-dir !stderr
+rm src; echo $?
+### rm-r
+rm -r src; ls src 2>/dev/null; echo $?; rm -rf docs empty nope; ls
+### rm-rf-glob
+rm -rf *.txt; ls
+### mkdir-basic
+mkdir d1; ls -d d1; mkdir d1/d2; ls d1
+### mkdir-exists !stderr
+mkdir src; echo $?
+### mkdir-p
+mkdir -p a/b/c; find a | sort; mkdir -p a/b/c; echo $?; mkdir -p src; echo $?
+### mkdir-missing-parent !stderr
+mkdir x/y/z; echo $?
+### mkdir-multi
+mkdir m1 m2 m3; ls -d m? | tr '\n' ' '; echo
+### mkdir-over-file ~stderr
+mkdir five.txt; echo $?; mkdir -p five.txt/sub; echo $?
+### rmdir-basic
+rmdir empty; ls -d empty 2>/dev/null; echo $?
+### rmdir-nonempty !stderr
+rmdir src; echo $?
+### rmdir-missing !stderr
+rmdir nope; echo $?
+### touch-basic
+touch new.txt; ls new.txt; wc -c < new.txt; touch five.txt; wc -l < five.txt
+### touch-multi
+touch t1 t2 t3; ls t?
+### touch-missing-dir ~stderr
+touch nodir/x; echo $?
+### stat-format
+stat -c '%n %s %F' five.txt empty.txt; stat -c '%F' src
+### stat-missing ~stderr
+stat nope; echo $?
+### find-basic
+find . | sort
+### find-name
+find . -name '*.rs' | sort; find . -name 'five*'
+### find-type
+find . -type d | sort; find src -type f | sort
+### find-maxdepth
+find . -maxdepth 1 | sort; find . -maxdepth 1 -type f | sort | head -3
+### find-mindepth
+find src -mindepth 1 | sort; find . -mindepth 2 -maxdepth 2 | sort
+### find-path-arg
+find src docs -name '*.md'; find src/main.rs
+### find-iname
+find . -iname 'README*'
+### find-size
+find . -type f -size +50c | sort; find . -type f -size -1c | sort; find . -type f -empty
+### find-not
+find src -type f ! -name 'main*' | sort; find src -not -name '*.rs' | sort
+### find-or
+find . \( -name '*.md' -o -name '*.csv' \) | sort; find . -name '*.md' -o -name '*.ini' | sort
+### find-path
+find . -path './src/*' -name '*.rs' | sort; find . -path '*sub*' | sort
+### find-exec
+find src -name '*.rs' -exec wc -l {} \; | sort; find . -name 'five.txt' -exec cat {} \; | head -1
+### find-exec-plus
+find src -type f -exec echo {} + | tr ' ' '\n' | sort | tr '\n' ' '; echo
+### find-delete
+find . -name '*.txt' -delete; ls
+### find-prune
+find . -name src -prune -o -type f -name '*.rs' -print; find . -path ./src -prune -o -name '*.md' -print
+### find-missing ~stderr
+find nope; echo $?
+### find-print-and
+find . -name '*.csv' -print -name 'x'; find . -type f -name 'f*' -print | sort
+### find-pipe-xargs
+find . -name '*.rs' | sort | xargs wc -l | tail -1
+### find-head
+find . -name '*.rs' | sort | head -2
+### find-empty-dir
+find . -type d -empty
+### du-s
+du -s src >/dev/null; echo $?; du -sh . | wc -l
+### basename-dirname
+basename /a/b/c.txt; basename /a/b/c.txt .txt; basename a/; dirname /a/b/c.txt; dirname file; dirname /; dirname a/b/
+### realpath-basic
+cd src; realpath . | sed 's/.*\/w\//w\//'; realpath ../five.txt | sed 's/.*\/w\//w\//'
+### pwd-cd
+cd src; pwd | sed 's/.*\/w/w/'; cd sub; pwd | sed 's/.*\/w/w/'; cd ../..; pwd | sed 's/.*\/w/w/'; cd - | sed 's/.*\/w/w/'
+### cd-missing ~stderr
+cd nope; echo $?; pwd | sed 's/.*\/w/w/'
+### cd-file ~stderr
+cd five.txt; echo $?
+### cd-home
+cd; pwd | sed 's/.*\/home/home/'; cd ~; pwd | sed 's/.*\/home/home/'; cd "$OLDPWD"; pwd | sed 's/.*\/home/home/'
+### cd-dotdot
+cd src/sub/../..; pwd | sed 's/.*\/w/w/'; cd ./src/./sub; pwd | sed 's/.*\/w/w/'
+### tee-basic
+echo hi | tee t.txt; cat t.txt; echo more | tee -a t.txt > /dev/null; cat t.txt; echo x | tee t1.txt t2.txt | wc -l; cat t2.txt
+### grep-basic
+grep apple fruits.txt; grep -c apple fruits.txt; grep nope fruits.txt; echo $?
+### grep-i
+grep -i banana fruits.txt; grep -ic BANANA fruits.txt
+### grep-n
+grep -n apple fruits.txt; grep -n foo docs/readme.md
+### grep-v
+grep -v a fruits.txt; grep -vc apple fruits.txt
+### grep-multi-file
+grep foo docs/readme.md config.ini; grep -h foo docs/readme.md config.ini; grep -H key config.ini
+### grep-l
+grep -l foo docs/readme.md config.ini five.txt; grep -L foo docs/readme.md five.txt; grep -c line five.txt fruits.txt
+### grep-r
+grep -r foo . | sort; grep -rn TODO src; grep -rl main . | sort
+### grep-r-include
+grep -r --include='*.md' foo . | sort; grep -rn --include='*.rs' fn . | sort
+### grep-E
+grep -E 'apple|cherry' fruits.txt; grep -E '^[0-9]+$' fruits.txt; grep -E 'an{1,2}a' fruits.txt; egrep 'a(pp|n)' fruits.txt
+### grep-bre
+grep 'ap*le' fruits.txt; grep '^b' fruits.txt; grep 'a$' fruits.txt; grep 'a\|9' fruits.txt; grep 'n\{2\}' fruits.txt; grep '[0-9]\+' fruits.txt
+### grep-F
+grep -F 'a + b' src/lib.rs; grep -F '.' five.txt; echo $?; grep -F 'i32)' src/lib.rs
+### grep-w
+grep -w foo docs/readme.md; printf 'foobar\nfoo bar\nbarfoo\n' | grep -w foo; printf 'a_b\na b\n' | grep -w a
+### grep-x
+grep -x apple fruits.txt; grep -x app fruits.txt; echo $?; grep -xc '[0-9]*' fruits.txt
+### grep-o
+grep -o 'an' fruits.txt; grep -o '[0-9]*' fruits.txt; echo "a1b22c333" | grep -oE '[0-9]+'
+### grep-q
+grep -q apple fruits.txt; echo $?; grep -q nope fruits.txt; echo $?; grep -q apple nope 2>/dev/null; echo $?
+### grep-stdin
+cat fruits.txt | grep an; echo hello | grep -c l; printf 'a\nb\n' | grep -n b
+### grep-context
+seq 1 10 | grep -A1 5; seq 1 10 | grep -B2 5; seq 1 10 | grep -C1 5; seq 1 20 | grep -A1 -e 3 -e 13
+### grep-context-n
+seq 1 10 | grep -n -A1 -B1 '[47]'
+### grep-m
+grep -m 1 apple fruits.txt; grep -m1 -n a fruits.txt; seq 1 100 | grep -m 2 1
+### grep-e-multi
+grep -e apple -e cherry fruits.txt; grep -e '^1' -e '9' fruits.txt
+### grep-special-chars
+grep 'println!' src/main.rs; grep '(a: i32' src/lib.rs; grep -c '{' src/main.rs; grep '\$' config.ini; echo $?; grep '^#' config.ini
+### grep-empty-pattern
+grep -c '' five.txt; grep '' empty.txt; echo $?
+### grep-missing ~stderr
+grep foo nope; echo $?; grep foo nope five.txt; echo $?
+### grep-dir ~stderr
+grep foo src; echo $?
+### grep-count-zero
+grep -c zzz five.txt; echo $?
+### grep-case-class
+grep '[[:digit:]]' fruits.txt; grep -c '[[:upper:]]' fruits.txt; grep '^[[:alpha:]]*$' fruits.txt | wc -l
+### grep-anchors-dot
+grep '^.....$' fruits.txt; grep 'l.n.' five.txt | head -1; grep -c '^$' docs/readme.md
+### grep-pipeline-chain
+grep -v '^#' config.ini | grep = | cut -d= -f1
+### grep-rn-count
+grep -rn foo . | wc -l; grep -rc foo docs
+### grep-word-boundary
+printf 'cat\ncategory\nbobcat\n' | grep '\bcat\b'; printf 'cat\ncategory\nbobcat\n' | grep -E '\<cat'; printf 'ab12\n' | grep -oE '\w+'
+### grep-invert-count-lines
+grep -vn 'line[1-3]' five.txt
+### grep-s
+grep -s foo nope; echo $?
+### sed-s
+sed 's/line/LINE/' five.txt | head -2; echo "aaa" | sed 's/a/b/'; echo "aaa" | sed 's/a/b/g'; echo "aaa" | sed 's/a/b/2'
+### sed-s-flags
+echo "Hello hello" | sed 's/hello/X/i'; echo "Hello hello" | sed 's/hello/X/gI'; printf 'a\nb\n' | sed -n 's/a/x/p'
+### sed-s-delim
+echo /usr/local/bin | sed 's|/usr|/opt|'; echo /a/b | sed 's/\//-/g'; echo a,b | sed 's,\,,;,'; echo path | sed 's#p#/#'
+### sed-s-amp-groups
+echo "hello world" | sed 's/world/[&]/'; echo "hello world" | sed 's/\(hello\) \(world\)/\2 \1/'; echo "abc" | sed -E 's/(a)(b)(c)/\3\2\1/'; echo "a&b" | sed 's/b/\&/'
+### sed-E
+echo "aaa bbb" | sed -E 's/a+/X/; s/b{2,}/Y/'; echo "2024-01-05" | sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\3.\2.\1/'; echo "foo123" | sed -r 's/[0-9]+$//'
+### sed-n-p
+sed -n '2p' five.txt; sed -n '2,4p' five.txt; sed -n '$p' five.txt; sed -n '/line3/p' five.txt; sed -n '4,$p' five.txt
+### sed-d
+sed '2d' five.txt; sed '2,4d' five.txt; sed '/line[24]/d' five.txt; sed '$d' five.txt | tail -1; sed '1d;3d' five.txt
+### sed-range-regex
+sed -n '/line2/,/line4/p' five.txt; sed '/line2/,/line3/d' five.txt; sed -n '/line4/,$p' five.txt; sed -n '2,/line4/p' five.txt
+### sed-multi-e
+sed -e 's/line/L/' -e 's/1/one/' five.txt | head -2; sed 's/a/b/;s/b/c/' <<< "a"; printf 'x\n' | sed -e 's/x/y/' -e 's/y/z/'
+### sed-q
+sed '2q' five.txt; seq 1 100 | sed -n '3{p;q}' 2>/dev/null || seq 1 100 | sed -n '3p'; sed -n '1p;2q' five.txt
+### sed-addr-s
+sed '2s/line/LINE/' five.txt | head -3; sed '2,3s/line/X/' five.txt; sed '/line5/s/5/five/' five.txt | tail -1; sed '$s/$/ END/' five.txt | tail -1
+### sed-negate
+sed -n '2!p' five.txt; sed '/line3/!d' five.txt; sed '1!s/line/L/' five.txt | head -2
+### sed-empty-regex-anchor
+echo abc | sed 's/^/> /'; echo abc | sed 's/$/ </'; printf 'a\n\nb\n' | sed '/^$/d'; echo "  trim  " | sed 's/^ *//; s/ *$//'
+### sed-special-repl
+echo "a b" | sed 's/ /\n/'; echo "a b" | sed 's/ /\t/' | cut -f2; echo "a b" | sed 's/ /\t/' | xxd -p
+### sed-i
+cp five.txt s.txt; sed -i 's/line/row/' s.txt; head -2 s.txt; sed -i '1d' s.txt; wc -l < s.txt; sed -i -e '$d' s.txt; tail -1 s.txt
+### sed-i-backup
+cp five.txt s.txt; sed -i.bak 's/1/one/' s.txt; head -1 s.txt; head -1 s.txt.bak
+### sed-a-i-c
+sed '2a appended' five.txt | head -4; sed '1i inserted' five.txt | head -2; sed '3c changed' five.txt | sed -n '3p'; sed '$a last' five.txt | tail -2
+### sed-nonl
+sed 's/end/END/' nonl.txt; echo; printf 'a\nb' | sed 's/b/c/' | xxd -p; printf 'a\nb' | sed -n '$p'; echo
+### sed-stdin-file
+sed -n '1p' five.txt fruits.txt; cat five.txt | sed -n '$='; sed -n '$=' five.txt
+### sed-regex-classes
+echo "abc123def" | sed 's/[0-9]*//'; echo "abc123def" | sed 's/[0-9][0-9]*//'; echo "abc123def" | sed 's/[^0-9]//g'; echo "a.b.c" | sed 's/\./-/g'; echo "a.b" | sed 's/./X/'
+### sed-star-greedy
+echo "foo(bar)baz(qux)" | sed 's/(.*)//'; echo "foo(bar)baz(qux)" | sed 's/([^)]*)//g'; echo "aXbXc" | sed 's/.*X//'
+### sed-print-twice
+sed 'p' five.txt | head -4; sed -n 'p;p' five.txt | wc -l; sed -n '/line1/{p}' five.txt 2>/dev/null | head -1
+### sed-case-conv-missing ~stderr
+echo abc | sed 'y/abc/xyz/' ; echo $?
+### sed-bad ~stderr
+echo a | sed 's/a/b'; echo $?
+### sed-missing-file ~stderr
+sed 's/a/b/' nope; echo $?
+### cut-fields
+cut -d, -f1 people.csv; cut -d, -f2,3 people.csv | head -2; cut -d, -f2- people.csv | tail -1; cut -d, -f-2 people.csv | tail -1; cut -d',' -f 3 people.csv | head -1
+### cut-chars
+cut -c1-3 five.txt | head -2; cut -c5 five.txt | tr -d '\n'; echo; echo abcdef | cut -c2-4; echo abcdef | cut -c3-; echo abcdef | cut -c-2; echo abcdef | cut -c1,3,5
+### cut-default-tab
+printf 'a\tb\tc\n' | cut -f2; printf 'a b c\n' | cut -d' ' -f2; cut -f1 spaces.txt
+### cut-no-delim
+echo "nodelim" | cut -d, -f2; echo "nodelim" | cut -s -d, -f2; echo $?; echo "a,b" | cut -d, -f5
+### cut-eq
+cut -d= -f1 config.ini; grep = config.ini | cut -d= -f2
+### cut-space-collapse
+echo "a  b   c" | tr -s ' ' | cut -d' ' -f2; echo "a  b" | cut -d' ' -f2 | wc -c
+### sort-basic
+sort fruits.txt; sort -r fruits.txt | head -3
+### sort-n
+sort -n fruits.txt | tail -4; sort -rn fruits.txt | head -3; printf '10\n9\n-1\n2.5\n' | sort -n
+### sort-u
+sort -u fruits.txt; sort fruits.txt | uniq | wc -l; printf 'b\na\nb\nA\n' | sort -u
+### sort-f
+sort -f fruits.txt | head -5; printf 'b\nA\na\nB\n' | sort -f
+### sort-k-t
+sort -t, -k2 people.csv; sort -t, -k2 -n people.csv | head -2; sort -t, -k3 people.csv | head -2; sort -t, -k2,2nr people.csv | head -1
+### sort-k-space
+printf 'x 3\ny 1\nz 2\n' | sort -k2; printf 'x 3\ny 10\nz 2\n' | sort -k2 -n; printf 'b 1\na 2\n' | sort -k1
+### sort-stdin-multi
+printf 'c\nb\n' | sort; sort five.txt fruits.txt | head -3; echo "z" | sort - five.txt | tail -1
+### sort-numeric-mixed
+printf 'a2\na10\na1\n' | sort; printf '2\n10\n1\n' | sort; printf '2\n10\n1\n' | sort -n
+### sort-o
+sort -o sorted.txt fruits.txt; head -2 sorted.txt; sort -r fruits.txt -o sorted.txt; head -1 sorted.txt
+### sort-empty-lines
+printf 'b\n\na\n\n' | sort | xxd -p
+### uniq-basic
+sort fruits.txt | uniq; printf 'a\na\nb\na\n' | uniq
+### uniq-c
+sort fruits.txt | uniq -c; printf 'a\na\nb\n' | uniq -c | sort -rn | head -1
+### uniq-d-u
+sort fruits.txt | uniq -d; sort fruits.txt | uniq -u | wc -l; printf 'a\nA\na\n' | uniq -i
+### uniq-count-sort
+cut -d, -f3 people.csv | sort | uniq -c | sort -rn | head -2 | tr -s ' '
+### tr-basic
+echo hello | tr a-z A-Z; echo hello | tr 'el' 'ip'; echo "a b c" | tr ' ' '\n'; echo hello | tr -d l; echo aabbcc | tr -s a-c
+### tr-classes
+echo "Hello World 123" | tr '[:upper:]' '[:lower:]'; echo "Hello World 123" | tr -d '[:digit:]'; echo "a1b2" | tr -cd '[:digit:]'; echo; echo "hello" | tr '[:lower:]' '[:upper:]'
+### tr-escapes
+printf 'a\tb\n' | tr '\t' ' '; printf 'a\nb\n' | tr '\n' ','; echo; echo "a:b:c" | tr ':' '\n' | wc -l; printf 'a\r\nb\r\n' | tr -d '\r' | wc -c
+### tr-squeeze-delete
+echo "a   b    c" | tr -s ' '; echo "a,,b,,,c" | tr -s ',' ' '; echo "hello world" | tr -d 'lo' ; echo "aaa" | tr -s a b
+### tr-complement
+echo "abc123" | tr -c 'a-z\n' '_'; echo "hello world" | tr -cs 'a-z\n' '-'
+### tr-pad
+echo abcde | tr abcde xy; echo abc | tr a-c A-C
+### xargs-basic
+echo a b c | xargs; printf 'a\nb\nc\n' | xargs echo; printf 'a\nb\n' | xargs -n1 echo item
+### xargs-n
+seq 1 5 | xargs -n 2; seq 1 4 | xargs -n2 echo pair
+### xargs-I
+printf 'a\nb\n' | xargs -I{} echo "<{}>"; printf 'x y\n' | xargs -I % echo "[%]"; ls src/*.rs | xargs -I{} basename {}
+### xargs-cmd
+echo five.txt fruits.txt | xargs wc -l | tail -1; find src -name '*.rs' | sort | xargs cat | wc -l; echo src | xargs ls
+### xargs-empty
+printf '' | xargs echo empty; printf '' | xargs -r echo notrun; echo $?
+### xargs-quotes
+echo '"a b" c' | xargs -n1 echo; echo "a\ b" | xargs -n1 echo
+### xargs-rm
+touch x1 x2 x3; ls x? | xargs rm; ls x? 2>/dev/null | wc -l
+### xargs-grep
+find . -name '*.rs' | sort | xargs grep -l fn
+### printf-basic
+printf 'hello\n'; printf '%s\n' a b; printf '%s %s\n' a b c; printf 'no newline'; echo
+### printf-numbers
+printf '%d %i %5d|%-5d|%05d\n' 1 2 3 4 5; printf '%x %X %o %c\n' 255 255 8 xyz; printf '%+d % d\n' 5 5
+### printf-float
+printf '%f %.2f %5.1f|%-8.3f|\n' 1.5 3.14159 2.55 1; printf '%.0f %e\n' 2.5 12345.678; printf '%g %g %g\n' 0.5 100000 1e-5
+### printf-string-width
+printf '%5s|%-5s|%.2s|\n' ab cd efgh; printf '%10s|\n' right; printf '%-10s|\n' left; printf '%*d\n' 5 42
+### printf-escapes
+printf 'a\tb\\c\n'; printf '\x41\101\n'; printf '%b\n' 'x\ty'; printf '%s\n' 'x\ty'; printf '100%%\n'; printf '\e[0m' | wc -c
+### printf-missing-args
+printf '%s-%d-%s\n' only; printf '%d\n'; printf '%s\n'
+### printf-invalid ~stderr
+printf '%d\n' abc; echo $?; printf '%d\n' 12abc; echo $?
+### printf-quote-arg
+printf '%s\n' "a b" 'c  d'; printf '[%s]\n' ""; printf '%s' a b c; echo
+### printf-var
+printf -v x '%03d' 7 2>/dev/null; x=$(printf '%03d' 7); echo $x; n=5; printf "%d items\n" $n; printf '%s\n' "$HOME" | sed 's/.*\/home/HOME/'
+### printf-dash
+printf -- '-%s-\n' x; printf '%s\n' -n; printf '%s\n' --
+### seq-basic
+seq 3; seq 2 4; seq 1 2 7; seq 3 -1 1; seq 5 1; seq -s, 1 3; seq -w 8 10
+### base64-enc
+echo hello | base64; printf 'a' | base64; printf 'ab' | base64; printf 'abc' | base64; printf '' | base64
+### base64-dec
+echo aGVsbG8K | base64 -d; echo YQ== | base64 -d; echo; echo hello | base64 | base64 -d; echo YWJj | base64 --decode; echo
+### base64-wrap
+head -c 100 /dev/zero | base64 | wc -l; head -c 100 /dev/zero | base64 -w0 | wc -c; head -c 100 /dev/zero | base64 -w 20 | head -1
+### base64-file
+base64 five.txt; base64 five.txt | base64 -d | wc -l
+### sha256
+echo hello | sha256sum; printf '' | sha256sum; sha256sum five.txt; sha256sum five.txt nonl.txt | cut -c1-16
+### md5
+echo hello | md5sum; printf '' | md5sum; md5sum five.txt | cut -d' ' -f1
+### sum-missing ~stderr
+sha256sum nope; echo $?
+### xxd-basic
+echo hello | xxd; printf 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' | xxd; xxd -l 8 five.txt; xxd -s 3 -l 4 five.txt
+### xxd-plain
+echo hello | xxd -p; printf 'hi' | xxd -p | xxd -r -p; echo; head -c 40 /dev/zero | xxd -p; echo 68656c6c6f | xxd -r -p; echo
+### xxd-cols
+printf 'abcdefgh' | xxd -c 4; printf 'abc' | xxd -u; printf 'abcdefgh' | xxd -g 1; printf 'abcdefgh' | xxd -g 4
+### hexdump-C
+echo hello | hexdump -C; printf 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' | hexdump -C; hexdump -C -n 4 five.txt; printf '' | hexdump -C
+### hexdump-default
+echo hello | hexdump; printf 'abc' | hexdump; head -c 64 /dev/zero | hexdump; head -c 48 /dev/zero | hexdump -C
+### hexdump-skip
+hexdump -C -s 6 -n 5 five.txt
+### tac-basic
+tac five.txt; printf 'a\nb\n' | tac
+### date-format
+date +%Y | grep -cE '^[0-9]{4}$'; date '+%Y-%m-%d' | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; date +%s | grep -cE '^[0-9]+$'; date -u +%H:%M:%S | grep -cE '^[0-9:]{8}$'; date -d @0 +%F; date -u -d @86400 '+%F %T %a %b %j'
+### sleep-basic
+sleep 0.01; echo $?; sleep 0; echo done
+### timeout-cmd
+timeout 5 echo ok; timeout 0.05 sleep 2; echo $?
+### yes-head
+yes | head -3; yes abc | head -2
+### env-sorted-has
+env | grep -c '^PATH='; printenv HOME | sed 's/.*\/home/HOME/'; printenv NOPE_VAR; echo $?
+### true-args
+true --help > /dev/null 2>&1; echo $?; false anything; echo $?
+### dev-null-zero
+head -c 4 /dev/zero | xxd -p; cat /dev/null | wc -c; echo x > /dev/null; echo $?
+### whoami-id
+whoami | grep -c .; id -u | grep -cE '^[0-9]+$'
+### hostname-uname
+hostname | grep -c .; uname | grep -c .; uname -a | grep -c .
+### chmod-noop
+chmod +x five.txt; echo $?; chmod 644 five.txt; echo $?; chmod +x nope 2>/dev/null; echo $?
+### which-builtin
+which ls >/dev/null; echo $?; which nope_cmd_x; echo $?

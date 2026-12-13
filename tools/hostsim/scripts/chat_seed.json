@@ -1,0 +1,17 @@
+{"reset": true, "main_agent_id": "bot_grok_main", "agents": [
+  {"agent_id": "bot_grok_main", "name": "Grok", "title": "Your main bot", "role": "main", "voice_id": "ara",
+   "avatar_shape": "blob", "avatar_color": "violet",
+   "last_message_preview": "Hello from Grok", "last_activity_at_ms": @DAY_AGO@,
+   "rows": [
+     {"body": {"kind": "message", "role": "user", "content": "Are you there?", "isStreaming": false, "timestampMs": @DAY_AGO@}},
+     {"body": {"kind": "send-message", "timestampMs": @DAY_AGO@, "message": {"type": "text", "content": "Hello from Grok"}}}]},
+  {"agent_id": "bot_home", "name": "House", "title": "Smart home", "avatar_shape": "house", "avatar_color": "orange",
+   "last_message_preview": "The hall light is off", "last_activity_at_ms": @DAY_AGO@},
+  {"agent_id": "bot_research", "name": "Research", "title": "Finds things out", "voice_id": "rex",
+   "avatar_shape": "hex", "avatar_color": "blue",
+   "unread_count": 3, "last_message_preview": "Found 4 sources", "last_activity_at_ms": @JUST_NOW@,
+   "rows": [
+     {"body": {"kind": "message", "role": "user", "content": "Find audio notes", "isStreaming": false, "timestampMs": @JUST_NOW@}},
+     {"body": {"kind": "send-message", "timestampMs": @JUST_NOW@, "message": {"type": "text", "content": "Looking into it"}}},
+     {"body": {"kind": "send-message", "timestampMs": @JUST_NOW@, "message": {"type": "text", "content": "Found 4 sources"}}}]}
+]}
