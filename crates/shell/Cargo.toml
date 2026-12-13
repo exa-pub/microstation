@@ -1,0 +1,38 @@
+[package]
+name = "shell"
+version = "0.1.0"
+edition = "2021"
+description = "The bot's computer on MicroStation: an emulated POSIX-like shell and the session that runs commands and file operations over the vfs, no_std + alloc"
+license = "MIT"
+publish = false
+
+[features]
+default = ["extra"]
+# Only for tests and host tools; the library is fully functional without it.
+std = []
+# The `extra` tier of the shell: the commands `xxd md5sum tac tee xargs wget` and brace
+# expansion (`{a,b}`, `{1..5}`). On by default so that this crate's tests and the bash
+# conformance suite cover everything; `station` turns it on through its own feature
+# `shell-extra` (see the command table in src/builtins/mod.rs and docs/decisions/image-size.md).
+extra = ["dep:md-5"]
+
+[dependencies]
+vfs = { path = "../vfs", default-features = false }
+async-trait = "0.1"
+embassy-time = "0.5"
+embassy-sync = "0.9"
+embassy-futures = "0.1"
+sha2 = { version = "0.11", default-features = false }
+md-5 = { version = "0.11", default-features = false, optional = true }
+
+[dev-dependencies]
+# the bash conformance suite also runs on the flash backend
+vfs = { path = "../vfs", features = ["flash"] }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-64"] }
+futures-executor = "0.3"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

@@ -1,0 +1,190 @@
+# Apps on the M5Stack Core2 preset (touch) against fakegrok, over TLS, with a build server:
+# the bot writes a program, builds it on the station and runs it; the program is on the glass
+# and gets the user's taps and keys; an app as the home screen, through a power cycle; an app
+# that hogs the screen, stopped by the user and by the bot; back to the built-in clock.
+#
+# Wants a fresh `fakegrok serve`, `fakegrok` on the PATH and FAKEGROK_CONTROL (the control URL;
+# `--var` or the environment), hostsim's --api/--web/--ca/--time pointing at that fakegrok,
+# --build-url pointing at a `buildsrv serve`, --kv and --flash (the power cycle), and
+# FAKE_HTTPS (`--var`: the fakegrok's https base URL, for an app's own request over TLS).
+# See README.md.
+ap Lab - -50
+
+# --- boot -> WiFi -> sign-in -> the skill question ("Not now") -> home, online
+wait-text 8000 "Lab"
+tap-text "Lab"
+wait-log 10000 "wifi: connected"
+wait-log 20000 "signin: code ready: "
+wait-text 5000 "Grok sign-in"
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+host fakegrok ctl approve $out
+wait-log 20000 "cloud: signed in"
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+tap-text "Not now"
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+wait-text 5000 "Chats"
+
+# --- the user lets the bot work: Settings -> Bot access -> Allow
+key C
+wait-text 3000 "Brightness"
+scroll-to-text "Bot access"
+tap-text "Bot access"
+wait-text 3000 "How should the station"
+tap-text "Allow"
+wait-no-text 3000 "How should the station"
+host fakegrok ctl computers
+expect-out "\"permission\": \"always\""
+key A
+wait-log 3000 "ui: route Home"
+
+# --- (a) the bot writes a program: a heredoc through its shell
+host { echo "cat > /home/badge.rs <<'EOF'"; cat "$SCRIPT_DIR/apps/badge.rs"; echo EOF; echo "wc -c < /home/badge.rs"; } > heredoc.sh
+host wc -c < "$SCRIPT_DIR/apps/badge.rs"
+set size $out
+host fakegrok ctl exec -- "$(cat heredoc.sh)"
+expect-out $size
+# a mistake first: the compiler's words reach the bot, with a status
+host fakegrok ctl exec -- 'echo "fn main() { let x: u32 = \"no\"; }" > /home/oops.rs; build /home/oops.rs' 2>&1 || echo "exit $$?"
+expect-out "error[E0308]"
+expect-out "app.rs:1:"
+expect-out "exit 1"
+# then the build: the module and a line about it
+host fakegrok ctl exec -- 'build /home/badge.rs -o /apps/badge.wasm' 2>&1
+expect-out "/apps/badge.wasm ("
+expect-out "ok: badge, "
+host fakegrok ctl exec -- 'ls /apps'
+expect-out "badge.wasm"
+expect-no-out "oops"
+
+# --- (b) `run`: the program has the screen below the bar, which names it
+host fakegrok ctl exec -- 'run /apps/badge.wasm & sleep 1; apps'
+expect-out "badge fg running visible"
+expect-out "/apps/badge.wasm"
+wait-log 5000 "ui: route App"
+wait-text 5000 "Hello from the bot"
+wait-text 5000 "presses: 0"
+find-text "badge"
+expect-num $y < 28
+wait 2000
+png core2_apps_1_run.png
+# the user's taps and keys are the app's
+tap 160 150
+wait-text 5000 "presses: 1"
+key A
+wait-text 5000 "presses: 2"
+# ... and so are the bot's
+host fakegrok ctl exec -- 'tap 100 100; key B'
+wait-text 5000 "presses: 4"
+png core2_apps_2_pressed.png
+# the bot looks at its work: the screenshot shows the app, and the bar saying what the bot does
+host fakegrok ctl exec -- 'screenshot /tmp/badge.png'
+host fakegrok ctl download /tmp/badge.png core2_apps_2_shot.png
+host "$HOSTSIM" find-text core2_apps_2_shot.png "presses: 4"
+host "$HOSTSIM" find-text core2_apps_2_shot.png "Bot runs"
+# an app's own request over TLS, through the station's client: a file the backend does not
+# have ("no such blob")
+host fakegrok ctl upload "$SCRIPT_DIR/apps/fetch.rs" /home/fetch.rs
+host fakegrok ctl exec -- 'build /home/fetch.rs -o /apps/fetch.wasm' 2>&1
+expect-out "ok: fetch, "
+host fakegrok ctl exec -- "run /apps/fetch.wasm $FAKE_HTTPS/blobs/none"
+expect-out "fetch: status 404, 12 bytes"
+# (that run took the place of the badge, and ended)
+host fakegrok ctl exec -- apps
+expect-out "apps: 0 loaded"
+expect-out "ended: badge: stopped: another app was started"
+wait-log 5000 "ui: route Home"
+
+# --- (c) an app as the home screen
+host fakegrok ctl upload "$SCRIPT_DIR/apps/poster.rs" /home/poster.rs
+host fakegrok ctl exec -- 'build /home/poster.rs -o /apps/poster.wasm && home set /apps/poster.wasm && home show' 2>&1
+expect-out "/apps/poster.wasm"
+wait-text 8000 "Home, sweet home"
+expect-no-text "Chats"
+host fakegrok ctl exec -- apps
+expect-out "poster home running visible"
+expect-out "home: /apps/poster.wasm"
+# what the bot gets from /dev/screen.png is what is on the glass (a fullscreen app: no bar)
+wait 2500
+png core2_apps_3_home.png
+host fakegrok ctl download /dev/screen.png core2_apps_3_dev.png
+png-equal core2_apps_3_home.png core2_apps_3_dev.png
+# the keys are still the system's: Settings names the home app; back
+key C
+wait-log 3000 "ui: route Settings"
+scroll-to-text "Home screen"
+expect-text "poster"
+key A
+wait-log 3000 "ui: route Home"
+wait-text 5000 "Home, sweet home"
+
+# --- a power cycle: the home screen is the app again, without the bot
+restart
+wait-log 20000 "cloud: signed in"
+wait-log 20000 "ui: route Home"
+wait-text 10000 "Home, sweet home"
+png core2_apps_4_after_restart.png
+png-equal core2_apps_3_home.png core2_apps_4_after_restart.png
+host fakegrok ctl wait-online
+host fakegrok ctl exec -- 'home show'
+expect-out "/apps/poster.wasm"
+
+# --- (d) an app that takes the whole screen and listens to nobody
+host fakegrok ctl upload "$SCRIPT_DIR/apps/hog.rs" /home/hog.rs
+host fakegrok ctl exec -- 'build /home/hog.rs -o /apps/hog.wasm && run /apps/hog.wasm & sleep 1; apps' 2>&1
+expect-out "hog fg running visible"
+expect-out "poster home paused hidden"
+wait-log 5000 "ui: route App"
+expect-no-text "Home, sweet home"
+png core2_apps_5_hog_a.png
+wait 400
+png core2_apps_5_hog_b.png
+host ! cmp -s core2_apps_5_hog_a.png core2_apps_5_hog_b.png
+# it ignores taps and keys ...
+tap 160 120
+key A
+key B
+host fakegrok ctl exec -- apps
+expect-out "hog fg running visible"
+# ... but the user holds key C: the system's app menu, and "Stop app"
+key C 900
+wait-text 3000 "Stop app"
+expect-text "Hide"
+png core2_apps_6_menu.png
+tap-text "Stop app"
+wait-log 5000 "apps: hog ended"
+# the home app has the screen again
+wait-text 8000 "Home, sweet home"
+host fakegrok ctl exec -- apps
+expect-no-out "hog fg"
+expect-out "ended: hog: stopped"
+expect-out "poster home running visible"
+wait 2500
+png core2_apps_7_home_again.png
+png-equal core2_apps_3_home.png core2_apps_7_home_again.png
+
+# --- the same app again, stopped by the bot
+host fakegrok ctl exec -- 'run /apps/hog.wasm & sleep 1; apps'
+expect-out "hog fg running visible"
+wait-log 5000 "ui: route App"
+# the station answers while it computes
+host fakegrok ctl exec -- 'echo still here'
+expect-out "still here"
+host fakegrok ctl exec -- 'stop hog; apps'
+expect-no-out "hog fg"
+wait-text 8000 "Home, sweet home"
+
+# --- (e) back to the built-in clock
+host fakegrok ctl exec -- 'home set clock; home show'
+expect-out "default (built-in home screen)"
+wait-text 8000 "Chats"
+expect-no-text "Home, sweet home"
+host fakegrok ctl exec -- apps
+expect-out "apps: 0 loaded"
+expect-out "home: default (built-in clock)"
+png core2_apps_8_clock.png
+
+# --- (f) the station kept every rule of the protocol
+host fakegrok ctl violations --fail
+quit

@@ -1,0 +1,29 @@
+# Image size: built for size, hot code by hand
+
+## Decision
+
+- Fat LTO, one codegen unit, `core`/`alloc` built for size, no panic locations,
+  `debug!`/`trace!` compiled out, MbedTLS with only the algorithms the hosts need.
+- **The firmware crate builds at `opt-level = "z"`.** Every function generic over the
+  platform (most of grokclient, convo, grokvoice, appsvc and station) is instantiated there,
+  and it is the LTO level. At `"s"` it costs about 120 KB more flash for a few percent fewer
+  instructions in a call.
+- DSP and crypto crates (`audiokit`, `sonic`, `chachapoly`, `tlsrec`) and esp-hal at 3;
+  `netrun`, `nettcp`, `uikit`, `core2-v13-ui` and wasmi at `"s"`.
+- Hot code that competes with PSRAM data for the cache goes to IRAM by linker pattern
+  (`firmware/iram.x`): the record cipher, the network task, our TCP, the radio's receive path,
+  MbedTLS's curve arithmetic.
+- Switch tables stay in flash: in RAM they would take 28 KB from the main stack.
+
+## Rules for hot code
+
+1. Look for small calls in the loop first (`copy_from_slice` of a few bytes is a `memcpy`
+   at `"z"`).
+2. If a loop needs inlining, put it in a small crate with its own level (as `netrun`), or use
+   `#[optimize(speed)]`.
+3. Measure instructions in the emulator; board timings vary several percent with code layout.
+
+## Limits
+
+- Code: at most 3,145,696 B of instruction flash (`irom_seg`).
+- An image must fit its OTA slot (4 MB Core2, 3.6 MB Waveshare). `./size.sh` checks both.

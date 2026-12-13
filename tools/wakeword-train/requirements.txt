@@ -1,0 +1,10 @@
+# Pinned to what the pipeline was run with (Python 3.12, CPU only).
+# torch comes from the CPU wheel index:  pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0
+piper-tts==1.9.0
+onnxruntime==1.32.0
+kokoro-onnx==0.6.1
+pyroomacoustics==0.10.1

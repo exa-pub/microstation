@@ -1,0 +1,240 @@
+# CI: version → host tests and the firmware of both boards in parallel → release (push to main
+# only, once everything has passed): tag, GitHub Release (stations update from its assets), the
+# WiFi page.
+#
+# Version = latest vX.Y.Z tag + bump based on conventional commits since that tag:
+#   `type!:` / `BREAKING CHANGE:` → major (minor before 1.0), `feat:` → minor, anything else → patch.
+# No tags yet → v0.1.0. Pull requests get a -g<sha> suffix: a development build, never released
+# and never offered as an update (the station does not check by itself when it runs one).
+# The firmware shows the version without the v (About, `uname`); the tag keeps it.
+#
+# Not run here: the emulator suites (tests/run.sh: m5emu with the station's patches, minutes to
+# hours; run once per release cut, docs/development.md), the slow host suites (`host.py all`)
+# and every test that talks to the real service (grokctl live): no Grok or xAI credentials in
+# CI. The only secrets are Cloudflare's, for the WiFi page: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # the firmware toolchain (espup installs the `esp` Rust toolchain, GCC and LLVM for Xtensa)
+  ESPUP_VERSION: v0.19.0
+  ESPUP_SHA256: f31411c64dffff4da0f0e23c432b9a5fda48942ff8695b8b21009ceb7007bcc0
+  ESP_TOOLCHAIN: 1.97.0.0
+  ESPFLASH_VERSION: v4.7.0
+  ESPFLASH_SHA256: 8ab3bafeb212ccb1d7a9c422936b9bc86f8b00fe2731053ed8ab875c8d2f0c4d
+  WRANGLER_VERSION: 4.173.1
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history and tags
+          persist-credentials: false
+
+      - id: version
+        shell: bash
+        env:
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          semver_re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'
+          glob='v[0-9]*.[0-9]*.[0-9]*'
+
+          # Re-run of an already released commit: keep its version.
+          version="$(git tag --points-at HEAD --list "$glob" | grep -E "$semver_re" | sort -V | tail -n1 || true)"
+
+          if [ -z "$version" ]; then
+            base="$(git describe --tags --abbrev=0 --match "$glob" --exclude '*-*' HEAD 2>/dev/null || true)"
+            if [[ "$base" =~ $semver_re ]]; then
+              major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+              subjects="$(git log --format=%s "$base..HEAD")"
+              bodies="$(git log --format=%b "$base..HEAD")"
+              if grep -qiE '^[a-z]+(\([^)]*\))?!:' <<<"$subjects" || grep -qE '^BREAKING[ -]CHANGE:' <<<"$bodies"; then
+                if [ "$major" -eq 0 ]; then version="v0.$((minor + 1)).0"; else version="v$((major + 1)).0.0"; fi
+              elif grep -qiE '^feat(\([^)]*\))?:' <<<"$subjects"; then
+                version="v$major.$((minor + 1)).0"
+              else
+                version="v$major.$minor.$((patch + 1))"
+              fi
+            else
+              version="v0.1.0"
+            fi
+          fi
+
+          if [ -n "$PR_SHA" ]; then
+            version="$version-g${PR_SHA:0:7}"
+          fi
+
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "### Version: \`$version\`" >>"$GITHUB_STEP_SUMMARY"
+
+  # The host tests of every crate and tool (quick tier), the WiFi page's end-to-end test, and the
+  # documentation check.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            .target/host-test
+          key: host-test-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: host-test-${{ runner.os }}-
+
+      - name: Host tests and the documentation check
+        run: python3 tests/host.py
+
+      - name: WiFi page (wasm build, node encoder, Rust receiver)
+        run: web/wifi/test/run.sh
+
+  # The production firmware of each board: full image (first install), application image,
+  # update package and its manifest (the station's, in the latest release), and the ELF for
+  # crash backtraces.
+  firmware:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [core2-v13, epaper-1in54-v2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: esp
+        with:
+          path: |
+            ~/.rustup/toolchains/esp
+            ~/export-esp.sh
+          key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}
+
+      - name: ESP toolchain
+        if: steps.esp.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # espup asks the GitHub API for the releases
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/espup" \
+            "https://github.com/esp-rs/espup/releases/download/$ESPUP_VERSION/espup-x86_64-unknown-linux-gnu"
+          echo "$ESPUP_SHA256  $RUNNER_TEMP/espup" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/espup"
+          "$RUNNER_TEMP/espup" install --targets esp32,esp32s3 --toolchain-version "$ESP_TOOLCHAIN"
+
+      - name: espflash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/espflash.zip" \
+            "https://github.com/esp-rs/espflash/releases/download/$ESPFLASH_VERSION/espflash-x86_64-unknown-linux-gnu.zip"
+          echo "$ESPFLASH_SHA256  $RUNNER_TEMP/espflash.zip" | sha256sum -c -
+          unzip -o -q "$RUNNER_TEMP/espflash.zip" -d "$HOME/.cargo/bin"
+          espflash --version
+
+      # (the crates only: the firmware's target directory is gigabytes of debug information, and a
+      # repository's caches hold 10 GB in all)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: firmware-crates-${{ hashFiles('firmware/Cargo.lock', 'tools/fwpack/Cargo.lock') }}
+          restore-keys: firmware-crates-
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # the commit's time as the build time: the lower bound of the station's clock
+          STATION_BUILD_UNIX="$(git log -1 --format=%ct)" firmware/release.sh ${{ matrix.board }} "$VERSION" dist
+
+      - name: Check
+        run: |
+          set -euo pipefail
+          # no path of the build machine in what ships
+          if grep -a -l -e "$GITHUB_WORKSPACE" -e "$HOME" dist/*.bin dist/*.gbfw dist/*.elf; then
+            echo "absolute build paths in the images" >&2; exit 1
+          fi
+          (cd dist && ls -l && sha256sum -- *) | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-${{ matrix.board }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: [version, test, firmware]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # tag and GitHub Release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: firmware-*
+          path: dist/
+          merge-multiple: true
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists, skipping."
+            exit 0
+          fi
+          (cd dist && sha256sum -- * > checksums.txt)
+          gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --latest
+          echo "### Released \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy the WiFi page
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npm install --global --no-fund --no-audit "wrangler@$WRANGLER_VERSION"
+          WRANGLER=wrangler web/wifi/deploy.sh

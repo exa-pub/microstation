@@ -1,0 +1,17 @@
+[package]
+name = "m5app"
+version = "0.1.0"
+edition = "2021"
+description = "Guest SDK for MicroStation apps (m5_v1 host API)"
+license = "MIT"
+
+# Apps are normally single files compiled by tools/buildsrv against this crate (the build server
+# embeds these sources and compiles them with rustc directly; no cargo involved). The manifest
+# exists so the crate can also be used from an ordinary cargo project.
+
+[features]
+default = ["alloc"]
+# Global allocator (fixed heap between `__heap_base` and `__heap_end`) + `alloc` re-exports.
+alloc = []
+
+[dependencies]

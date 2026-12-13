@@ -1,0 +1,22 @@
+[package]
+name = "grokpb"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal Grok Bot protobuf types (prost, checked in) and pure Connect-protocol helpers, no_std + alloc"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+# Only adds std::error::Error impls; everything works without it.
+std = []
+# agent.v1 exec messages with serde impls that follow the proto3 JSON mapping (pbjson).
+# Meant for the emulator and host tools; the firmware writes that JSON by hand.
+agent-json = ["std", "dep:pbjson", "dep:serde"]
+
+[dependencies]
+prost = { version = "0.14", default-features = false, features = ["derive"] }
+prost-types = { version = "0.14", default-features = false }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+pbjson = { version = "0.9", optional = true }
+serde = { version = "1", default-features = false, features = ["alloc"], optional = true }

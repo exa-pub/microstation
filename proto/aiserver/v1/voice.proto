@@ -1,0 +1,135 @@
+// Voice calls: the backend mints a short-lived secret, audio then flows over a WebSocket to
+// xAI's realtime API. The WebSocket itself speaks JSON, not protobuf.
+//
+// Package, message names and field numbers are the service's (protocol 1.9.0). The RPCs are
+// declared on GrokBotService in grokbot.proto.
+
+syntax = "proto3";
+package aiserver.v1;
+
+import "google/protobuf/struct.proto";
+
+enum SandVoiceCallStartSurface {
+  SAND_VOICE_CALL_START_SURFACE_UNSPECIFIED = 0;
+  SAND_VOICE_CALL_START_SURFACE_DESKTOP_BUTTON = 1;
+  SAND_VOICE_CALL_START_SURFACE_MOBILE_BUTTON = 2;
+  SAND_VOICE_CALL_START_SURFACE_DEEP_LINK = 3;
+  SAND_VOICE_CALL_START_SURFACE_SIRI = 4;
+  SAND_VOICE_CALL_START_SURFACE_SHORTCUT = 5;
+  SAND_VOICE_CALL_START_SURFACE_ONBOARDING_CARD = 6;
+}
+
+// An empty request asks for an app-run call; agent_id + call_id + accepts_server_run ask for a
+// server-run call.
+message MintSandVoiceCallSecretRequest {
+  string model = 1;
+  string call_id = 2; // "call-<uuidv4>", made by the client
+  string agent_id = 3;
+  SandVoiceCallStartSurface start_surface = 4;
+  optional uint32 attempt = 5; // 0, 1, ... per mint of the same call
+  bool accepts_server_run = 6;
+  bool accepts_server_run_cursor_grant = 7;
+}
+
+message MintSandVoiceCallSecretResponse {
+  string client_secret = 1;
+  int64 expires_at_unix_seconds = 2;
+  string model = 3;
+  string websocket_url = 4; // starts with "wss://api.x.ai/"
+  oneof end_user_credential {
+    string xai_partner_token = 5;
+    string cursor_grant = 6;
+  }
+  bool server_run = 7;
+}
+
+// --- app-run calls only -------------------------------------------------------------------------
+
+message VoiceCallHandoff {
+  string from_agent_name = 1;
+  string summary = 2;
+}
+
+message VoiceCallHarnessSessionRequest {
+  string agent_id = 1;
+  string agent_name = 2;
+  optional string user_name = 3;
+  optional string description = 4;
+  optional string spoken_language = 5;
+  optional bool has_speed_setting = 6;
+  optional string surface = 7;
+  repeated string bots = 8;
+  optional VoiceCallHandoff handoff = 9;
+}
+
+message VoiceCallToolDescriptor {
+  string type = 1;
+  string name = 2;
+  string description = 3;
+  google.protobuf.Struct parameters = 4;
+}
+
+message VoiceCallGreeting {
+  string direction = 1;
+  string with_landed_work = 2;
+}
+
+message VoiceCallReceiptOutput {
+  string receipt = 1;
+}
+
+message VoiceCallReceipt {
+  VoiceCallReceiptOutput output = 1;
+  string instructions = 2;
+}
+
+message VoiceCallHarnessSessionResponse {
+  string instructions = 1;
+  repeated VoiceCallToolDescriptor tools = 2;
+  bool has_overheard = 3;
+  VoiceCallGreeting greeting = 4;
+  VoiceCallReceipt receipt = 5;
+  optional uint32 user_first_grace_ms = 6;
+  bool sound_cancels_greeting = 7;
+}
+
+message VoiceCallLineState {
+  bool they_just_talked = 1;
+  bool news_owed = 2;
+  bool receipt_owed = 3;
+  bool already_spoke_this_turn = 4;
+}
+
+message VoiceCallHarnessToolRequest {
+  string agent_id = 1;
+  string call_id = 2;
+  string name = 3;
+  google.protobuf.Value input = 4; // the parsed JSON arguments
+  VoiceCallLineState line = 5;
+  optional string ended = 6;
+}
+
+enum VoiceCallHarnessToolOutcomeKind {
+  VOICE_CALL_HARNESS_TOOL_OUTCOME_KIND_UNSPECIFIED = 0;
+  VOICE_CALL_HARNESS_TOOL_OUTCOME_KIND_SERVED = 1;
+  VOICE_CALL_HARNESS_TOOL_OUTCOME_KIND_UNKNOWN_TOOL = 2;
+  VOICE_CALL_HARNESS_TOOL_OUTCOME_KIND_INVALID_INPUT = 3;
+}
+
+message VoiceCallHarnessToolResponse {
+  VoiceCallHarnessToolOutcomeKind kind = 1;
+  google.protobuf.Value output = 2; // JSON-stringify into function_call_output.output
+}
+
+// --- after a call --------------------------------------------------------------------------------
+
+// Stored by the client when a call ends; the chat then shows a voice-call row. The record is
+// JSON: {startedAtMs, events: [{atMs, kind}], ...} (protocol 1.9.0).
+message RecordGrokBotVoiceCallRequest {
+  string agent_id = 1;
+  google.protobuf.Struct record = 2;
+}
+
+message RecordGrokBotVoiceCallResponse {
+}
+

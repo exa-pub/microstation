@@ -1,0 +1,37 @@
+[package]
+name = "wakeword"
+version = "0.1.0"
+edition = "2021"
+description = "On-device wake-word detector for \"Hey, Grok\": fixed-point log-mel front-end + int8 streaming network (no_std, no heap, no dependencies)"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+# Only for tests and the host CLI; the library is fully functional without it.
+std = []
+# Places the hot loops (FFT butterflies, dot products) in `.rwtext`, which the esp-hal linker
+# scripts map to internal RAM (IRAM): what esp-hal's `#[ram]` does. Firmware builds on ESP chips only.
+ram-hot = []
+# Places the front-end tables (3.5 kB) in `.data` (internal RAM) instead of flash: they are read on
+# every frame, and on the ESP32 every read of a cold flash-cache line costs about a thousand cycles.
+ram-tables = []
+
+[dependencies]
+
+[dev-dependencies]
+wakeword = { path = ".", features = ["std"] }
+
+[[bin]]
+name = "wakeword-cli"
+required-features = ["std"]
+
+# DSP tests run minutes of audio: optimise them.
+# (Profiles only apply at a workspace root; copy this there when the crate joins a workspace.)
+[profile.test]
+opt-level = 3
+[profile.dev]
+opt-level = 2
+[profile.release]
+opt-level = 3
+debug = true

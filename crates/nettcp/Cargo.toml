@@ -1,0 +1,11 @@
+[package]
+name = "nettcp"
+version = "0.1.0"
+edition = "2021"
+description = "The station's own TCP: a client-only TCP over IPv4 that hands received payload out as borrowed slices of the radio's frames (no_std)"
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]

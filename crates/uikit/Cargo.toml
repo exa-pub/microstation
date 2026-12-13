@@ -1,0 +1,17 @@
+[package]
+name = "uikit"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation drawing toolkit: canvas, geometry, colours and themes, fonts, text layout, icons, QR codes, avatars and strings shared by the boards' screens (no_std + alloc)"
+license = "MIT"
+
+[dependencies]
+embedded-graphics-core = "0.4"
+qrcodegen-no-heap = "1.8"
+
+# The text layout tests want optimised code even in `cargo test` (profiles only apply at a
+# workspace root; copy when joining one).
+[profile.dev]
+opt-level = 1
+[profile.test]
+opt-level = 2

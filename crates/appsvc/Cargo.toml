@@ -1,0 +1,54 @@
+[package]
+name = "appsvc"
+version = "0.1.0"
+edition = "2021"
+description = "App service of MicroStation: apprt::Host over the station's resources, app manager, build client, shell glue (no_std + alloc)"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+# Host builds only (tests, tools).
+std = ["apprt/std", "critical-section/std"]
+# Host test kit: virtual-time embassy driver + runner, in-memory platform (framebuffer with PNG
+# snapshots, audio, HTTP, settings), used by this crate's tests and available to the host
+# simulator. Never enable it in firmware: it defines the embassy time driver.
+testkit = ["std", "apprt/test-host", "vfs/std", "shell/std", "dep:embassy-time-driver"]
+
+[dependencies]
+apprt = { path = "../apprt" }
+vfs = { path = "../vfs", default-features = false }
+shell = { path = "../shell", default-features = false }
+uimodel = { path = "../uimodel" }
+# app text: the toolkit's fonts
+uikit = { path = "../uikit" }
+embedded-graphics = { version = "0.8", default-features = false }
+embassy-time = "0.5.2"
+embassy-sync = "0.9.0"
+embassy-futures = "0.1.2"
+async-trait = "0.1"
+log = { version = "0.4", default-features = false }
+critical-section = { version = "1.2", default-features = false }
+embassy-time-driver = { version = "0.2.3", optional = true }
+
+[dev-dependencies]
+appsvc = { path = ".", features = ["testkit"] }
+# Guests are built through the build server; the end-to-end test also serves it in-process.
+buildsrv = { path = "../../tools/buildsrv" }
+png = "0.18"
+
+# Interpreting wasm and rendering frames: optimise even in tests. No debug info and no
+# incremental state: the target directory stays small (profiles only apply at a workspace
+# root; copy when joining one).
+[profile.dev]
+opt-level = 1
+debug = false
+incremental = false
+[profile.test]
+opt-level = 2
+debug = false
+incremental = false
+[profile.dev.package."*"]
+opt-level = 3
+[profile.test.package."*"]
+opt-level = 3

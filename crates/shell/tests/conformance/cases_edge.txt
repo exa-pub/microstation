@@ -1,0 +1,310 @@
+### edge-nested-param-default
+unset a b; echo "${a:-${b:-deep}}" "${a:-$(echo sub)}" "${a:-"quoted default"}" ${a:-two words}
+### edge-default-split
+unset a; printf '[%s]\n' ${a:-x y}; printf '[%s]\n' "${a:-x y}"
+### edge-alt-quoted
+a=1; printf '[%s]\n' ${a:+"p q"} "${a:+r s}"
+### edge-trim-var-pattern
+f=report.final.txt; ext=txt; echo "${f%.$ext}" "${f%."$ext"}" "${f#*.}" "${f/./_}"
+### edge-length-utf8
+x=日本語; echo ${#x}
+### edge-replace-slash
+p=/a/b/c; echo "${p//\//_}" "${p/\/a/X}"
+### edge-replace-special
+x="a.b*c"; echo "${x//./-}" "${x//\*/+}" "${x//[.*]/_}"
+### edge-quote-in-param
+x='a b'; echo "${x}" "${x:-"d"}" "${x/ /"_"}"
+### edge-dq-backslash
+echo "a\b" "a\\b" "a\$b" "a\"b" "a\`b" "a\nb"
+### edge-sq-in-dq
+echo "it's" 'say "hi"' "mixed 'single' inside"
+### edge-backslash-unquoted
+echo a\nb a\\nb \a\b\c "\a"
+### edge-empty-var-arg-count
+e=; set -- $e; echo $#; set -- "$e"; echo $#; set -- $e$e a; echo $#
+### edge-star-vs-at-ifs
+set -- a b c; IFS=-; echo "$*"; echo "$@"; unset IFS; echo "$*"
+### edge-word-split-newline
+x=$(printf 'a b\nc d'); for w in $x; do echo "[$w]"; done; for l in "$x"; do echo "{$l}"; done
+### edge-glob-no-split-quote
+x="five.txt fruits.txt"; ls $x | wc -l; ls "$x" 2>/dev/null | wc -l
+### edge-cmdsub-in-arith
+echo $(( $(wc -l < five.txt) * 2 ))
+### edge-arith-in-index
+n=3; echo "line$((n-1))" "${n}th" "$((n))$((n))"
+### edge-arith-spaces-neg
+echo $(( 5 - -3 )) $(( -2 * -2 )) $((10 - 2 - 3)) $((2 + 3 * 4 - 1)) $(( (1+2) * (3+4) ))
+### edge-arith-compare-logic
+a=5; echo $((a > 3 && a < 10)) $((a == 5 ? 100 : 200)) $((a != 5 || a >= 5)) $((!(a > 3)))
+### edge-arith-pre-post
+i=5; echo $((i++ + ++i)) $i; j=3; echo $((j-- - --j)) $j
+### edge-arith-var-string
+x=abc; echo $((x + 1)); y=; echo $((y + 1))
+### edge-if-cmdsub-test
+if [ "$(echo yes)" = yes ]; then echo ok; fi; if [ -z "$(cat empty.txt)" ]; then echo emptyfile; fi
+### edge-if-not-grep
+if ! grep -q zzz five.txt; then echo absent; fi; if grep -q line five.txt && ! grep -q zzz five.txt; then echo both; fi
+### edge-test-numeric-strings
+[ "10" -gt "9" ] && echo num; [ "10" \< "9" ] && echo lex; [ " 5 " -eq 5 ] && echo spaces
+### edge-test-empty-args
+[ ]; echo $?; [ "" ]; echo $?; [ ! "" ]; echo $?; [ -n ]; echo $?; [ -z ]; echo $?
+### edge-test-eq-variants
+[ a == a ] && echo deq; [ a = a ] && echo eq; [[ a = a ]] && echo cond-eq
+### edge-for-in-cmdsub-lines
+for f in $(find src -name '*.rs' | sort); do echo "f=$f"; done
+### edge-for-glob-none
+for f in *.none; do echo "[$f]"; done
+### edge-while-read-preserve
+printf '  lead\ttab  \n' | while IFS= read -r l; do echo "[$l]"; done; printf '  lead  \n' | while read -r l; do echo "[$l]"; done
+### edge-while-read-fields
+printf 'a b c d\n' | while read x y; do echo "$x|$y"; done; printf 'one\n' | while read x y; do echo "$x|$y|"; done
+### edge-while-heredoc
+while read n; do echo $((n * 2)); done <<EOF
+1
+2
+EOF
+### edge-while-cmd-in-loop-stdin
+printf 'a\nb\n' | while read l; do echo "$l" | tr a-z A-Z; done
+### edge-case-glob-classes
+for x in 1 a A _ 10; do case $x in [0-9]) echo digit;; [a-z]) echo lower;; [A-Z]) echo upper;; ??) echo two;; *) echo other;; esac; done
+### edge-case-empty-and-default
+x=""; case "$x" in "") echo empty;; *) echo nonempty;; esac; case foo in f*o) echo glob;; esac
+### edge-case-var-pattern
+pat='b*'; case banana in $pat) echo var-glob;; esac; case 'b*' in "$pat") echo literal;; esac
+### edge-func-return-value-use
+is_even() { [ $(($1 % 2)) -eq 0 ]; }; if is_even 4; then echo even; fi; is_even 3 || echo odd
+### edge-func-echo-capture
+get() { echo "value-$1"; }; v=$(get 7); echo "$v" "${v#value-}"
+### edge-func-local-nested
+f() { local a=1; g; echo "f:$a"; }; g() { local a=2; echo "g:$a"; }; a=0; f; echo "top:$a"
+### edge-func-modify-global
+count=0; inc() { count=$((count+1)); }; inc; inc; echo $count
+### edge-func-args-shift
+f() { while [ $# -gt 0 ]; do echo "arg:$1"; shift; done; }; f a "b c" d
+### edge-func-return-in-loop
+f() { for i in 1 2 3; do [ $i = 2 ] && return 5; echo $i; done; }; f; echo "rc=$?"
+### edge-subshell-pipe-var
+n=0; for i in 1 2 3; do n=$((n+i)); done; echo $n; m=0; seq 1 3 | while read i; do m=$((m+i)); done; echo $m
+### edge-group-redirect-append
+{ echo a; echo b; } > g.txt; { echo c; } >> g.txt; cat g.txt | tr '\n' ' '; echo
+### edge-redirect-var-file
+out=o.txt; echo x > $out; echo y >> "$out"; cat < $out | wc -l
+### edge-stderr-pipe-only
+ls nope 2>&1 >/dev/null | wc -l; ls nope five.txt 2>/dev/null
+### edge-dup-order-file
+ls nope five.txt > all.txt 2>&1; wc -l < all.txt; ls nope five.txt 2>&1 > only.txt | wc -l; cat only.txt
+### edge-heredoc-indent-preserve
+cat <<EOF
+  two spaces
+	tab
+EOF
+### edge-heredoc-dollar-edge
+cat <<EOF
+price: \$5 and $((2*3)) and \\ and `echo bt` and ${HOME:+set}
+EOF
+### edge-heredoc-quoted-in-pipeline
+cat <<'EOF' | grep -c '\$'
+$a
+$b
+EOF
+### edge-heredoc-then-commands
+cat <<EOF; echo after1
+body
+EOF
+echo after2
+### edge-multiple-heredoc-files
+cat > h1.txt <<E1 && cat > h2.txt <<E2
+one
+E1
+two
+E2
+cat h1.txt h2.txt
+### edge-pipe-exit-status-grep
+echo abc | grep -q b && echo found; echo abc | grep -q z || echo notfound; echo abc | grep z | wc -l
+### edge-pipe-big
+seq 1 20000 | grep -c 7; seq 1 20000 | tail -1; seq 1 20000 | wc -l
+### edge-pipe-sort-uniq-top
+printf 'b\na\nb\nc\nb\na\n' | sort | uniq -c | sort -rn | head -2 | tr -s ' ' | sed 's/^ //'
+### edge-pipe-into-group
+echo data | { read x; echo "got $x"; }; printf '1\n2\n3\n' | { head -1; cat | wc -l; }
+### edge-xargs-with-pipe
+printf 'five.txt\nfruits.txt\n' | xargs -n1 wc -l | sort -n | head -1
+### edge-find-and-wc
+find . -name '*.txt' -type f | wc -l; find . -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn | head -2 | tr -s ' '
+### edge-ls-pipe-grep
+ls | grep -c txt; ls -a | grep '^\.' | wc -l; ls src | grep -v sub
+### edge-grep-regex-escapes
+echo "a.b" | grep -c 'a\.b'; echo "axb" | grep -c 'a\.b'; echo "a+b" | grep -c 'a+b'; echo "aab" | grep -Ec 'a+b'; echo "a|b" | grep -c 'a|b'; echo "(x)" | grep -Ec '\(x\)'
+### edge-grep-quantifier
+printf 'ab\nabb\nabbb\n' | grep -E '^ab{2}$'; printf 'ab\nabb\nabbb\n' | grep -Ec 'ab{2,}'; printf 'color\ncolour\n' | grep -Ec 'colou?r'
+### edge-grep-alternation-group
+printf 'cat\ndog\nbird\n' | grep -E '^(cat|dog)$'; printf 'foobar\nfoobaz\n' | grep -Eo 'ba(r|z)'
+### edge-grep-bracket-special
+printf 'a]b\na-b\na^b\n' | grep -c 'a[]^-]b'; printf 'x[1]\n' | grep -o '\[[0-9]\]'; echo 'a/b' | grep -c '[/]'
+### edge-grep-case-word
+printf 'Error: x\nerror: y\nERRORS\n' | grep -ic error; printf 'Error: x\nerror: y\nERRORS\n' | grep -iwc error
+### edge-grep-only-multiple
+echo "k1=v1;k2=v2" | grep -o 'k[0-9]=v[0-9]'; echo "aaa" | grep -o a | wc -l; echo "abcabc" | grep -o 'b.'
+### edge-grep-line-anchors-empty
+printf '\n\nx\n' | grep -c '^$'; printf 'a\n' | grep -c ''; printf '  \n' | grep -c '^ *$'
+### edge-grep-context-separators
+seq 1 12 | grep -A1 -B1 -e '^3$' -e '^9$'
+### edge-grep-rl-then-sed
+grep -rl foo . | sort | head -1; grep -rl foo docs | xargs sed -n '3p'
+### edge-sed-multiple-subs
+echo "a-b-c" | sed 's/-/+/g; s/a/A/; s/c$/C/'; echo "x" | sed -e 's/x/y/' -e 's/y/z/' -e 's/z/!/'
+### edge-sed-regex-anchors
+printf 'foo\nfoo bar\nbar foo\n' | sed -n '/^foo$/p'; printf 'abc\n' | sed 's/^a//; s/c$//'; printf 'aXa\n' | sed 's/^a\(.*\)a$/\1/'
+### edge-sed-greedy-nongreedy-idiom
+echo '<a><b>' | sed 's/<[^>]*>//'; echo 'key: value: more' | sed 's/^[^:]*: //'; echo 'a,b,c' | sed 's/,.*//'
+### edge-sed-ampersand-escape
+echo "path" | sed 's/path/\/usr\/&/'; echo "5" | sed 's/[0-9]/(&)/'; echo "x" | sed 's/x/a\&b/'
+### edge-sed-line-number-ops
+seq 1 10 | sed -n '3,5p'; seq 1 10 | sed '1,8d'; seq 1 5 | sed -n '2~2p'; seq 1 5 | sed '$!d'
+### edge-sed-insert-append-regex
+printf 'a\nb\n' | sed '/a/a after-a'; printf 'a\nb\n' | sed '/b/i before-b'; printf 'a\nb\n' | sed '1c replaced'
+### edge-sed-delete-range-regex
+printf 'keep\n#start\ndrop\n#end\nkeep2\n' | sed '/#start/,/#end/d'
+### edge-sed-n-with-s-p
+printf 'k=1\nx=2\nk=3\n' | sed -n 's/^k=//p'; printf 'a b\n' | sed -n 's/\([a-z]\) \([a-z]\)/\2 \1/p'
+### edge-sed-E-groups-alternation
+echo "2024-01-15" | sed -E 's/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/\2\/\3\/\1/'; echo "foo bar" | sed -E 's/(foo|bar)/[\1]/g'; echo "aaa" | sed -E 's/a{2}/X/'
+### edge-sed-global-case
+echo "Foo foo FOO" | sed 's/foo/x/gI'; echo "Foo foo FOO" | sed 's/foo/x/g'
+### edge-sed-whitespace-class
+printf 'a \t b\n' | sed 's/[[:space:]]\+/ /g'; printf '  x\n' | sed 's/^[[:space:]]*//'; echo "a1b2" | sed 's/[[:digit:]]//g'
+### edge-cut-multiple-and-order
+echo "a,b,c,d" | cut -d, -f1,3; echo "a,b,c,d" | cut -d, -f3,1; echo "a,b,c,d" | cut -d, -f2-3; echo "abcdef" | cut -c2,4-5
+### edge-cut-output-delim
+echo "a:b:c" | cut -d: -f1,3 --output-delimiter=-; echo "a b c" | cut -d' ' -f2-
+### edge-sort-stability-numeric
+printf '3 c\n1 a\n2 b\n10 d\n' | sort -n | cut -d' ' -f2 | tr -d '\n'; echo; printf 'b:2\na:10\nc:1\n' | sort -t: -k2 -n | cut -d: -f1 | tr -d '\n'; echo
+### edge-sort-reverse-unique-numeric
+printf '3\n1\n3\n2\n1\n' | sort -nu | tr '\n' ' '; echo; printf '3\n1\n3\n2\n1\n' | sort -rnu | tr '\n' ' '; echo
+### edge-sort-case
+printf 'b\nB\na\nA\n' | sort | tr '\n' ' '; echo; printf 'b\nB\na\nA\n' | sort -f | tr '\n' ' '; echo
+### edge-uniq-nonadjacent
+printf 'a\nb\na\n' | uniq | wc -l; printf 'a\nb\na\n' | sort | uniq | wc -l; printf 'a\nb\na\n' | sort -u | wc -l
+### edge-tr-ranges-multi
+echo "Hello123" | tr 'a-zA-Z' 'n-za-mN-ZA-M'; echo "abc" | tr 'a-c' 'A-C'; echo "a-b" | tr -d '-'; echo "tab	x" | tr '\t' '_'
+### edge-tr-newline-space
+printf 'a\nb\nc\n' | tr '\n' ' ' | sed 's/ $//'; echo; printf 'a b c' | tr ' ' '\n' | wc -l
+### edge-wc-words-edge
+printf '  a  b  \n\n c\n' | wc -w; printf 'one' | wc -w; printf '' | wc -w; printf '\n\n' | wc -l
+### edge-head-tail-combo
+seq 1 10 | head -n 7 | tail -n 3 | tr '\n' ' '; echo; seq 1 10 | tail -n +8 | head -n 2 | tr '\n' ' '; echo; seq 1 10 | head -c 4
+### edge-printf-loop-format
+printf '%s=%d\n' a 1 b 2 c 3; printf '%3d|\n' 1 22 333 4444; printf '%-3s|\n' a bb cccc
+### edge-printf-percent-and-escape
+printf '%d%%\n' 50; printf '%%s\n'; printf 'a\\nb\n'; printf '%s\n' 'a\nb'; printf "%s\n" "tab\there"
+### edge-printf-neg-zero-pad
+printf '%05d|%-5d|%5s|%05.1f\n' -42 -42 -42 -4.25; printf '%x %o %X\n' 255 8 48879
+### edge-echo-special-args
+echo -n; echo; echo "-n"; echo -- ; echo "a" -n; echo '-e'; echo -e; echo -ne "x\n"
+### edge-echo-var-flags
+x="-n"; echo "$x" hi; echo $x hi; echo
+### edge-quoted-command-name
+"echo" quoted; 'ec'ho partial; e\cho escaped; x=echo; $x var; "$x" qvar
+### edge-cmd-in-var-with-args
+cmd="ls src"; $cmd | head -1; cmd2="echo a b"; $cmd2; opts="-n 2"; head $opts five.txt
+### edge-empty-cmd-from-var
+e=; $e; echo "rc=$?"; $e echo runs
+### edge-assignment-with-spaces
+x="a b"; y=$x; echo "$y"; z="$x c"; echo "$z"; w=${x}_suffix; echo "$w"
+### edge-assignment-special-chars
+x=a=b; echo $x; y=1+2; echo $y; u=http://h/p?q=1; echo $u; v=a,b; echo $v
+### edge-export-assign-quote
+export A="x y"; export B=$A; sh -c 'echo "$A|$B"'
+### edge-colon-default-idiom
+: "${CFG:=default.conf}"; echo $CFG; : ${N:=5}; echo $((N+1))
+### edge-exit-codes-misc
+(exit 0); echo $?; (exit 1); echo $?; sh -c 'kill -0 99999999' 2>/dev/null; echo $? | grep -c '[0-9]'
+### edge-and-or-grouping
+true || echo a && echo b; false && echo c || echo d && echo e; { false || true; } && echo f
+### edge-negation-pipeline-status
+! false | true; echo $?; ! true | false; echo $?
+### edge-semicolon-in-quotes
+echo "a;b" 'c;d' e\;f; echo "a && b" "c | d" "e > f"
+### edge-hash-in-word
+echo a#b "#c" \#d; echo e #f
+### edge-tilde-in-middle
+echo a~b ~nonexistentuser_xyz 2>/dev/null | cut -c1-3
+### edge-brace-in-quotes-and-cmd
+echo "{a,b}" {a,b}"c d" '{x}'{1,2}
+### edge-brace-seq-loop
+for i in {3..1}; do echo -n "$i "; done; echo; for f in file{1,2}.{txt,md}; do echo -n "$f "; done; echo
+### edge-glob-with-var-prefix
+d=src; echo $d/*.rs; echo "$d"/*.rs; echo "$d/*.rs"
+### edge-glob-sorted-numeric-names
+touch f1 f2 f10; echo f*
+### edge-glob-dot-and-case
+touch .dot Upper lower; echo [Ul]*; echo .d*
+### edge-mkdir-touch-find-rm
+mkdir -p x/y/z && touch x/a x/y/b x/y/z/c && find x -type f | sort && rm -r x && ls x 2>/dev/null; echo gone
+### edge-cp-into-new-dir
+mkdir d && cp five.txt d/ && cp five.txt d/renamed && ls d && cp -r d d2 && ls d2 | wc -l
+### edge-mv-dir-into-dir
+mkdir a b && touch a/f && mv a b/ && ls b && ls b/a
+### edge-rm-wildcard-keep
+touch k1.log k2.log keep.txt && rm *.log && ls k* keep* 2>/dev/null
+### edge-file-test-after-ops
+touch t && [ -f t ] && rm t && [ ! -e t ] && mkdir t && [ -d t ] && rmdir t && [ ! -d t ] && echo all-ok
+### edge-cat-append-loop
+: > acc.txt; for i in 1 2 3; do echo "n$i" >> acc.txt; done; cat acc.txt | tr '\n' ' '; echo; wc -l < acc.txt
+### edge-read-from-file-fd
+{ read a; read b; } < five.txt; echo "$a $b"; read first rest < spaces.txt; echo "$first|$rest"
+### edge-read-ifs-preserve
+echo " a b " | { IFS= read x; echo "[$x]"; }; echo "a:b" | { IFS=: read x y; echo "$y$x"; }; echo "$IFS" | wc -c
+### edge-set-dash-dash-args
+set -- -n foo; echo "$1" | cat; echo "$2"; set -- "a b" c; echo $#; set -- $1 $2; echo $#
+### edge-shift-beyond
+set -- a; shift; echo $#; shift 2>/dev/null; echo "rc=$?"
+### edge-sh-c-quotes
+sh -c "echo 'single in double'"; sh -c 'echo "double in single"'; sh -c 'echo $1' _ "arg with space"; bash -c 'x=5; echo $((x*2))'
+### edge-script-with-functions
+cat > lib.sh <<'EOF'
+greet() { echo "hi $1"; }
+VERSION=1.2
+EOF
+cat > main.sh <<'EOF'
+. ./lib.sh
+greet "$1"
+echo "v$VERSION"
+EOF
+sh main.sh bob
+### edge-script-exit-propagation
+printf 'echo a\nexit 3\necho b\n' > e.sh; sh e.sh; echo "rc=$?"; sh e.sh && echo yes || echo no
+### edge-eval-quoting
+v='a b'; eval "echo \"$v\""; eval 'echo "$v"'; c='echo "x y" | wc -w'; eval $c
+### edge-long-line
+printf '%s' "$(seq 1 300 | tr '\n' ' ')" | wc -c; x=$(seq 1 300); echo ${#x}
+### edge-base64-binary-roundtrip
+head -c 300 /dev/zero | tr '\0' 'x' | base64 | base64 -d | wc -c; printf '\x00\x01\xff' | base64; echo AAH/ | base64 -d | xxd -p
+### edge-sha-of-heredoc
+sha256sum <<EOF | cut -c1-12
+hello
+EOF
+### edge-xxd-reverse-roundtrip
+printf 'binary\x00data' | xxd -p | xxd -r -p | xxd -p
+### edge-find-name-patterns
+find . -name '*.r?' | sort; find . -name '[fm]*' -type f | sort; find . -name 'sub' -o -name 'docs' | sort
+### edge-find-maxdepth-type-name
+find . -maxdepth 2 -type f -name '*.md'; find src -maxdepth 1 -name '*.rs' | sort; find . -mindepth 3 | sort
+### edge-find-exec-multi-arg
+find src -maxdepth 1 -name '*.rs' -exec basename {} .rs \; | sort
+### edge-date-arith
+s=$(date +%s); [ "$s" -gt 1700000000 ] && echo sane; y=$(date +%Y); [ "$y" -ge 2024 ] && echo year
+### edge-seq-edge
+seq 0; seq 1 1; seq 5 3; seq -1 1 | tr '\n' ' '; echo; seq 10 -5 0 | tr '\n' ' '; echo
+### edge-basename-suffix-edge
+basename a.tar.gz .gz; basename .gz .gz; basename /; basename a/b/ ; dirname a; dirname /a; dirname a/b/c
+### edge-true-false-in-if-chain
+if false; then echo a; elif false; then echo b; elif true; then echo c; else echo d; fi
+### edge-nested-loops-output
+for i in 1 2; do for j in a b; do printf '%s%s ' $i $j; done; done; echo
+### edge-loop-redirect-in
+while read a b; do echo "$b"; done < people.csv | head -2
+### edge-until-with-counter-break
+i=0; until false; do i=$((i+1)); [ $i -ge 3 ] && break; done; echo $i
+### edge-continue-in-while
+i=0; while [ $i -lt 5 ]; do i=$((i+1)); [ $((i%2)) -eq 0 ] && continue; echo -n "$i "; done; echo

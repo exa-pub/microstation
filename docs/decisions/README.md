@@ -1,0 +1,22 @@
+# Decisions
+
+The choices the code does not explain, and why. A record states the decision as it stands;
+when it changes, the record is rewritten.
+
+| Record | Decision |
+| --- | --- |
+| [own-network-stack.md](own-network-stack.md) | own TCP/IPv4 and TLS 1.3 records; the WiFi library keeps the rest |
+| [wifi-rx-ring.md](wifi-rx-ring.md) | own WiFi receive ring on the ESP32; the S3 uses the library's |
+| [receive-window.md](receive-window.md) | window = taken + 1.2 MB/s × RTT, 24–128 kB; no hold at the access point |
+| [tls-tag-not-checked.md](tls-tag-not-checked.md) | received records decrypted in place; their tag is not checked |
+| [tls-handshake.md](tls-handshake.md) | ChaCha20 first, P-256 key share, resumption, root CAs only |
+| [call-audio-rates.md](call-audio-rates.md) | calls send 16 kHz and receive 24 kHz |
+| [grok-service.md](grok-service.md) | sign-in, tokens, watch, app-run calls, unary dictation, POSIX OS |
+| [wifi-setup-by-sound.md](wifi-setup-by-sound.md) | the password arrives as encrypted sound; chime, classic fallback, `?v=2` |
+| [ota-rollback.md](ota-rollback.md) | stock bootloader, our own trial and rollback |
+| [firmware-updates.md](firmware-updates.md) | where stations fetch updates; packages unsigned |
+| [esp-hal-pinned.md](esp-hal-pinned.md) | esp-hal stays at 1.2.3 with rustc 1.97 |
+| [vendored-crates.md](vendored-crates.md) | which upstream crates we patch, and why |
+| [image-size.md](image-size.md) | opt-levels, IRAM placement, flash limits |
+| [wasm-runtime.md](wasm-runtime.md) | apps run in wasmi, interpreted, validated on the device |
+| [wake-word-training-data.md](wake-word-training-data.md) | the wake word's training data and its licences |

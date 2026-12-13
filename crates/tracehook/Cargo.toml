@@ -1,0 +1,14 @@
+[package]
+name = "tracehook"
+version = "0.1.0"
+edition = "2021"
+description = "Bring-up timeline trace points for MicroStation: no code at all unless a firmware bring-up build turns them on (no_std)"
+license = "MIT"
+publish = false
+
+[features]
+# Only the firmware's bring-up build turns this on, and it then defines the two functions the
+# trace points call (`station_trace_ev`, `station_trace_now`). Off: every call is empty.
+on = []
+
+[dependencies]

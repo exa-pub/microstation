@@ -1,0 +1,295 @@
+[package]
+name = "station-fw"
+version = "0.7.0"
+edition = "2024"
+license = "MIT"
+description = "MicroStation firmware (esp-hal, no ESP-IDF): platform backend for crates/station"
+
+[[bin]]
+name = "station-fw"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+default = ["board-core2-v13"]
+# ---- boards: one feature each, `board-<id>` with the board's id (`BoardCaps.id`); it implies
+# its chip's (`./build.sh <id>`, `./check.sh` builds both)
+# M5Stack Core2 v1.3 (ESP32). Build for --target xtensa-esp32-none-elf (the default target).
+board-core2-v13 = ["chip-esp32"]
+# Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
+# (boards/epaper-1in54-v2/ui; board code in src/board/epaper_1in54_v2/). Build: ./build.sh epaper-1in54-v2
+board-epaper-1in54-v2 = ["chip-esp32s3", "dep:epaper-1in54-v2-bsp", "dep:nb", "audiokit/ram-hot"]
+# ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
+# (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
+# ESP32: the log on UART0.
+chip-esp32 = [
+    "esp-hal/esp32", "esp-rtos/esp32", "esp-radio/esp32", "esp-alloc/esp32",
+    "esp-bootloader-esp-idf/esp32", "esp-println/esp32", "esp-println/uart", "esp-backtrace/esp32", "esp-storage/esp32",
+]
+# ESP32-S3: the log on the USB-Serial-JTAG port. The station's own receive path (esp-radio
+# `wifi::ownrx`) is the ESP32 MAC's: the S3 takes the WiFi library's, `blob-rx`.
+chip-esp32s3 = [
+    "esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3", "esp-alloc/esp32s3",
+    "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-println/jtag-serial", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
+    "blob-rx",
+]
+
+# A sampling profiler on the console (`prof`, `prof dump`; src/prof.rs, prof.py). For the
+# emulator: a build with it crashes within the hour on real boards (docs/development.md). Never
+# ship it.
+prof = []
+# The console's network probes and deliberate crash (`tls HOST PORT`, `tcp HOST PORT`, `panic`;
+# src/console.rs): the emulator's WiFi test image (tests/run.sh) and bring-up. Never in
+# an image that ships.
+console-probe = []
+# The WiFi library's own receive path (its copy of every frame) instead of the station's
+# (esp-radio `wifi::ownrx`, docs/decisions/wifi-rx-ring.md): for A/B measurements and as a fallback.
+blob-rx = ["esp-radio/blob-rx"]
+# The bench tooling: the bring-up commands on the debug console (src/bench/) and the
+# instruments the production paths feed (src/probe/): synthetic input, screenshots, microphone /
+# speaker / I2C / PSRAM / flash tests, WiFi credentials, the measuring instruments (the reader's
+# counters: netrun/stats). Never in an image that ships.
+bringup = [
+    "console-probe", "station/bringup", "netrun/stats",
+    "dep:libm", "dep:sonic", "dep:rtos-trace", "esp-rtos/rtos-trace",
+    # the timeline trace (src/probe/trace.rs): the trace points in the crates and the radio driver
+    "dep:tracehook", "tracehook/on", "esp-radio/station-trace",
+    # `memtag` (src/mem.rs): every heap block with its owner, through esp-alloc's hooks
+    "esp-alloc/alloc-hooks", "dep:enumset",
+]
+
+[dependencies]
+station = { path = "../crates/station" }
+# (bring-up: `dpop`, the cost of a DPoP proof on the network core)
+grokclient = { path = "../crates/grokclient" }
+# the contract with the screens (bring-up's actions) and the toolkit (the panic screen)
+uimodel = { path = "../crates/uimodel" }
+uikit = { path = "../crates/uikit" }
+# each board's screens (its `Frontend`; nothing of the other board's is linked into an image)
+core2-v13-ui = { path = "../boards/core2-v13/ui" }
+epaper-1in54-v2-ui = { path = "../boards/epaper-1in54-v2/ui" }
+# firmware self-update: the boot check here, the service in crates/station
+fwupdate = { path = "../crates/fwupdate" }
+
+esp-hal = { version = "~1.2.3", features = ["unstable", "log-04"] }
+esp-rtos = { version = "0.4.0", features = ["esp-radio", "esp-alloc", "embassy", "log-04"] }
+esp-radio = { version = "1.0.0-beta.1", features = ["wifi", "esp-alloc", "unstable", "log-04"] }
+# no `compat` (malloc & co are in src/mem.rs) and no `global-allocator` (src/mem.rs routes by size)
+esp-alloc = { version = "0.11.0", default-features = false, features = ["internal-heap-stats"] }
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["log-04"] }
+# (no default features: the output is chosen per board. Its `auto` output is wrong on the S3 in
+# 0.18.0: it looks for the host's SOF flag at 0x60038000, the USB-Serial-JTAG's FIFO register,
+# instead of INT_RAW at 0x60038008, and so prints to UART0 — nothing on this board's USB port.)
+esp-println = { version = "0.18.0", default-features = false, features = ["log-04", "timestamp", "colors", "critical-section"] }
+# our own panic handler (crash screen + reboot) uses its backtrace walker
+esp-backtrace = { version = "0.20.0", features = ["println"] }
+esp-storage = { version = "0.10.0", features = ["embedded-storage"] }
+# `debug!` and `trace!` of every crate (530 call sites in esp-radio, smoltcp, esp-hal, esp-rtos
+# alone) are compiled out: the logger runs at `info` (ESP_LOG in .cargo/config.toml), so they
+# were never printed, but their code and strings were in flash. For a debug-level log remove
+# the feature here and raise ESP_LOG.
+log = { version = "0.4.27", features = ["release_max_level_info"] }
+
+# Bring-up only: esp-rtos tells a tracer when a core goes idle and when it runs a thread again
+# (src/probe/netstat.rs: each core's idle time, once a second).
+rtos-trace = { version = "0.2.0", optional = true }
+embassy-executor = { version = "0.10.0", features = ["log"] }
+embassy-time = { version = "0.5.0", features = ["log"] }
+embassy-sync = "0.9.0"
+embassy-futures = "0.1.2"
+# the station's own IPv4 client: TCP, ARP, DHCP, DNS, ping (on the radio in netrun/src/)
+nettcp = { path = "../crates/nettcp" }
+embassy-embedded-hal = "0.6.0"
+embedded-io = "0.7.1"
+embedded-io-async = "0.7.0"
+embedded-storage = "0.3.2"
+embedded-storage-async = "0.4.1"
+embedded-graphics-core = "0.4"
+static_cell = "2.1.1"
+critical-section = "1.2.0"
+heapless = "0.9"
+portable-atomic = "1"
+
+# A build of MbedTLS from its sources with the algorithms the station's hosts need (cmake +
+# ninja on the build host; see CONTRIBUTING.md): RSA and ECDSA
+# certificates, P-256 / P-384 / X25519, AES-GCM and ChaCha20-Poly1305, TLS 1.2 and 1.3, SNI,
+# ALPN, with certificate date checking (src/net/tlsclock.rs). About 150 KB less flash code
+# than the library that ships inside mbedtls-rs-sys.
+mbedtls-rs = { version = "0.4.0", default-features = false, features = [
+    "log", "embassy-time",
+    "hook-wall-clock",                                  # certificate dates are checked
+    "use-gcc",
+    "tls-sni",
+    "kex-ecdhe-rsa", "alg-rsa", "alg-rsa-pss",
+    "alg-sha512",
+    "curve-secp384r1", "curve-curve25519",
+    "alg-chacha20", "alg-chachapoly",
+] }
+# MbedTLS's ChaCha20-Poly1305 (the call's cipher suite): mbedtls/station-mbedtls.h switches
+# MbedTLS's own off for these
+chachapoly = { path = "../crates/chachapoly", features = ["mbedtls"] }
+# the network task's loop and our TCP on the radio, at the default level (netrun/src/lib.rs
+# says why)
+netrun = { path = "netrun" }
+tinyrlibc = { version = "0.5", default-features = false, features = ["memchr"] }
+rand_core = "0.10.1"
+libm = { version = "0.2", optional = true }
+sonic = { path = "../crates/sonic", default-features = false, optional = true }
+# a call's receive side handed to the APP core (`RxOffload`, src/net/tls.rs); also the
+# bring-up's `scall` (src/bench/callsim.rs). In the image anyway, through `station`.
+grokvoice = { path = "../crates/grokvoice", default-features = false }
+# our own TLS 1.3 record layer after MbedTLS's handshake (src/net/tls.rs)
+tlsrec = { path = "../crates/tlsrec" }
+# the speaker's volume curve and limiter (src/board/core2_v13/audio.rs); bring-up's `scall`. In the
+# image anyway, through `station`.
+audiokit = { path = "../crates/audiokit", default-features = false }
+# Bring-up only: the timeline trace's switch (src/probe/trace.rs)
+tracehook = { path = "../crates/tracehook", optional = true }
+# Bring-up only: the type of esp-alloc's hooks (`memtag`)
+enumset = { version = "1", optional = true }
+# Waveshare board: its drivers (panel, codec, RTC, sensor, power), and `nb` for the ADC
+epaper-1in54-v2-bsp = { path = "../boards/epaper-1in54-v2/bsp", optional = true }
+nb = { version = "1", optional = true }
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+# settings store on the `kv` flash partition
+sequential-storage = "8.0"
+
+allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
+
+# The wasm runtime with what the station never uses compiled out (vendor/README.md):
+# wasmparser without the WebAssembly proposals that `crates/apprt` does not enable, wasmi with
+# eager + validated translation only, wasmi_ir with one out-of-line encoder per operand shape.
+[patch.crates-io]
+wasmparser = { path = "vendor/wasmparser" }
+wasmi = { path = "vendor/wasmi" }
+wasmi_ir = { path = "vendor/wasmi_ir" }
+# esp-hal as published, in the tree so that every change we make to it is visible
+# (vendor/README.md, vendor/esp-hal.patch):
+esp-hal = { path = "vendor/esp-hal" }
+# the radio driver and its glue to the scheduler, for the same reason:
+esp-radio = { path = "vendor/esp-radio" }
+esp-radio-rtos-driver = { path = "vendor/esp-radio-rtos-driver" }
+# the TLS sessions: a cipher suite list per connection (vendor/README.md)
+mbedtls-rs = { path = "vendor/mbedtls-rs" }
+
+[profile.dev]
+opt-level = "s"
+
+[profile.dev.package.esp-radio]
+opt-level = 3
+
+[profile.dev.package.esp-hal]
+opt-level = 3
+
+[profile.release.package.esp-hal]
+opt-level = 3
+
+# the DSP of the acoustic receiver and the renderer are the hot paths
+[profile.release.package.sonic]
+opt-level = 3
+
+# (no measurable difference in frame time between "s" and 2 in the emulator: the PSRAM
+# framebuffer dominates; 30 KB of flash code less)
+[profile.release.package.uikit]
+opt-level = "s"
+
+[profile.release.package.core2-v13-ui]
+opt-level = "s"
+
+# glue and protocol code that is big and not hot: smallest code
+[profile.release.package.vfs]
+opt-level = "z"
+
+[profile.release.package.shell]
+opt-level = "z"
+
+[profile.release.package.grokclient]
+opt-level = "z"
+
+[profile.release.package.grokpb]
+opt-level = "z"
+
+[profile.release.package.station]
+opt-level = "z"
+
+[profile.release.package.convo]
+opt-level = "z"
+
+[profile.release.package.grokvoice]
+opt-level = "z"
+
+# the record cipher of every TLS connection
+[profile.release.package.chachapoly]
+opt-level = 3
+
+# our record layer: every byte a call receives passes its reader (on the APP core)
+[profile.release.package.tlsrec]
+opt-level = 3
+
+# the resampler and the call's audio path are hot
+[profile.release.package.audiokit]
+opt-level = 3
+
+# The MP3 decoder of what the station says (`say`, spoken replies; station's feature `mp3`).
+# "z" is not a choice: rustc's Xtensa back end fails on this crate at opt-level 2, 3 and "s".
+[profile.release.package.nanomp3-core]
+opt-level = "z"
+
+# The wasm runtime. Measured in m5emu with the stage-3 app benchmark (plasma.rs, native
+# instructions per unit of fuel; docs/decisions/image-size.md):
+#   "z": 80 instructions/fuel, the smallest (the dispatch loop alone is 86 KB)
+#   "s": 46 instructions/fuel for +14 KB of flash (the dispatch loop shrinks to 79 KB)
+#    3 : 53 instructions/fuel for +241 KB
+[profile.release.package.wasmi]
+opt-level = "s"
+
+[profile.release.package.wasmi_core]
+opt-level = "s"
+
+[profile.release.package.wasmi_ir]
+opt-level = "s"
+
+# the host side of the runtime and the app service: cold glue, smallest code
+[profile.release.package.apprt]
+opt-level = "z"
+
+[profile.release.package.appsvc]
+opt-level = "z"
+
+# Everything generic over the platform (grokclient, convo, grokvoice, appsvc, the station's own
+# futures: 0.8 MB of code) is instantiated in this crate and takes its level, not theirs; and
+# the level of this crate is the level of the LTO pipeline for the whole image.
+# "z" instead of "s": -119 KB of flash code. The price, measured in m5emu (2026-12-11, 40 s
+# windows of a call): 4 % more instructions while the bot speaks (44.6 -> 46.6 M/s), 0.8 % while
+# the caller speaks; more than half of the 4 % was two loops of this crate and is gone
+# (docs/decisions/image-size.md).
+[profile.release.package.station-fw]
+opt-level = "z"
+
+# the validator and parser of wasm modules run once per app load
+[profile.release.package.wasmparser]
+opt-level = "z"
+
+# cold and I/O-bound code: the flash filesystem (waits for the flash), the QR code of the
+# setup and sign-in screens, the key agreement of the acoustic WiFi setup (once per setup), the
+# JSON reader of the voice events
+[profile.release.package.littlefs-rust-core]
+opt-level = "z"
+
+[profile.release.package.qrcodegen-no-heap]
+opt-level = "z"
+
+[profile.release.package.curve25519-dalek]
+opt-level = "z"
+
+[profile.release.package.serde_json]
+opt-level = "z"
+
+[profile.release]
+codegen-units = 1
+debug = 2
+lto = "fat"
+opt-level = "s"

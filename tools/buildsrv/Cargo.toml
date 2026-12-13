@@ -1,0 +1,18 @@
+[package]
+name = "buildsrv"
+version = "0.1.0"
+edition = "2021"
+description = "Build server for MicroStation apps: single source file -> validated wasm"
+license = "MIT"
+
+[dependencies]
+# Fast (tail-call) interpreter dispatch on the host; limits and validation are identical.
+apprt = { path = "../../crates/apprt", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+libc = "0.2"
+
+[dev-dependencies]
+apprt = { path = "../../crates/apprt", default-features = false, features = ["std", "test-host"] }

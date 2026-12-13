@@ -1,0 +1,88 @@
+[package]
+name = "station"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation: the product core behind platform traits (no_std + alloc)"
+license = "MIT"
+
+[features]
+default = ["shell-extra", "mp3"]
+# The MP3 decoder for what the station says (`say`, spoken replies): the speech service
+# answers with MP3 and nothing else. About 23 KB of decoder state while a clip plays. On
+# Xtensa the decoder crate needs `[profile.release.package.nanomp3-core] opt-level = "z"`
+# (`firmware/Cargo.toml`).
+# Without the feature `say` answers "the speech service sent audio this firmware cannot play".
+mp3 = ["grokvoice/mp3"]
+# JPEG picture avatars of bots (about 94 KB of flash on the ESP32 and 220 KB of transient RAM
+# per picture; the app's avatar editor uploads PNG, which is always decoded).
+avatar-jpeg = ["convo/jpeg"]
+# The `extra` tier of the emulated shell (`xxd md5sum tac tee xargs wget`, brace expansion): about
+# 17 KB of flash on the ESP32. On in everything that ships (the owner's decision, 2026-12-09);
+# the skill text describes the full shell. Building without it (`default-features = false`)
+# stays possible as a size lever: `tests/skill_text.rs` then wants the command list regenerated.
+shell-extra = ["shell/extra"]
+# Hardware bring-up: lets the firmware's debug console hand WiFi credentials to the app task
+# (`Shared::bringup_join`). Never enable it in an image that ships.
+bringup = ["hooks"]
+# Record everything that crosses the channels (`Shared::trace`), for tests.
+trace = []
+# Texts from outside to be spoken or sent as spoken messages (`Shared::hooks`): the simulator's
+# scripts and the bring-up console. Never in an image that ships.
+hooks = []
+
+[dependencies]
+# the contract with the board's screens; the board names its frontend (`Platform::Frontend`)
+uimodel = { path = "../uimodel" }
+sonic = { path = "../sonic", default-features = false }
+grokclient = { path = "../grokclient" }
+grokvoice = { path = "../grokvoice", default-features = false }
+convo = { path = "../convo", default-features = false }
+appsvc = { path = "../appsvc" }
+wakeword = { path = "../wakeword" }
+# the voice detector that marks speech behind the wake phrase, the playout buffer of what the
+# station says (already linked through grokvoice)
+audiokit = { path = "../audiokit", default-features = false }
+# bring-up timeline trace points: empty unless the firmware's bring-up build turns them on
+tracehook = { path = "../tracehook" }
+# the file systems (with the flash one) and the bot's shell: its `core` tier; the feature
+# `shell-extra` (above, on by default) adds the rest
+vfs = { path = "../vfs", default-features = false, features = ["flash"] }
+shell = { path = "../shell", default-features = false }
+# firmware self-update (package format, A/B slots, the update service); `src/update.rs`
+fwupdate = { path = "../fwupdate" }
+embedded-storage = "0.3.1"
+embedded-graphics-core = "0.4"
+embassy-time = "0.5.2"
+embassy-sync = "0.9.0"
+embassy-futures = "0.1.2"
+embedded-io-async = "0.7.0"
+critical-section = "1.2"
+log = "0.4.27"
+libm = "0.2"
+
+[dev-dependencies]
+# the simulator (the unit tests run on its clock); the boards' screens and their texts
+stationsim = { path = "../stationsim" }
+uikit = { path = "../uikit" }
+core2-v13-ui = { path = "../../boards/core2-v13/ui" }
+epaper-1in54-v2-ui = { path = "../../boards/epaper-1in54-v2/ui" }
+fakegrok = { path = "../../tools/fakegrok" }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+sha2 = "0.10"
+serde_json = "1"
+# apps for the tests are built through the build server (also served in-process)
+buildsrv = { path = "../../tools/buildsrv" }
+audiokit = { path = "../audiokit" }
+fwupdate = { path = "../fwupdate", features = ["sim"] }
+
+# The sonic receiver is DSP-heavy and the UI renders whole frames: optimise even in tests
+# (profiles only apply at a workspace root; copy when joining one).
+[profile.dev]
+opt-level = 1
+[profile.test]
+opt-level = 2
+[profile.dev.package."*"]
+opt-level = 3
+[profile.test.package."*"]
+opt-level = 3
+

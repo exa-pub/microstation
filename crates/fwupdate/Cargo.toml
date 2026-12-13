@@ -1,0 +1,36 @@
+[package]
+name = "fwupdate"
+version = "0.1.0"
+edition = "2024"
+description = "Over-the-air firmware self-update for MicroStation: package format, A/B slots on the ESP-IDF bootloader's otadata, self-rollback, resumable install (no_std, no alloc)"
+license = "MIT"
+
+[features]
+default = []
+# `std` only adds std::error::Error impls.
+std = []
+# Simulated NOR flash with power-cut injection, a model of the ESP-IDF second-stage bootloader
+# and an application-image builder: for host tests and tools only.
+sim = ["std"]
+
+[dependencies]
+embedded-storage = "0.3.1"
+embedded-io-async = "0.7"
+sha2 = { version = "0.11", default-features = false }
+log = "0.4"
+
+[dev-dependencies]
+# the tests need the simulator
+fwupdate = { path = ".", features = ["sim"] }
+
+[[example]]
+name = "flashimg"
+required-features = ["sim"]
+
+# the fault-injection sweeps hash many images: optimise tests a little
+# (profiles only apply at a workspace root; copy this there when the crate joins a workspace)
+[profile.dev]
+opt-level = 1
+
+[profile.test]
+opt-level = 1

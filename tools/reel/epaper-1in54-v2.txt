@@ -1,0 +1,86 @@
+# The README demo on the Waveshare ESP32-S3-ePaper-1.54 (hostsim against fakegrok, real time):
+# home, Messages, a chat, push-to-talk to the main bot with its answer, a call. `echo REEL name`
+# marks a moment of the story; capture.py stamps it and keeps every new picture of --frame.
+# Built on scripts/epaper-1in54-v2_chat.txt, without its checks. Wants a fresh fakegrok, `fakegrok`
+# on the PATH and FAKEGROK_CONTROL.
+ap Lab - -50
+host now=$$(date +%s); sed -e "s/@JUST_NOW@/$$((now - 600))000/g" -e "s/@DAY_AGO@/$$((now - 86400))000/g" "$CHAT_SEED" > seed.json
+host fakegrok ctl post /control/chats/seed "$$(cat seed.json)"
+host fakegrok ctl config voice_first_grace_ms=60000 >/dev/null
+
+# boot -> buttons card -> WiFi -> sign-in -> "Not now" -> home
+wait-text 8000 "twice to go on"
+key B
+key B
+wait-text 8000 "Lab"
+key B
+key B
+wait-log 20000 "signin: code ready: "
+wait 1000
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+host fakegrok ctl approve $out
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+choose "Not now"
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+wait-text 10000 "3 new"
+wait 2500
+
+# home -> Messages -> Research
+echo REEL home
+wait 2000
+echo REEL bots
+choose "Messages"
+wait-text 8000 "Found 4 sources"
+wait 2500
+echo REEL chat
+choose "Research"
+wait-text 8000 "Looking into"
+wait 2500
+
+# push-to-talk: BOOT held leaves the chat for Home; held there, it records
+key A 800
+wait-log 5000 "ui: route Home"
+host fakegrok ctl stt-script "Water the plants"
+host fakegrok ctl post /control/chats/script '{"agent_id":"bot_grok_main","text":"Noted: Friday at nine.","delay_ms":500}'
+make-wav said.wav 16000 silence:800 voice:1300:7 silence:3000
+wait 2500
+echo REEL talk
+mic-wav said.wav
+key A 3000
+wait-text 15000 "Friday at nine."
+wait 3000
+echo REEL answered
+key B
+wait 600
+key B
+wait-text 8000 "Call Grok"
+wait 1000
+
+# a call from Research's chat (PWR twice)
+choose "Messages"
+wait-text 8000 "Research"
+choose "Research"
+wait-text 8000 "Found 4"
+host fakegrok ctl voice-script '{"user_transcript":"What is the weather?","reply_transcript":"Sunny, plus five.","reply_ms":3000}'
+make-wav ask.wav 16000 silence:800 voice:900:3 silence:600
+wait 1500
+echo REEL call
+key B
+key B
+wait-text 10000 "Your turn"
+wait 1500
+echo REEL ask
+mic-wav ask.wav
+wait-log 10000 "call: BotSpeaking"
+echo REEL speaking
+wait-text 15000 "plus five."
+wait 2000
+echo REEL hangup
+key A
+key A
+wait-text 10000 "Voice chat"
+wait 2500
+echo REEL end
+quit

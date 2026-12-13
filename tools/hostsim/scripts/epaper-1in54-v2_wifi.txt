@@ -1,0 +1,62 @@
+# WiFi setup on the Waveshare ESP32-S3-ePaper-1.54 preset: 200x200 mono, slow refresh, two
+# buttons and no touch, with the e-paper frontend (`boards/epaper-1in54-v2/ui`).
+# Key A = BOOT (upper: up, twice: back, held: Home), key B = PWR (lower: down, twice: select).
+# A single press waits for the double-press window (300 ms), hence the `wait 600` after one.
+ap M5EMU m5emu-wifi -40
+ap "Кафе у дома" "пароль123" -60
+
+# --- first boot: the buttons card; PWR twice goes on to the list, first row focused
+wait-text 8000 "twice to go on"
+png epaper_0_buttons.png
+key B
+key B
+wait-text 8000 "M5EMU"
+expect-text "Кафе у дома"
+png epaper_1_list.png
+
+# --- choose the focused row (PWR twice), then cancel mid-listen (BOOT twice: back)
+key B
+key B
+wait-text 4000 "Listening…"
+wait-log 1000 "session 1 listening"
+key A
+key A
+wait-log 3000 "session 1 stopped"
+wait-text 4000 "Кафе у дома"
+expect-no-text "Listening…"
+
+# --- down to the network with the Cyrillic name and choose it
+key B
+wait 600
+key B
+key B
+wait-text 4000 "Listening…"
+qr 4000
+png epaper_2_sonic.png
+
+# --- a wrong password; "Other network" has the focus, "Retry" (a new password) is next
+say wrong-password
+wait-text 12000 "Wrong password"
+png epaper_3_wrong_password.png
+expect-link none
+key B
+wait 600
+key B
+key B
+wait-text 4000 "Listening…"
+qr 4000
+say "пароль123"
+wait-text 8000 "Connected"
+png epaper_4_connected.png
+wait-log 8000 "ui: route Home"
+expect-link "Кафе у дома"
+expect-saved "Кафе у дома"
+wait 1500
+png epaper_5_home.png
+
+# --- power cycle: straight back online
+restart
+wait-log 10000 "wifi: connected"
+wait-log 8000 "ui: route Home"
+expect-link "Кафе у дома"
+quit

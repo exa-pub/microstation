@@ -1,0 +1,54 @@
+[package]
+name = "vfs"
+version = "0.1.0"
+edition = "2021"
+description = "File systems of MicroStation behind one virtual file system (littlefs flash, RAM, ROM overlay, device nodes, SD card), no_std + alloc"
+license = "MIT"
+publish = false
+
+[features]
+default = ["flash"]
+# Only for tests and host tools; the library is fully functional without it.
+std = []
+# Flash filesystem backend (littlefs v2 on-disk format, pure Rust port).
+flash = ["dep:littlefs-rust-core", "dep:log"]
+
+[dependencies]
+async-trait = "0.1"
+embassy-sync = "0.9"
+embassy-futures = "0.1"
+embedded-io-async = "0.7"
+log = { version = "0.4", optional = true }
+# littlefs-rust-core 0.1.0 from crates.io with the fixes listed in
+# vendor/littlefs-rust-core.patch (missing forward CRC, attribute ids after a
+# metadata split, a rename that a power cut can duplicate, wrapping
+# arithmetic). The unpatched crate is NOT usable for the flash backend:
+# tests/flash_basic.rs (`commits_append_without_erasing`,
+# `mtime_survives_metadata_splits`) and tests/flash_fuzz.rs
+# (`regression_seeds`) fail with it.
+littlefs-rust-core = { version = "0.1.0", path = "vendor/littlefs-rust-core", default-features = false, features = ["alloc"], optional = true }
+
+[dev-dependencies]
+futures-executor = "0.3"
+png = "0.18"
+
+[[test]]
+name = "flash_basic"
+required-features = ["flash"]
+
+[[test]]
+name = "flash_fuzz"
+required-features = ["flash"]
+
+[[test]]
+name = "flash_powerloss"
+required-features = ["flash"]
+
+[[example]]
+name = "flash_metrics"
+required-features = ["flash"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

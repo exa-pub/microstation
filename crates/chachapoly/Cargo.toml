@@ -1,0 +1,14 @@
+[package]
+name = "chachapoly"
+version = "0.1.0"
+edition = "2021"
+description = "ChaCha20-Poly1305 (RFC 8439) for the station's TLS records: one pass over a record in place, ChaCha20's rounds in Xtensa assembly, Poly1305 with 32-bit multiplies; MbedTLS's _ALT entry points (no_std)"
+license = "MIT"
+publish = false
+
+[features]
+# The C functions of MbedTLS's chacha20, poly1305 and chachapoly modules, for a MbedTLS built
+# with MBEDTLS_CHACHA20_ALT, MBEDTLS_POLY1305_ALT and MBEDTLS_CHACHAPOLY_ALT (the firmware).
+mbedtls = []
+
+[dependencies]

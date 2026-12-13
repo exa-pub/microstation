@@ -1,0 +1,67 @@
+[package]
+name = "convo"
+version = "0.1.0"
+edition = "2021"
+description = "Conversation controllers of MicroStation: bots, sessions, chat transcript, dictation and voice calls between `uimodel` and `grokclient`/`grokvoice` (no_std + alloc)"
+license = "MIT"
+publish = false
+
+[features]
+default = ["jpeg"]
+# Only std::error::Error impls of the dependencies; the library is fully functional without it.
+std = ["grokclient/std", "grokvoice/std"]
+# JPEG picture avatars (zune-jpeg; the whole picture is decoded in one piece, see README).
+jpeg = ["dep:zune-jpeg", "dep:zune-core"]
+
+[dependencies]
+uimodel = { path = "../uimodel" }
+grokclient = { path = "../grokclient" }
+grokvoice = { path = "../grokvoice", default-features = false }
+audiokit = { path = "../audiokit", default-features = false }
+# bring-up timeline trace points: empty unless the firmware's bring-up build turns them on
+tracehook = { path = "../tracehook" }
+embassy-time = "0.5"
+embassy-sync = "0.9"
+critical-section = "1.2"
+embassy-futures = "0.1"
+log = { version = "0.4", default-features = false }
+# Inflate for the streaming PNG decoder (core only: no allocation inside).
+miniz_oxide = { version = "0.8", default-features = false }
+zune-jpeg = { version = "=0.5.15", default-features = false, optional = true }
+zune-core = { version = "0.5", default-features = false, optional = true }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+convo = { path = ".", default-features = false, features = ["std"] }
+fakegrok = { path = "../../tools/fakegrok" }
+# the scenarios drive the Core2's screens
+core2-v13-ui = { path = "../../boards/core2-v13/ui" }
+uikit = { path = "../uikit" }
+grokpb = { path = "../grokpb" }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-64"] }
+embedded-io-async = "0.7"
+embedded-io-adapters = { version = "0.7", features = ["tokio-1"] }
+embedded-graphics-core = "0.4"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "time", "io-util", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+log = "0.4"
+png = "0.17"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+# TLS and RSA key generation of the in-process emulator, the DSP and the UI renderer are
+# unusably slow unoptimised. (Profiles only apply at a workspace root; copy when joining one.)
+# Little debug info: the test binaries link the emulator and two TLS stacks, and disk is finite.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+[profile.test]
+opt-level = 1
+debug = "line-tables-only"
+[profile.test.package."*"]
+opt-level = 2
+debug = false

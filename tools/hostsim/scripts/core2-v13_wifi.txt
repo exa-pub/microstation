@@ -1,0 +1,75 @@
+# WiFi setup on the M5Stack Core2 preset: touch, password by sound, persistence.
+ap M5EMU m5emu-wifi -40
+ap "Кафе у дома" "пароль123" -60
+ap Guest - -70
+
+# --- first boot: nothing saved -> the list
+wait-text 6000 "M5EMU"
+expect-text "Кафе у дома"
+expect-text "Guest"
+png core2_1_list.png
+
+# --- a secured network opens the sonic page with a QR code
+tap-text "M5EMU"
+wait-text 3000 "Listening…"
+qr
+png core2_2_sonic.png
+
+# --- noise and a frame for another key change nothing
+noise 2000
+expect-text "Listening…"
+say-other-key m5emu-wifi
+wait-log 3000 "frame not accepted"
+wait-text 2000 "Receive"
+png core2_3_receive_error.png
+expect-link none
+
+# --- a wrong password is received, tried and rejected
+say not-the-password
+wait-log 2000 "password received"
+wait-text 9000 "Wrong password"
+png core2_4_wrong_password.png
+expect-not-saved M5EMU
+
+# --- retry: a new session (new QR), the right password
+tap-text "Retry"
+wait-text 3000 "Listening…"
+qr
+say m5emu-wifi
+wait-text 6000 "Connected"
+png core2_5_connected.png
+wait-log 8000 "ui: route Home"
+expect-link M5EMU
+expect-saved M5EMU
+expect-log "time: set 2026-12-09"
+wait 500
+png core2_6_home.png
+
+# --- power cycle: straight back online, no setup screens
+restart
+wait-log 8000 "wifi: connected"
+wait-log 8000 "ui: route Home"
+expect-link M5EMU
+expect-no-text "Listening…"
+png core2_7_after_restart.png
+
+# --- settings: brightness is applied at once and written to the store
+key C
+wait-text 3000 "Brightness"
+expect-text "M5EMU"
+png core2_8_settings.png
+tap-row "Brightness" 293
+wait 200
+expect-backlight 90
+scroll-to-text "About"
+tap-text "About"
+wait-text 3000 "Free RAM"
+expect-text "192.168.4.2"
+png core2_9_about.png
+wait-log 4000 "settings saved"
+
+# --- and survives a power cycle
+restart
+wait-log 8000 "ui: route Home"
+expect-backlight 90
+quit

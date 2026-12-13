@@ -1,0 +1,138 @@
+--- a/wasmi/Cargo.toml
++++ b/wasmi/Cargo.toml
+@@ -107,15 +107,6 @@
+ name = "wasmi"
+ path = "src/lib.rs"
+ 
+-[[test]]
+-name = "mod"
+-path = "tests/mod.rs"
+-
+-[[bench]]
+-name = "benches"
+-path = "benches/benches.rs"
+-harness = false
+-
+ [dependencies.spin]
+ version = "0.9"
+ features = [
+@@ -147,9 +138,6 @@
+ optional = true
+ default-features = false
+ 
+-[dev-dependencies.assert_matches]
+-version = "1.5"
+-
+-[dev-dependencies.criterion]
+-version = "0.5"
+-default-features = false
++[lints.rust]
++# microstation: a vendored dependency is built without the lint cap of a registry crate
++warnings = { level = "allow", priority = -2 }
+--- a/wasmi/src/engine/code_map/mod.rs
++++ b/wasmi/src/engine/code_map/mod.rs
+@@ -841,6 +841,10 @@
+         fuel: Option<&mut Fuel>,
+         features: &WasmFeatures,
+     ) -> Result<CompiledFuncEntry, Error> {
++        // microstation patch: nothing is left uncompiled, see `EAGER_VALIDATED_ONLY`
++        if crate::engine::config::EAGER_VALIDATED_ONLY {
++            return Err(Error::from(TranslationError::LazyCompilationFailed));
++        }
+         let func_idx = self.func_index;
+         let wasm_bytes = self.bytes.as_slice();
+         let needs_validation = {
+--- a/wasmi/src/engine/config.rs
++++ b/wasmi/src/engine/config.rs
+@@ -6,6 +6,15 @@
+ };
+ use wasmparser::WasmFeatures;
+ 
++/// microstation patch (see `../../wasmi.patch`): this build translates every function when the
++/// module is created ([`CompilationMode::Eager`]) and only together with its validation.
++///
++/// Upstream chooses between eager and lazy translation, with and without validation, at run
++/// time, which keeps five instances of the operator reader and translator in the binary. The
++/// station always uses the first combination (`crates/apprt`, `engine_for` and
++/// `Module::new`); the others answer with an error here, so their code is not linked.
++pub(crate) const EAGER_VALIDATED_ONLY: bool = true;
++
+ /// Configuration for an [`Engine`].
+ ///
+ /// [`Engine`]: [`crate::Engine`]
+--- a/wasmi/src/engine/mod.rs
++++ b/wasmi/src/engine/mod.rs
+@@ -678,6 +678,15 @@
+         func_to_validate: Option<FuncToValidate>,
+     ) -> Result<(), Error> {
+         let features = self.config().wasm_features();
++        // microstation patch: see `EAGER_VALIDATED_ONLY`
++        if config::EAGER_VALIDATED_ONLY
++            && (!matches!(self.config.get_compilation_mode(), CompilationMode::Eager)
++                || func_to_validate.is_none())
++        {
++            return Err(Error::new(
++                "this build of wasmi translates eagerly and validated only",
++            ));
++        }
+         match (self.config.get_compilation_mode(), func_to_validate) {
+             #[cfg(feature = "validate")]
+             (CompilationMode::Eager, Some(func_to_validate)) => {
+--- a/wasmi_ir/build/display/encode.rs
++++ b/wasmi_ir/build/display/encode.rs
+@@ -61,7 +61,7 @@
+             f,
+             "\
+             {indent}Self::{camel_ident} {{ {match_params} }} => {{\n\
+-            {indent}    (OpCode::{camel_ident}, {match_params}).encode(encoder)\n\
++            {indent}    enc(encoder, (OpCode::{camel_ident}, {match_params}))\n\
+             {indent}}}\n\
+             "
+         )
+--- a/wasmi_ir/Cargo.toml
++++ b/wasmi_ir/Cargo.toml
+@@ -66,3 +66,7 @@
+ [dependencies.wasmi_core]
+ version = "2.0.5"
+ default-features = false
++
++[lints.rust]
++# microstation: a vendored dependency is built without the lint cap of a registry crate
++warnings = { level = "allow", priority = -2 }
+--- a/wasmi_ir/src/encode.rs
++++ b/wasmi_ir/src/encode.rs
+@@ -290,6 +290,18 @@
+     }
+ }
+ 
++/// microstation patch (see `../../wasmi.patch`): encodes one operator, given as the tuple of its
++/// op-code and operands.
++///
++/// Upstream writes `(OpCode::X, a, b).encode(encoder)` in each of the ~670 arms of
++/// `<Op as Encode>::encode`; the tuple encoder is `#[inline(always)]`, which made that one
++/// function 127 KB on Xtensa. Here every arm calls this function instead, and there is one
++/// out-of-line copy per operand shape (tuple type). Same bytes, same order.
++#[inline(never)]
++fn enc<E: Encoder, T: Encode>(encoder: &mut E, op: T) -> Result<E::Pos, E::Error> {
++    op.encode(encoder)
++}
++
+ include!(concat!(env!("OUT_DIR"), "/encode.rs"));
+ 
+ impl<T> Encode for Reg<T> {
+--- a/wasmi_ir/src/op.rs
++++ b/wasmi_ir/src/op.rs
+@@ -39,7 +39,12 @@
+ #[cfg(not(feature = "debug"))]
+ impl ::core::fmt::Debug for Op {
+     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+-        f.debug_struct("Op").field("code", &self.code()).finish()
++        // microstation patch: the number of the op-code instead of its name. The names of the
++        // ~670 operators (23 KB of strings and tables) were linked for this one debug output,
++        // which only appears in the messages of internal errors of the translator.
++        f.debug_struct("Op")
++            .field("code", &u16::from(self.code()))
++            .finish()
+     }
+ }
+ 

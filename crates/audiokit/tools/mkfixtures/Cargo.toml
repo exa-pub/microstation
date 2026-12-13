@@ -1,0 +1,19 @@
+# Regenerates the MP3 test fixtures in ../../tests/data. Run by hand:
+#
+#   cargo run --release --manifest-path tools/mkfixtures/Cargo.toml
+#
+# This tool is not part of audiokit's build or tests. Its `encoder` dependency (sori-mp3-enc) is
+# GPL-3.0-only; nothing of it is linked into the library, the firmware or the test binaries -
+# only its output (the .mp3 files) is checked in.
+[package]
+name = "mkfixtures"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+audiokit = { path = "../..", features = ["std", "synth"] }
+sori-mp3 = { version = "0.1", features = ["encoder"] }
+
+[workspace]

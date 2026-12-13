@@ -1,0 +1,210 @@
+# A long chat on the Waveshare ESP32-S3-ePaper-1.54 preset (the e-paper frontend
+# `boards/epaper-1in54-v2/ui`) against fakegrok, over TLS: two long replies (paragraphs, a
+# list, a code block taller than a page, a long URL and word, Russian; the last one over 6000
+# bytes, which the station cut until 2026-12-12), read page by page with the keys up to the
+# oldest page and back down to the newest, which ends with the last reply's last line.
+# Key A = BOOT (single: up / older), key B = PWR (single: down / newer); a single press acts
+# when the double-press window has run out, hence the `wait 600` after each.
+#
+# Wants a fresh `fakegrok serve`, `fakegrok` on the PATH and FAKEGROK_CONTROL; see README.md.
+ap Lab - -50
+host now=$$(date +%s); sed -e "s/@T@/$$((now - 600))000/g" "$SCRIPT_DIR/long_chat_seed.json" > seed.json
+host fakegrok ctl post /control/chats/seed "$$(cat seed.json)"
+expect-out "\"seeded\":1"
+
+# --- boot -> the buttons card -> WiFi -> sign-in -> the skill question ("Not now") -> home
+wait-text 8000 "twice to go on"
+key B
+key B
+wait-text 8000 "Lab"
+key B
+key B
+wait-log 10000 "wifi: connected"
+wait-log 20000 "signin: code ready: "
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+host fakegrok ctl approve $out
+wait-log 20000 "cloud: signed in"
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+choose "Not now"
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+
+# --- Messages -> Grok: the newest page ends with the last line of the last reply
+choose "Messages"
+wait-log 5000 "ui: route Bots"
+wait-text 8000 "Grok"
+choose "Grok"
+wait-log 5000 "ui: route Chat"
+wait-text 8000 "THE-END"
+wait 600
+png epaper_long_1_newest.png
+find-text "THE-END"
+set end_y $y
+
+# --- up, page by page, to the oldest page (more presses than pages: the last ones do nothing)
+key A
+wait 600
+expect-no-text "THE-END"
+png epaper_long_2_up.png
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+key A
+wait 600
+wait-text 3000 "Are you there?"
+png epaper_long_3_oldest.png
+
+# --- and down again to the newest page: the last line of the last reply
+key B
+wait 600
+expect-no-text "Are you there?"
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+key B
+wait 600
+wait-text 3000 "THE-END"
+png epaper_long_4_newest_again.png
+# (the same place as at first)
+find-text "THE-END"
+expect-num $y == $end_y
+quit

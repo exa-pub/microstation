@@ -1,0 +1,503 @@
+// Chats: bots (agents), sessions, transcripts, sending messages.
+//
+// Package, message names and field numbers are the service's. Heavily trimmed: only the
+// fields a small client needs are declared; everything else is skipped by the decoder. The RPCs are declared on GrokBotService in grokbot.proto.
+
+syntax = "proto3";
+package aiserver.v1;
+
+// --- bots -------------------------------------------------------------------------------------
+
+message ListGrokBotAgentsRequest {
+  optional string role = 1;
+  optional bool include_team_agents = 2;
+  optional bool added_team_agents_only = 3;
+}
+
+// Upstream also has slack_connections = 2, teams_connections = 4, x_connections = 5.
+message ListGrokBotAgentsResponse {
+  repeated GrokBotAgent agents = 1;
+  bool truncated = 3;
+}
+
+enum GrokBotAgentKind {
+  GROK_BOT_AGENT_KIND_UNSPECIFIED = 0;
+  GROK_BOT_AGENT_KIND_AGENT = 1;
+  GROK_BOT_AGENT_KIND_ROOM = 2;
+}
+
+// 47 fields upstream (avatar animation data, suggestions, ...); these are the useful ones.
+message GrokBotAgent {
+  string id = 1;
+  string name = 3;
+  string description = 4;
+  string title = 5;
+  string avatar_shape = 6;
+  string avatar_color = 7;
+  optional string avatar_version = 8; // changes when the picture does (the desktop's cache key)
+  optional string avatar_url = 9;
+  int64 created_at_ms = 10;
+  int64 updated_at_ms = 11;
+  string agent_id = 12; // the id every other chat RPC uses
+  string harness = 13; // "temporal" = server-run bot
+  string role = 14;
+  int32 visibility = 15; // 1 = the owner only (a private bot), 2 = shared with the team
+  optional int32 team_id = 16;
+  optional bool viewer_is_owner = 17;
+  string viewer_session_id = 18;
+  GrokBotAgentKind kind = 19;
+  optional string voice_id = 25;
+  optional float voice_speed = 26;
+  optional string voice_language = 27; // "auto" or a language tag
+  optional string subtitle = 43;
+}
+
+message ListGrokBotAgentStatusesRequest {
+  repeated string agent_ids = 1;
+}
+
+message ListGrokBotAgentStatusesResponse {
+  repeated GrokBotAgentStatus statuses = 1;
+}
+
+message GrokBotAgentStatus {
+  string agent_id = 1;
+  optional GrokBotAgentLiveState live = 2;
+  optional GrokBotAgentClientState client = 3;
+  bool is_running = 4;
+}
+
+message GrokBotAgentLiveActivity {
+  string kind = 1;
+  string tool = 2;
+  string detail = 3;
+  string target = 4;
+  string call_id = 5;
+}
+
+// Upstream also has 6 (awaiting), 9, 10, 12..16.
+message GrokBotAgentLiveState {
+  string agent_id = 1;
+  bool is_running = 2;
+  bool is_composing_message = 3;
+  bool is_retrying = 4;
+  optional GrokBotAgentLiveActivity activity = 5;
+  int64 updated_at_ms = 7;
+  int64 stale_after_ms = 8;
+  string session_id = 11;
+}
+
+// Upstream also has 10, 13..18.
+message GrokBotAgentClientState {
+  string agent_id = 1;
+  optional int64 last_viewed_at_ms = 2;
+  uint32 unread_count = 3;
+  optional int64 last_activity_at_ms = 4;
+  optional string last_entry_id = 5;
+  optional string last_entry_kind = 6;
+  optional string last_message_id = 7;
+  optional string last_message_preview = 8;
+  bool notifications_enabled = 9;
+  bool hidden_from_sidebar = 11;
+  int64 updated_at_ms = 12;
+}
+
+message SetGrokBotAgentClientStateRequest {
+  string agent_id = 1;
+  optional bool mark_read = 2;
+  optional bool mark_unread = 3;
+  optional bool notifications_enabled = 4;
+  optional bool notify_on_updates_enabled = 5;
+  optional bool hidden_from_sidebar = 6;
+}
+
+message SetGrokBotAgentClientStateResponse {
+  GrokBotAgentClientState state = 1;
+}
+
+message GetGrokBotUserRuntimeSettingsRequest {
+  bool after_main_agent_change = 1;
+}
+
+message GetGrokBotUserRuntimeSettingsResponse {
+  GrokBotUserRuntimeSettings settings = 1;
+}
+
+// Upstream has many more fields (5 updated_at_ms, 6 pinned_agents, 7, 8, ...).
+message GrokBotUserRuntimeSettings {
+  int64 updated_at_ms = 5;
+  optional string main_agent_id = 9;
+  optional string user_time_zone_override = 16;
+}
+
+message EnsureGrokBotDefaultMainAgentRequest {
+}
+
+message EnsureGrokBotDefaultMainAgentResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_CREATED = 1;
+    OUTCOME_PRESENT = 2;
+    OUTCOME_HAS_MAIN_AGENT = 3;
+    OUTCOME_TOMBSTONED = 4;
+    OUTCOME_PINNED_FULL = 5;
+    OUTCOME_BUSY = 6;
+    OUTCOME_UNAVAILABLE = 7;
+  }
+  string agent_id = 1;
+  Outcome outcome = 2;
+}
+
+// --- sessions ---------------------------------------------------------------------------------
+
+message ListGrokBotAgentSessionsRequest {
+  string agent_id = 1;
+}
+
+message ListGrokBotAgentSessionsResponse {
+  repeated GrokBotAgentSession sessions = 1;
+}
+
+enum GrokBotAgentSessionKind {
+  GROK_BOT_AGENT_SESSION_KIND_UNSPECIFIED = 0;
+  GROK_BOT_AGENT_SESSION_KIND_MAIN = 1;
+  GROK_BOT_AGENT_SESSION_KIND_SLACK_DM = 2;
+  GROK_BOT_AGENT_SESSION_KIND_SLACK_THREAD = 3;
+  GROK_BOT_AGENT_SESSION_KIND_DM = 4;
+  GROK_BOT_AGENT_SESSION_KIND_GROUP = 5;
+  GROK_BOT_AGENT_SESSION_KIND_TEAMS_DM = 6;
+  GROK_BOT_AGENT_SESSION_KIND_TEAMS_THREAD = 7;
+  GROK_BOT_AGENT_SESSION_KIND_TEAMS_GROUP_CHAT = 8;
+}
+
+message GrokBotAgentSession {
+  string agent_id = 1;
+  string session_id = 2; // "" = the main session
+  GrokBotAgentSessionKind kind = 3;
+  int64 created_at_ms = 4;
+  int64 updated_at_ms = 5;
+  optional int64 last_activity_at_ms = 6;
+}
+
+// --- transcripts ------------------------------------------------------------------------------
+
+message ListGrokBotTranscriptEntriesRequest {
+  string agent_id = 1;
+  optional uint32 generation = 2;
+  optional uint64 before_seq = 3; // exclusive upper bound; omit for the newest page
+  uint32 limit = 4;
+  string session_id = 5;
+  optional int64 unread_boundary_ms = 6;
+  optional string task_id = 7;
+}
+
+// Upstream also has 3, 4, 6, 7, 9.
+message ListGrokBotTranscriptEntriesResponse {
+  repeated GrokBotTranscriptEntry entries = 1;
+  uint32 generation = 2;
+  optional GrokBotTranscriptUnreadAnchor unread_anchor = 5;
+  optional uint64 next_before_seq = 8;
+}
+
+message GrokBotTranscriptUnreadAnchor {
+  bool has_newer_rows = 1;
+  string entry_id = 2;
+  uint64 seq = 3;
+  uint32 newer_rows = 4;
+}
+
+// Exactly one of body, blob_hash, body_omitted is present on a row.
+message GrokBotTranscriptEntry {
+  uint64 seq = 1;
+  string entry_kind = 2;
+  optional bytes body = 3; // UTF-8 JSON object
+  optional string blob_hash = 4; // body stored as blob "blobs/<hash>" instead
+  uint64 updated_seq = 5; // grows on every change of any row; the watch cursor
+  optional string entry_id = 6;
+  bool body_omitted = 7; // body too large for this frame: list the row again
+  repeated uint32 task_numbers = 8;
+}
+
+message GrokBotTranscriptEntryDelete {
+  uint64 seq = 1;
+  uint64 updated_seq = 2;
+  optional string entry_id = 3;
+}
+
+message WatchGrokBotTranscriptsRequest {
+  repeated GrokBotTranscriptCursor cursors = 1; // at most 256
+  optional bool include_unlisted_agents = 2;
+  uint32 inline_body_max_bytes = 3;
+  optional bool accept_reply_previews = 4;
+}
+
+message GrokBotTranscriptCursor {
+  string agent_id = 1;
+  uint32 generation = 2;
+  uint64 after_updated_seq = 3; // 0 = replay from the start
+  string session_id = 4;
+}
+
+// Upstream frames 7 (computer_actions), 8 (agent_state_changed), 10 (roster_changed),
+// 11 (box_state), 12 (page_title_changed) and 13 (client_event) are not declared: a decoder
+// sees them as an unset oneof and must ignore them.
+message GrokBotTranscriptWatchFrame {
+  oneof frame {
+    GrokBotTranscriptWatchConnected connected = 1;
+    GrokBotTranscriptWatchRows rows = 2;
+    GrokBotTranscriptWatchCleared cleared = 3;
+    GrokBotTranscriptWatchCursorTooOld cursor_too_old = 4;
+    GrokBotTranscriptWatchHeartbeat heartbeat = 5;
+    GrokBotTranscriptWatchAgentState agent_state = 6;
+    GrokBotTranscriptWatchTurnFailed turn_failed = 9;
+    GrokBotTranscriptWatchReplyPreview reply_preview = 14;
+  }
+}
+
+message GrokBotTranscriptWatchConnected {
+  string stream_id = 1;
+  int64 server_time_ms = 2;
+  int64 absolute_lifetime_ms = 3;
+}
+
+message GrokBotTranscriptWatchRows {
+  string agent_id = 1;
+  uint32 generation = 2;
+  repeated GrokBotTranscriptEntry entries = 3;
+  repeated GrokBotTranscriptEntryDelete deletes = 4;
+  bool replay = 5;
+  string session_id = 6;
+}
+
+message GrokBotTranscriptWatchCleared {
+  string agent_id = 1;
+  uint32 new_generation = 2;
+  string session_id = 3;
+}
+
+message GrokBotTranscriptWatchCursorTooOld {
+  string agent_id = 1;
+  uint32 generation = 2;
+  string session_id = 3;
+}
+
+message GrokBotTranscriptWatchHeartbeat {
+  int64 server_time_ms = 1;
+}
+
+message GrokBotTranscriptWatchAgentState {
+  repeated GrokBotAgentLiveState live = 1;
+  bool snapshot = 2;
+  repeated GrokBotAgentClientState client = 3;
+}
+
+enum GrokBotTurnFailureCode {
+  GROK_BOT_TURN_FAILURE_CODE_UNSPECIFIED = 0;
+  GROK_BOT_TURN_FAILURE_CODE_INTERNAL = 1;
+  GROK_BOT_TURN_FAILURE_CODE_TIMEOUT = 2;
+  GROK_BOT_TURN_FAILURE_CODE_USAGE_LIMIT = 3;
+  GROK_BOT_TURN_FAILURE_CODE_RATE_LIMIT = 4;
+  GROK_BOT_TURN_FAILURE_CODE_TEAM_POLICY_UNAVAILABLE = 5;
+  GROK_BOT_TURN_FAILURE_CODE_UNPAID_INVOICE = 6;
+  GROK_BOT_TURN_FAILURE_CODE_PROVIDER_CONTENT_BLOCKED = 7;
+  GROK_BOT_TURN_FAILURE_CODE_BOX_UPDATING = 8;
+  // 9..12 exist upstream; names not extracted.
+  GROK_BOT_TURN_FAILURE_CODE_FREE_TIER_BUSY = 13;
+  GROK_BOT_TURN_FAILURE_CODE_FREE_TIER_MODEL_REFUSED = 14;
+  GROK_BOT_TURN_FAILURE_CODE_FREE_TIER_UPGRADE_REQUIRED = 15;
+}
+
+message GrokBotTranscriptWatchTurnFailed {
+  string agent_id = 1;
+  string session_id = 2;
+  string turn_id = 3;
+  GrokBotTurnFailureCode code = 4;
+  string summary = 5;
+  int64 failed_at_ms = 6;
+}
+
+// The text of the reply while it is being written.
+message GrokBotTranscriptWatchReplyPreview {
+  string agent_id = 1;
+  string session_id = 2;
+  string entry_id = 3;
+  uint32 seq = 4;
+  string text = 5;
+  bool withdrawn = 6;
+  int64 timestamp_ms = 7;
+  int64 expires_at_ms = 8;
+}
+
+// Transcript rows delivered as blob_hash are read with a presigned URL for "blobs/<hash>".
+message PresignSandBoxStoreReadsRequest {
+  repeated string rel_paths = 1;
+}
+
+message PresignSandBoxStoreReadsResponse {
+  repeated SandBoxStoreReadInstruction instructions = 1;
+}
+
+message SandBoxStoreReadInstruction {
+  string rel_path = 1;
+  string url = 2;
+  int64 expires_at_ms = 3;
+}
+
+// --- sending ----------------------------------------------------------------------------------
+
+enum GrokBotClientSurface {
+  GROK_BOT_CLIENT_SURFACE_UNSPECIFIED = 0;
+  GROK_BOT_CLIENT_SURFACE_DESKTOP = 1;
+  GROK_BOT_CLIENT_SURFACE_MOBILE = 2;
+  GROK_BOT_CLIENT_SURFACE_GLASS = 3;
+}
+
+enum GrokBotUserMessageInitiator {
+  GROK_BOT_USER_MESSAGE_INITIATOR_UNSPECIFIED = 0;
+  GROK_BOT_USER_MESSAGE_INITIATOR_USER = 1;
+}
+
+enum GrokBotSendSource {
+  GROK_BOT_SEND_SOURCE_UNSPECIFIED = 0;
+  GROK_BOT_SEND_SOURCE_CHAT = 1;
+  GROK_BOT_SEND_SOURCE_PUSH = 2;
+  GROK_BOT_SEND_SOURCE_APP_INTENT = 3;
+  GROK_BOT_SEND_SOURCE_ACTION_BUTTON_DICTATION = 4;
+  GROK_BOT_SEND_SOURCE_X_TIMELINE_CARD = 5;
+}
+
+// Upstream also has 5 rich_text, 7 is_fork, 8/9 attachments, 10 traceparent, 11, 12, 14, 17,
+// 22, 24..30.
+message SendGrokBotUserMessageRequest {
+  string agent_id = 1;
+  string message_id = 2; // client nonce (UUIDv4); reuse it when retrying
+  string text = 3;
+  int64 sent_at_ms = 4;
+  optional string rich_text = 5; // the text as a ProseMirror document (JSON); the desktop always sends it
+  optional string reply_to_id = 6;
+  GrokBotClientSurface source = 13;
+  string session_id = 15; // omit for the main session
+  optional string machine_id = 16; // the registered computer's id, if any
+  GrokBotUserMessageInitiator initiator = 18;
+  optional string task_id = 19;
+  optional string language = 20;
+  GrokBotSendSource send_source = 21;
+}
+
+enum GrokBotTemporalHarnessMode {
+  GROK_BOT_TEMPORAL_HARNESS_MODE_UNSPECIFIED = 0;
+  GROK_BOT_TEMPORAL_HARNESS_MODE_OFF = 1;
+  GROK_BOT_TEMPORAL_HARNESS_MODE_SHADOW = 2;
+  GROK_BOT_TEMPORAL_HARNESS_MODE_LIVE = 3;
+  GROK_BOT_TEMPORAL_HARNESS_MODE_BOX = 4;
+}
+
+enum GrokBotUserMessageDelivery {
+  GROK_BOT_USER_MESSAGE_DELIVERY_UNSPECIFIED = 0;
+  GROK_BOT_USER_MESSAGE_DELIVERY_ACCEPTED_BOX = 1;
+  GROK_BOT_USER_MESSAGE_DELIVERY_ACCEPTED_TEMPORAL = 2;
+  GROK_BOT_USER_MESSAGE_DELIVERY_DUPLICATE = 3;
+  GROK_BOT_USER_MESSAGE_DELIVERY_REFUSED = 4;
+}
+
+message GrokBotHarnessRefusal {
+  string failure_code = 1;
+  string message = 2;
+}
+
+message SendGrokBotUserMessageResponse {
+  bool dispatched = 1;
+  GrokBotTemporalHarnessMode mode = 2;
+  optional string workflow_id = 3;
+  GrokBotUserMessageDelivery delivery = 4; // 1, 2 and 3 mean accepted
+  optional GrokBotHarnessRefusal refusal = 5;
+  optional string task_id = 6;
+}
+
+message GetGrokBotSendStatusRequest {
+  string agent_id = 1;
+  string message_id = 2;
+  string session_id = 3;
+  optional int64 first_sent_age_ms = 4;
+  optional string task_id = 5;
+}
+
+enum GrokBotSendStatus {
+  GROK_BOT_SEND_STATUS_UNSPECIFIED = 0;
+  GROK_BOT_SEND_STATUS_NOT_FOUND = 1;
+  GROK_BOT_SEND_STATUS_ACCEPTED = 2;
+  GROK_BOT_SEND_STATUS_REJECTED = 3;
+  GROK_BOT_SEND_STATUS_PENDING = 4;
+  GROK_BOT_SEND_STATUS_UNKNOWN_DURABILITY = 5;
+}
+
+message GetGrokBotSendStatusResponse {
+  GrokBotSendStatus status = 1;
+  optional string echo_entry_id = 2;
+  optional string rejection_code = 3;
+  optional int64 accepted_at_ms = 4;
+}
+
+message InterruptGrokBotAgentRunRequest {
+  string agent_id = 1;
+  string reason = 2; // "user_interrupt"
+  optional string session_id = 3;
+}
+
+message InterruptGrokBotAgentRunResponse {
+  bool had_active_run = 1;
+}
+
+message StartFreshGrokBotConversationRequest {
+  string agent_id = 1;
+  optional string session_id = 2;
+}
+
+message StartFreshGrokBotConversationResponse {
+}
+
+// --- client state and read marks ------------------------------------------------------------------
+
+// Sent when a chat is opened (viewing = true, surface "desktop", intent CHAT_OPEN) and while the
+// user types (trigger TYPING, intent TYPING). trigger is GrokBotClientPresenceTrigger and intent
+// GrokBotBoxIntent upstream; declared as numbers here.
+message ReportGrokBotClientPresenceRequest {
+  string agent_id = 1;
+  bool viewing = 2;
+  string surface = 3;
+  int32 trigger = 4;
+  optional int32 intent = 5;
+  optional string task_id = 6;
+  optional int64 seen_viewed_at_ms = 7;
+  optional string install_id = 8;
+}
+
+// Upstream also has intent_action = 2, intent_reason = 3.
+message ReportGrokBotClientPresenceResponse {
+  int64 presence_ttl_ms = 1;
+  bool intro_turn_started = 4;
+}
+
+enum GrokBotLocalToolPermissionCardResolution {
+  GROK_BOT_LOCAL_TOOL_PERMISSION_CARD_RESOLUTION_UNSPECIFIED = 0;
+  GROK_BOT_LOCAL_TOOL_PERMISSION_CARD_RESOLUTION_ALLOW_ONCE = 1;
+  GROK_BOT_LOCAL_TOOL_PERMISSION_CARD_RESOLUTION_DENY = 2;
+  GROK_BOT_LOCAL_TOOL_PERMISSION_CARD_RESOLUTION_ALWAYS = 3;
+  GROK_BOT_LOCAL_TOOL_PERMISSION_CARD_RESOLUTION_NEVER = 4;
+}
+
+// The answer to a permission card in the transcript (a send-message row of type
+// local-tool-permission).
+message ResolveGrokBotLocalToolPermissionRequest {
+  string agent_id = 1;
+  string entry_id = 2;
+  string request_id = 3;
+  GrokBotLocalToolPermissionCardResolution resolution = 4;
+  optional string session_id = 5;
+}
+
+// Upstream also has refusal = 3.
+message ResolveGrokBotLocalToolPermissionResponse {
+  bool dispatched = 1;
+  optional string workflow_id = 2;
+}

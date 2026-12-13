@@ -1,0 +1,39 @@
+[package]
+name = "grokctl"
+version = "0.1.0"
+edition = "2021"
+description = "Host CLI over crates/grokclient: sign in, serve as a computer, list and read chats, send messages"
+license = "MIT"
+publish = false
+
+[dependencies]
+# grokvoice's call queue takes a critical section: the host's implementation
+critical-section = { version = "1.2", features = ["std"] }
+grokclient = { path = "../../crates/grokclient", features = ["std"] }
+# The voice steps of `grokctl live` and `probe ws`: calls, the WebSocket handshake.
+grokvoice = { path = "../../crates/grokvoice", default-features = false, features = ["std"] }
+# `grokctl live call`: the playout buffer and the turn states of a call.
+audiokit = { path = "../../crates/audiokit", default-features = false }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-64"] }
+embassy-futures = "0.1"
+embedded-io-async = "0.7"
+embedded-io-adapters = { version = "0.7", features = ["tokio-1"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util", "io-std", "process", "fs", "signal", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+clap = { version = "4", features = ["derive", "env"] }
+qrcode = { version = "0.14", default-features = false }
+log = { version = "0.4", features = ["std"] }
+serde_json = "1"
+
+[dev-dependencies]
+fakegrok = { path = "../fakegrok" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tempfile = "3"
+serde_json = "1"
+
+[profile.dev.package."*"]
+opt-level = 2
+[profile.test.package."*"]
+opt-level = 2

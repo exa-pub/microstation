@@ -1,0 +1,10 @@
+[package]
+name = "reel"
+version = "0.1.0"
+edition = "2024"
+description = "Composes the README's demo GIF and stills from captured screens of both boards"
+license = "MIT"
+
+[dependencies]
+gif = "0.14"
+png = "0.17"

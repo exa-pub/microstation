@@ -1,0 +1,17 @@
+[package]
+name = "grokpb-xtask"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Regenerates crates/grokpb/src/gen from proto/ (no protoc needed)"
+publish = false
+
+# Standalone on purpose: run with
+#   cargo run --manifest-path crates/grokpb/xtask/Cargo.toml
+[workspace]
+
+[dependencies]
+protox = "0.9"
+prost = "0.14"
+prost-build = { version = "0.14", default-features = false }
+pbjson-build = "0.9"

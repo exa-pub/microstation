@@ -1,0 +1,198 @@
+# A long chat on the M5Stack Core2 preset (touch, `boards/core2-v13/ui`) against fakegrok, over TLS: two
+# long replies (paragraphs, a list, a code block, a long URL and word, Russian; the last one
+# over 6000 bytes, which the station cut until 2026-12-12), dragged to the top and back to the
+# bottom, which shows the last reply's last line.
+#
+# Wants a fresh `fakegrok serve`, `fakegrok` on the PATH and FAKEGROK_CONTROL; see README.md.
+ap Lab - -50
+host now=$$(date +%s); sed -e "s/@T@/$$((now - 600))000/g" "$SCRIPT_DIR/long_chat_seed.json" > seed.json
+host fakegrok ctl post /control/chats/seed "$$(cat seed.json)"
+expect-out "\"seeded\":1"
+
+# --- boot -> WiFi -> sign-in -> the skill question ("Not now") -> home, online
+wait-text 8000 "Lab"
+tap-text "Lab"
+wait-log 10000 "wifi: connected"
+wait-log 20000 "signin: code ready: "
+wait-text 5000 "Grok sign-in"
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+host fakegrok ctl approve $out
+wait-log 20000 "cloud: signed in"
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+tap-text "Not now"
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+
+# --- key A (Chats) -> Grok: the chat opens at its end, the last line of the last reply
+key A
+wait-log 5000 "ui: route Bots"
+wait-text 8000 "Grok"
+tap-text "Grok"
+wait-log 5000 "ui: route Chat"
+wait-text 8000 "THE-END"
+png core2_long_1_end.png
+find-text "THE-END"
+set end_y $y
+
+# --- dragged down, a screen at a time, to the top
+swipe 160 50 160 180 600
+wait 1500
+expect-no-text "THE-END"
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+swipe 160 50 160 180 600
+wait 1500
+wait-text 3000 "Are you there?"
+png core2_long_2_top.png
+
+# --- and up again to the end
+swipe 160 180 160 50 600
+wait 1500
+expect-no-text "Are you there?"
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+swipe 160 180 160 50 600
+wait 1500
+wait-text 3000 "THE-END"
+png core2_long_3_end_again.png
+# (the same place as at first)
+find-text "THE-END"
+expect-num $y == $end_y
+quit

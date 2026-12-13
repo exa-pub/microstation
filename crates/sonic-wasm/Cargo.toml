@@ -1,0 +1,22 @@
+[package]
+name = "sonic-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "WebAssembly wrapper around the `sonic` crate for the WiFi setup page (plain C ABI, no wasm-bindgen)"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sonic = { path = "../sonic", default-features = false }
+
+# Size-optimised release build. (web/wifi/build.sh passes the same settings
+# through CARGO_PROFILE_RELEASE_* so they also apply inside a workspace.)
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
