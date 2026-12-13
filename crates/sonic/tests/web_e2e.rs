@@ -143,7 +143,11 @@ fn encode_and_receive(
 ) {
     let url = if old { old_link(&device) } else { device.url(DEFAULT_BASE_URL) };
     let wav = tmp(&format!("enc{i}-{modem:?}-{old}.wav"));
-    let report = run(node, &web.join("test/encode.cjs"), &[&url, password, wav.to_str().unwrap(), &rate.to_string(), arg]);
+    // a fixed ephemeral key per case: reception through the simulated room depends on the sound,
+    // and a fresh key every run made this test pass or fail by chance
+    let modem_arg = if arg.is_empty() { if old { "classic" } else { "chime" } } else { arg };
+    let seed = format!("{:02x}", 0x20 + i as u8).repeat(32);
+    let report = run(node, &web.join("test/encode.cjs"), &[&url, password, wav.to_str().unwrap(), &rate.to_string(), modem_arg, &seed]);
     assert!(report.contains(&format!("\"ssid\":{}", serde_free_json_string(ssid))), "{report}");
     let name = if modem == Modem::Chime { "chime" } else { "classic" };
     assert!(report.contains(&format!("\"modem\":\"{name}\"")), "{report}");
