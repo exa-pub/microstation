@@ -11,6 +11,14 @@ The bots and chats are invented ([how these are made](tools/reel/README.md)).
 > MicroStation is an independent project, not affiliated with or endorsed by xAI, M5Stack,
 > Waveshare or Espressif. "Grok" is a trademark of its owner.
 
+## How to install
+
+Open **[flash.microstation.ai](https://flash.microstation.ai)** in Chrome or Edge on a computer,
+plug the board in by USB, choose **Connect**, then **Install**. The station then walks you
+through WiFi and the sign-in on its screen.
+
+To install by hand, see the guide for your board under [Supported boards](#supported-boards).
+
 ## Supported boards
 
 | Board | Screen and input | Audio |
@@ -45,14 +53,6 @@ The bots and chats are invented ([how these are made](tools/reel/README.md)).
   checked ([why](docs/decisions/tls-tag-not-checked.md)).
 - Update packages are not signed: this is open firmware, anyone may install their own build.
 - WiFi: 2.4 GHz only, WPA/WPA2/WPA3-Personal; no enterprise or hidden networks.
-
-## How to install
-
-Open **[flash.microstation.ai](https://flash.microstation.ai)** in Chrome or Edge on a computer,
-plug the board in by USB, choose **Connect**, then **Install**. The station then walks you
-through WiFi and the sign-in on its screen.
-
-To install by hand, see the guide for your board under [Supported boards](#supported-boards).
 
 ## Contributing
 
