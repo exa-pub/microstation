@@ -194,7 +194,7 @@ async fn main(spawner: Spawner) -> ! {
     // texts of chat rows are moved instead: `Shared::set_ui_handover`)
     SHARED.set_ui_handover(mem::internal_copy::<station::UiMsg>);
     // (the echo canceller of a full-duplex board works on its filter several times per block)
-    station::echo::set_storage(mem::internal_f32s);
+    callaudio::echo::set_storage(mem::internal_f32s);
     log::info!(
         "boot: {} up at t={} ms; internal heap {} B, PSRAM {} B, main stack {} B",
         CAPS.name,

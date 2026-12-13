@@ -7,8 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-station = { path = "../../crates/station", default-features = false }
-convo = { path = "../../crates/convo", default-features = false }
+callaudio = { path = "../../crates/callaudio" }
 grokvoice = { path = "../../crates/grokvoice", default-features = false }
 audiokit = { path = "../../crates/audiokit", default-features = false }
 # the replay's own clock: virtual time, set from the capture

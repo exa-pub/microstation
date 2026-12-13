@@ -21,15 +21,14 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Instant as HostInstant;
 
-use audiokit::filter::DcBlocker;
 use audiokit::level::{rms, LevelMeter};
 use audiokit::turn::{Duplex, TurnConfig};
-use audiokit::vad::{Vad, VadConfig};
+use callaudio::MicFront;
 use grokvoice::call::{CallBuffers, CallConfig, CallEvent, CallSession, EndUserCredential, VoiceSecret};
 use grokvoice::turnlog::{self, What};
-use station::echo::{Echo, GateEvent};
-use station::uplink::Uplink;
-use station::wire::{MicWire, WirePath, LEVEL, NEW, REOPENED};
+use callaudio::echo::{Echo, GateEvent};
+use callaudio::uplink::Uplink;
+use callaudio::wire::{MicWire, WirePath, LEVEL, NEW, REOPENED};
 
 use crate::capture::{kind, Capture, Rec};
 use crate::clock;
@@ -98,17 +97,15 @@ pub struct Outcome {
 
 /// What the call does with the microphone besides the session (convo's call loop).
 struct Front {
-    hpf: DcBlocker,
+    front: MicFront,
     meter: LevelMeter,
-    heard: Vad,
 }
 
 impl Front {
     fn new(rate: u32) -> Self {
         Self {
-            hpf: DcBlocker::new(rate, 80),
+            front: MicFront::new(rate),
             meter: LevelMeter::new(rate, 200),
-            heard: Vad::new(rate, VadConfig::barge_in()),
         }
     }
 }
@@ -217,7 +214,7 @@ pub fn run(cap: &Capture) -> Outcome {
         wire: MicWire::new(),
         path: WirePath::default(),
         opened: 0,
-        chars: vec![0u8; station::wire::CHARS],
+        chars: vec![0u8; callaudio::wire::CHARS],
         frame_ns: 0,
     };
     run.turns();
@@ -341,7 +338,7 @@ impl Run<'_> {
             self.out_next = self.out.blocks.len();
         }
         self.fill = 0;
-        self.front.hpf.reset();
+        self.front.front.reopened();
         if self.half {
             let mut flags = REOPENED;
             if self.opened == 0 {
@@ -457,10 +454,10 @@ impl Run<'_> {
         let muted = self.muted;
         let frame = &mut self.frame;
         let f = &mut self.front;
-        f.hpf.process(frame);
+        f.front.filter(frame);
         f.meter.update(frame);
-        f.heard.process(frame);
-        let (speech, active, level) = (f.heard.is_speech(), f.heard.frame_active(), rms(frame));
+        f.front.hear(frame);
+        let (speech, active, level) = (f.front.speech(), f.front.active(), rms(frame));
         let ns = t.elapsed().as_nanos() as u64;
         self.out.cpu.front_ns += ns;
         self.frame_ns += ns;
@@ -493,7 +490,7 @@ impl Run<'_> {
     fn half_block(&mut self, block: &[i16]) {
         let t = HostInstant::now();
         let mode = self.wire.mode();
-        if mode & station::wire::ON == 0 {
+        if mode & callaudio::wire::ON == 0 {
             return;
         }
         self.path.feed(&self.wire, mode, self.rate, block);

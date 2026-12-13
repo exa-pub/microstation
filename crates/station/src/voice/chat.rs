@@ -25,7 +25,7 @@ use uimodel::Model;
 use super::Voice;
 use crate::hub::{AudioOwner, Hub};
 use crate::platform::{AudioDir, Endpoint, Net, NetError, Platform, Security};
-use crate::preroll::{self, PreRoll};
+use callaudio::preroll::{self, PreRoll};
 use crate::{AudioCmd, PcmBlock, UiMsg};
 
 const EMPTY: PcmBlock = PcmBlock {
@@ -41,15 +41,15 @@ pub(crate) struct Mic<P: Platform> {
     pub voice: Rc<Voice<P>>,
     /// The rates offered to the conversations (what the board's driver can do).
     pub rates: &'static [u32],
-    /// The level control of what the conversations read (`crate::uplink`); it lives as long
+    /// The level control of what the conversations read (`callaudio::uplink`); it lives as long
     /// as the station, so that its noise estimate carries over from stream to stream.
     /// `None`: switched off (`CloudConfig::uplink_level`).
-    pub uplink: Option<core::cell::RefCell<Option<crate::uplink::Uplink>>>,
+    pub uplink: Option<core::cell::RefCell<Option<callaudio::uplink::Uplink>>>,
 }
 
 pub(crate) struct MicLease<'m, P: Platform> {
     hub: &'m Hub<P>,
-    uplink: Option<&'m core::cell::RefCell<Option<crate::uplink::Uplink>>>,
+    uplink: Option<&'m core::cell::RefCell<Option<callaudio::uplink::Uplink>>>,
     rate: u32,
     /// Samples handed out (for the log line at the end).
     samples: u32,
@@ -57,7 +57,7 @@ pub(crate) struct MicLease<'m, P: Platform> {
     pos: usize,
     /// The stream begins with what was said behind the wake phrase.
     pre: Option<Pre<'m, P>>,
-    /// The audio task prepares a call's frames (`crate::wire`), and they are read here.
+    /// The audio task prepares a call's frames (`callaudio::wire`), and they are read here.
     wired: bool,
     /// The stream left the recording behind the wake phrase and is to go on as an ordinary
     /// one (full-duplex boards, see [`MicLease::read_raw`]).
@@ -214,7 +214,7 @@ impl<P: Platform> MicStream for MicLease<'_, P> {
         };
         let mut uplink = uplink.borrow_mut();
         if uplink.as_ref().is_none_or(|u| u.rate() != self.rate) {
-            *uplink = Some(crate::uplink::Uplink::new(self.rate));
+            *uplink = Some(callaudio::uplink::Uplink::new(self.rate));
         }
         if let Some(uplink) = uplink.as_mut() {
             // (the level control wants blocks of 30 ms at most)
@@ -232,10 +232,10 @@ impl<P: Platform> MicStream for MicLease<'_, P> {
     fn wire(&mut self, new_call: bool) -> bool {
         // (speech from behind the wake phrase is in a recording of samples: that stream
         // stays as it is; and a frame is 20 ms of whole samples)
-        if self.pre.is_some() || convo::MicPath::new(self.rate).is_none() {
+        if self.pre.is_some() || callaudio::MicPath::new(self.rate).is_none() {
             return false;
         }
-        use crate::wire::{LEVEL, NEW, REOPENED};
+        use callaudio::wire::{LEVEL, NEW, REOPENED};
         let mut flags = REOPENED;
         if new_call {
             flags |= NEW;
@@ -251,7 +251,7 @@ impl<P: Platform> MicStream for MicLease<'_, P> {
         true
     }
 
-    async fn read_wire(&mut self, out: &mut [u8]) -> Result<convo::WireFrame, AudioError> {
+    async fn read_wire(&mut self, out: &mut [u8]) -> Result<callaudio::WireFrame, AudioError> {
         let frame = self.hub.shared.mic_wire.pop(out).await;
         if frame.samples == 0 {
             return Err(AudioError::Lost);

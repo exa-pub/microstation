@@ -2,18 +2,18 @@
 //! UI core) to the call (the network core).
 //!
 //! While a call holds the microphone it does not want samples but frames that are ready to
-//! be sent (`convo::MicPath`: high-pass, level figures, resampling, base64, the speech
+//! be sent (`crate::MicPath`: high-pass, level figures, resampling, base64, the speech
 //! detector — a seventh of the network core's time when that core did it, measured while
 //! a call read the rest of a cut-off answer). The audio task makes them, 20 ms each, and
-//! puts them here; `voice::chat::MicLease` takes them out.
+//! puts them here; `station`'s `MicLease` takes them out.
 //!
 //! One writer and one reader on different cores. The frames lie in a block of PSRAM that
 //! is reserved once (23 kB, at the first call); the two positions, the mode and the wake-up
-//! are in this struct, which is part of [`crate::Shared`]: internal RAM (ARCHITECTURE §5a
+//! are in this struct, which is part of `station::Shared`: internal RAM (ARCHITECTURE §5a
 //! addendum: what both cores count with must not be in PSRAM).
 use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU8, Ordering};
 
-use convo::WireFrame;
+use crate::WireFrame;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as Cs;
 use embassy_sync::signal::Signal;
 
@@ -189,7 +189,7 @@ impl MicWire {
 
 /// What the audio task keeps for the frames (its own: one block, PSRAM on the device).
 pub struct WirePath {
-    path: Option<convo::MicPath>,
+    path: Option<crate::MicPath>,
     level: Option<crate::uplink::Uplink>,
     frame: [i16; 480],
     fill: usize,
@@ -212,7 +212,7 @@ impl WirePath {
     /// Microphone samples at `rate` while the mode is `mode`: frames of 20 ms go to `wire`.
     pub fn feed(&mut self, wire: &MicWire, mode: u8, rate: u32, mut pcm: &[i16]) {
         if mode & NEW != 0 || self.path.as_ref().is_none_or(|p| p.rate() != rate) {
-            self.path = convo::MicPath::new(rate);
+            self.path = crate::MicPath::new(rate);
             self.fill = 0;
         }
         if mode & REOPENED != 0 {

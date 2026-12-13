@@ -153,7 +153,7 @@ pub struct WakeEvent {
     /// service's confirmation.
     pub clip: Box<[i16]>,
     /// What the user says next.
-    pub speech: alloc::sync::Arc<crate::preroll::PreRoll>,
+    pub speech: alloc::sync::Arc<callaudio::preroll::PreRoll>,
 }
 
 /// Which bot "Hey Grok" calls: the first of the list the conversations show, which is the

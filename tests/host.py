@@ -27,7 +27,7 @@ LEAN = {"CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE
 # path -> cargo test arguments
 CRATES = {
     "boards/core2-v13/ui": [], "boards/epaper-1in54-v2/ui": [],
-    "crates/apprt": [], "crates/appsvc": [], "crates/audiokit": [], "boards/epaper-1in54-v2/bsp": [],
+    "crates/apprt": [], "crates/appsvc": [], "crates/audiokit": [], "crates/callaudio": [], "boards/epaper-1in54-v2/bsp": [],
     "crates/chachapoly": ["--features", "mbedtls"], "crates/convo": [], "crates/fwupdate": [],
     "crates/grokclient": [], "crates/grokpb": [], "crates/grokvoice": [], "crates/nettcp": [],
     "crates/shell": [], "crates/sonic": ["--features", "sim"],

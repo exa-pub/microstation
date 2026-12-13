@@ -10,7 +10,7 @@ From the bottom up; a crate depends only on crates in rows above its own.
 | Layer | Crates |
 | --- | --- |
 | Chip and board | `firmware` (esp-hal backend, board modules), `firmware/netrun`, `epaper-1in54-v2-bsp`, `firmware/vendor` |
-| Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
+| Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
 | UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`) |
 | Board UIs | `boards/core2-v13/ui`, `boards/epaper-1in54-v2/ui` |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |

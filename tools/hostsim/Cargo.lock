@@ -146,6 +146,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "callaudio"
+version = "0.1.0"
+dependencies = [
+ "audiokit",
+ "embassy-sync",
+ "embassy-time",
+ "grokvoice",
+ "libm",
+ "tracehook",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -212,6 +224,7 @@ name = "convo"
 version = "0.1.0"
 dependencies = [
  "audiokit",
+ "callaudio",
  "critical-section",
  "embassy-futures",
  "embassy-sync",
@@ -1316,6 +1329,7 @@ version = "0.1.0"
 dependencies = [
  "appsvc",
  "audiokit",
+ "callaudio",
  "convo",
  "critical-section",
  "embassy-futures",

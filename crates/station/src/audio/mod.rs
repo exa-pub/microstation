@@ -30,7 +30,7 @@ use embassy_time::Duration;
 
 use crate::platform::{AudioError, AudioIn, AudioOut, BoardCaps, MicStream, SpeakerStream};
 
-use crate::echo::Echo;
+use callaudio::echo::Echo;
 use crate::wake::WakeState;
 use crate::{AudioCmd, AudioState, PcmBlock, Shared, SONIC_RATE};
 
@@ -130,7 +130,7 @@ async fn record<A: AudioIn>(
     mic: &mut A,
     rate: u32,
     cmds: &SideCmds,
-    wire: &mut Option<alloc::boxed::Box<crate::wire::WirePath>>,
+    wire: &mut Option<alloc::boxed::Box<callaudio::wire::WirePath>>,
     echo: Option<&mut Option<alloc::boxed::Box<Echo>>>,
 ) -> Option<Side> {
     let mut stream = match mic.open(rate).await {
@@ -213,13 +213,13 @@ async fn record<A: AudioIn>(
                 for e in echo.take_events() {
                     use grokvoice::turnlog::{note, What};
                     match e {
-                        crate::echo::GateEvent::Open { held_ms } => {
+                        callaudio::echo::GateEvent::Open { held_ms } => {
                             note(What::GateOpen, held_ms, 0)
                         }
-                        crate::echo::GateEvent::Reject { over_ms } => {
+                        callaudio::echo::GateEvent::Reject { over_ms } => {
                             note(What::GateReject, over_ms, 0)
                         }
-                        crate::echo::GateEvent::Shut => note(What::GateShut, 0, 0),
+                        callaudio::echo::GateEvent::Shut => note(What::GateShut, 0, 0),
                     }
                 }
                 let mut out = PcmBlock {
@@ -259,14 +259,14 @@ async fn record<A: AudioIn>(
 async fn send_block(
     shared: &Shared,
     rate: u32,
-    wire: &mut Option<alloc::boxed::Box<crate::wire::WirePath>>,
+    wire: &mut Option<alloc::boxed::Box<callaudio::wire::WirePath>>,
     cmds: &SideCmds,
     block: PcmBlock,
     lost: &mut u32,
 ) -> Option<Side> {
-    // (a call that wants its uplink ready-made: `crate::wire`)
+    // (a call that wants its uplink ready-made: `callaudio::wire`)
     let mode = shared.mic_wire.mode();
-    if mode & crate::wire::ON != 0 {
+    if mode & callaudio::wire::ON != 0 {
         wire.get_or_insert_with(Default::default).feed(
             &shared.mic_wire,
             mode,
@@ -372,7 +372,7 @@ async fn streams<A: AudioIn, O: AudioOut>(
     mic: &mut A,
     speaker: Option<&mut O>,
     first: AudioCmd,
-    wire: &mut Option<alloc::boxed::Box<crate::wire::WirePath>>,
+    wire: &mut Option<alloc::boxed::Box<callaudio::wire::WirePath>>,
     mut echo: Option<&mut Option<alloc::boxed::Box<Echo>>>,
 ) -> Option<AudioCmd> {
     let (mic_cmds, spk_cmds) = (SideCmds::new(), SideCmds::new());
@@ -539,7 +539,7 @@ pub async fn audio_task<A: AudioIn, O: AudioOut>(
     let mut wake: Option<alloc::boxed::Box<WakeState>> = None;
     // (a call's uplink path; it lives on from one turn of a call to the next, and its
     // level control from call to call)
-    let mut wire: Option<alloc::boxed::Box<crate::wire::WirePath>> = None;
+    let mut wire: Option<alloc::boxed::Box<callaudio::wire::WirePath>> = None;
     // (the echo control of a board whose calls run full duplex: what it learns about the
     // room carries over from call to call)
     let mut echo: Option<alloc::boxed::Box<Echo>> = None;

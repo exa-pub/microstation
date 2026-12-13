@@ -61,6 +61,8 @@ bringup = [
 
 [dependencies]
 station = { path = "../crates/station" }
+# the echo control's storage (main), the bench's level control and gate tap
+callaudio = { path = "../crates/callaudio" }
 # (bring-up: `dpop`, the cost of a DPoP proof on the network core)
 grokclient = { path = "../crates/grokclient" }
 # the contract with the screens (bring-up's actions) and the toolkit (the panic screen)
@@ -216,6 +218,9 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.convo]
+opt-level = "z"
+
+[profile.release.package.callaudio]
 opt-level = "z"
 
 [profile.release.package.grokvoice]

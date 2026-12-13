@@ -59,7 +59,7 @@ pub trait MicStream {
     }
 
     /// Asks the stream to prepare a call's uplink itself from here on — the work of
-    /// [`crate::MicPath`], frame by frame, where the platform has the time for it (a core
+    /// [`callaudio::MicPath`], frame by frame, where the platform has the time for it (a core
     /// that does not carry the network) — and to hand out the result with
     /// [`MicStream::read_wire`] instead of samples. `new_call`: the first stream of a call
     /// that is asked (the path's detector starts anew). Returns whether it does; default:
@@ -72,7 +72,7 @@ pub trait MicStream {
     /// its characters into `out` (1.4 kB are enough) and says what it is. **Cancel-safe**
     /// like `read`.
     #[allow(async_fn_in_trait)]
-    async fn read_wire(&mut self, _out: &mut [u8]) -> Result<crate::WireFrame, AudioError> {
+    async fn read_wire(&mut self, _out: &mut [u8]) -> Result<callaudio::WireFrame, AudioError> {
         Err(AudioError::Unsupported)
     }
 

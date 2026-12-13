@@ -19,7 +19,7 @@ use uimodel::{Action, Model, TalkModel};
 
 use crate::hub::{ChatPort, Hub};
 use crate::platform::Platform;
-use crate::preroll::PreRoll;
+use callaudio::preroll::PreRoll;
 
 pub(crate) use wake::{CallCommand, CallRequest, Wake};
 

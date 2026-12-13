@@ -12,7 +12,7 @@
 //! ([`BargeEvent::Dropped`]: playback back to full). The server's own detector confirms as well
 //! (the call does that; it is not seen here).
 //!
-//! Measured (`crates/station/tests/echo.rs`, the Waveshare board's echo path): a recorded
+//! Measured (`crates/callaudio/tests/echo.rs`, the Waveshare board's echo path): a recorded
 //! voice over the bot at −30 to −40 dBFS is confirmed; 300 ms of broadband noise up to
 //! −30 dBFS is not.
 

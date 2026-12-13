@@ -214,7 +214,7 @@ impl BoardCaps {
 
     /// Calls run full duplex: the microphone stays open while the bot speaks. Only where the
     /// board can run both directions and hand out the speaker's signal with the microphone's
-    /// ([`AudioCaps::echo_ref`]): the audio task's echo control needs it (`crate::echo`), and a
+    /// ([`AudioCaps::echo_ref`]): the audio task's echo control needs it (`callaudio::echo`), and a
     /// call without echo control would hear the bot and let it interrupt itself. Elsewhere
     /// calls run in turns.
     pub fn duplex_calls(&self) -> bool {

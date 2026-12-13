@@ -34,11 +34,10 @@ use alloc::string::String;
 use core::cell::{Cell, RefCell};
 use core::future::pending;
 
-use audiokit::filter::DcBlocker;
 use audiokit::level::LevelMeter;
 use audiokit::playout::{Grow, Playout, PlayoutConfig};
 use audiokit::turn::{Duplex, TurnConfig, TurnState};
-use audiokit::vad::{Vad, VadConfig};
+use callaudio::MicFront;
 use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
 use embassy_time::{with_timeout, Duration, Instant, Timer};
 use grokclient::chats::{ChatRef, Chats};
@@ -68,7 +67,7 @@ use crate::sync::Notify;
 /// that the stream has prepared for the wire itself.
 enum MicIn {
     Samples(usize),
-    Wire(crate::WireFrame),
+    Wire(callaudio::WireFrame),
 }
 
 /// Bytes of a caption kept (the UI shows its tail).
@@ -954,7 +953,9 @@ impl<'s, 'a, C: Connector, T: TokenStore, P: Platform> Conversations<'s, 'a, C, 
         let receipt = &setup.receipt;
         let session = async {
             let mut mic_stream: Option<<P::Mic as AudioIn>::Stream<'_>> = None;
-            let mut hpf = DcBlocker::new(mic_rate, 80);
+            // (the high-pass and, as `heard`, the call's own detector: the caller's speech that
+            // the service has not reacted to, see `UNHEARD_MS`)
+            let mut front = MicFront::new(mic_rate);
             let mut meter = LevelMeter::new(mic_rate, 200);
             let mut frame = [0i16; 480];
             let frame_len = (mic_rate / 50) as usize;
@@ -983,8 +984,6 @@ impl<'s, 'a, C: Connector, T: TokenStore, P: Platform> Conversations<'s, 'a, C, 
             let mut mic_opened = false;
             // What the call screen was told last (see `phase` below for what it is told).
             let mut shown = phase;
-            // The caller's speech that the service has not reacted to: see `UNHEARD_MS`.
-            let mut heard = Vad::new(mic_rate, VadConfig::barge_in());
             let mut unheard_ms = 0u32;
             // `CallAbort`: the call ends as if it had never been made.
             let mut aborted = false;
@@ -1033,7 +1032,7 @@ impl<'s, 'a, C: Connector, T: TokenStore, P: Platform> Conversations<'s, 'a, C, 
                             mic_stream = Some(stream);
                             mic_opened = true;
                             grokvoice::turnlog::note(grokvoice::turnlog::What::MicOpen, 0, 0);
-                            hpf.reset();
+                            front.reopened();
                             frame_fill = 0;
                         }
                         _ => {
@@ -1444,20 +1443,20 @@ impl<'s, 'a, C: Connector, T: TokenStore, P: Platform> Conversations<'s, 'a, C, 
                     Either4::Second(Ok(got)) => {
                         let (n, sent, speech) = match got {
                             MicIn::Samples(n) => {
-                                hpf.process(&mut frame[..n]);
+                                front.filter(&mut frame[..n]);
                                 meter.update(&frame[..n]);
-                                heard.process(&frame[..n]);
+                                front.hear(&frame[..n]);
                                 // (what the call's detector hears goes with the frame: the
                                 // end of a turn that the server does not find)
                                 call.caller_heard(
-                                    heard.is_speech() && !muted,
-                                    heard.frame_active() && !muted,
+                                    front.speech() && !muted,
+                                    front.active() && !muted,
                                     audiokit::level::rms(&frame[..n]),
                                 );
                                 let sent = call.push_mic(&frame[..n]).await;
-                                (n, sent, heard.is_speech())
+                                (n, sent, front.speech())
                             }
-                            // (the same, done by the stream: `crate::MicPath`)
+                            // (the same, done by the stream: `callaudio::MicPath`)
                             MicIn::Wire(f) => {
                                 meter.update_measured(f.samples as usize, f.peak, f.rms);
                                 call.caller_heard(f.speech && !muted, f.active && !muted, f.rms);

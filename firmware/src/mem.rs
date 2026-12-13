@@ -163,7 +163,7 @@ pub fn internal_box<T>(value: T) -> alloc::boxed::Box<T> {
 }
 
 /// `len` zeroed `f32`s in internal RAM (PSRAM only if internal RAM is exhausted): the echo
-/// canceller's storage (`station::echo::set_storage`), read several times per 8 ms block.
+/// canceller's storage (`callaudio::echo::set_storage`), read several times per 8 ms block.
 pub fn internal_f32s(len: usize) -> alloc::boxed::Box<[f32]> {
     let layout = Layout::array::<f32>(len.max(1)).unwrap_or(Layout::new::<f32>());
     // SAFETY: the block is zeroed (a valid `f32` array) before the box owns it, and the global

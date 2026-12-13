@@ -1,10 +1,11 @@
-//! A call's microphone path from the samples to the characters that are sent, as one piece
-//! that needs nothing of the call: for a platform that runs it away from the network (the
-//! Core2: on the core of its audio task) and hands the call ready frames
-//! ([`crate::platform::MicStream::wire`]). It is what the call's loop does with a frame
-//! itself, in the same order: the high-pass, the figures for the level meter, resampling to
-//! the wire rate and base64 (`grokvoice::call::MicEncoder`), the speech detector behind
-//! the "does the service hear this" guard.
+//! A call's microphone path from the samples to the characters that are sent.
+//!
+//! * [`MicFront`]: what a call does with every frame before the session, wherever it runs:
+//!   the high-pass and the call's own speech detector.
+//! * [`MicPath`]: that and the encoder (resampling to the wire rate and base64,
+//!   `grokvoice::call::MicEncoder`), as one piece that needs nothing of the call: for a
+//!   platform that runs it away from the network (the Core2: on the core of its audio task)
+//!   and hands the call ready frames (`convo`'s `MicStream::wire`).
 
 use audiokit::filter::DcBlocker;
 use audiokit::level::{peak, rms};
@@ -29,10 +30,55 @@ pub struct WireFrame {
     pub active: bool,
 }
 
-pub struct MicPath {
-    rate: u32,
+/// The high-pass and the call's speech detector, frame by frame.
+pub struct MicFront {
     hpf: DcBlocker,
     heard: Vad,
+}
+
+impl MicFront {
+    pub fn new(rate: u32) -> Self {
+        Self {
+            hpf: DcBlocker::new(rate, 80),
+            heard: Vad::new(rate, VadConfig::barge_in()),
+        }
+    }
+
+    /// The microphone was taken anew: the high-pass starts over.
+    pub fn reopened(&mut self) {
+        self.hpf.reset();
+    }
+
+    /// One frame: filtered in place, then heard.
+    pub fn process(&mut self, frame: &mut [i16]) {
+        self.filter(frame);
+        self.hear(frame);
+    }
+
+    /// The high-pass alone, in place.
+    pub fn filter(&mut self, frame: &mut [i16]) {
+        self.hpf.process(frame);
+    }
+
+    /// The detector alone, on a filtered frame.
+    pub fn hear(&mut self, frame: &[i16]) {
+        self.heard.process(frame);
+    }
+
+    /// The detector's verdict after the last frame.
+    pub fn speech(&self) -> bool {
+        self.heard.is_speech()
+    }
+
+    /// Its decision for the last frame alone (no onset delay, no hangover).
+    pub fn active(&self) -> bool {
+        self.heard.frame_active()
+    }
+}
+
+pub struct MicPath {
+    rate: u32,
+    front: MicFront,
     enc: MicEncoder,
 }
 
@@ -41,8 +87,7 @@ impl MicPath {
     pub fn new(rate: u32) -> Option<Self> {
         Some(Self {
             rate,
-            hpf: DcBlocker::new(rate, 80),
-            heard: Vad::new(rate, VadConfig::barge_in()),
+            front: MicFront::new(rate),
             enc: MicEncoder::new(rate)?,
         })
     }
@@ -53,25 +98,25 @@ impl MicPath {
 
     /// The microphone was taken anew (after the bot's turn on a half-duplex board).
     pub fn reopened(&mut self) {
-        self.hpf.reset();
+        self.front.reopened();
     }
 
     /// One frame of 20 ms (the samples behind the platform's level control): filters it in
     /// place and writes its characters to `out`. `None`: the frame cannot be sent as it is
     /// (not a multiple of 10 ms, or `out` too small); it is lost.
     pub fn process(&mut self, frame: &mut [i16], out: &mut [u8]) -> Option<WireFrame> {
-        self.hpf.process(frame);
+        self.front.filter(frame);
         let (peak, rms) = (peak(frame), rms(frame));
         let (chars, wire_samples) = self.enc.encode(frame, out)?;
-        self.heard.process(frame);
+        self.front.hear(frame);
         Some(WireFrame {
             chars: chars as u16,
             wire_samples: wire_samples as u16,
             samples: frame.len() as u16,
             peak,
             rms,
-            speech: self.heard.is_speech(),
-            active: self.heard.frame_active(),
+            speech: self.front.speech(),
+            active: self.front.active(),
         })
     }
 }
@@ -109,7 +154,7 @@ mod tests {
         let bytes: Vec<u8> = whole[..3198].iter().flat_map(|s| s.to_le_bytes()).collect();
         assert_eq!(
             String::from_utf8(text).unwrap(),
-            grokclient::grokpb::b64::encode(&bytes)
+            grokpb::b64::encode(&bytes)
         );
     }
 

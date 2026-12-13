@@ -47,7 +47,7 @@
 //!   `hear SECONDS [STALL_MS] [up]` — record the microphone and dump it as `#P` base64 lines
 //!   (`up`: after the conversations' level control);
 //!   `vol PERCENT` — the speaker's volume, in RAM only;
-//!   `uplink on|off` — the conversations' level control (`station::uplink`);
+//!   `uplink on|off` — the conversations' level control (`callaudio::uplink`);
 //!   `wakebot NAME` — "Hey Grok" goes to that bot instead of the main one
 //! * `callcap on [SECS]` / `callcap stop` / `callcap dump` — a call's microphone, reference and
 //!   events for the host replay bench (`tools/callreplay`; `tools/hw/ws.py capture`)
@@ -967,7 +967,7 @@ pub async fn exec(line: &str) -> bool {
         }
         "uplink" => {
             let off = w.next() == Some("off");
-            station::uplink::BYPASS.store(off, Relaxed);
+            callaudio::uplink::BYPASS.store(off, Relaxed);
             log::info!(
                 "bringup: the conversations' level control is {}",
                 if off { "OFF" } else { "on" }
@@ -1615,9 +1615,9 @@ async fn mic(ms: u32, dump: usize) {
 /// dictation loses when the network core is not there to take the microphone's blocks.
 ///
 /// `uplink`: what the conversations would get — the recording after the level control of
-/// `station::uplink` (its gain is in the log once a second).
+/// `callaudio::uplink` (its gain is in the log once a second).
 async fn hear(secs: u32, stall_ms: u32, uplink: bool) {
-    let mut level = uplink.then(|| station::uplink::Uplink::new(16_000));
+    let mut level = uplink.then(|| callaudio::uplink::Uplink::new(16_000));
     let mut said = Instant::now();
     let sh = &SHARED;
     let want = secs.clamp(1, 30) as usize * 16_000;
@@ -1693,7 +1693,7 @@ fn call_chain(out: &[i16]) -> (Vec<u32>, Vec<u32>, Vec<i16>) {
         vad::{Vad, VadConfig, VadEvent},
     };
     let mut up = out.to_vec();
-    let mut level = station::uplink::Uplink::new(16_000);
+    let mut level = callaudio::uplink::Uplink::new(16_000);
     for b in up.chunks_mut(320) {
         level.process(b);
     }
@@ -1750,7 +1750,7 @@ static DICTATION: &[u8] = include_bytes!("../../../tools/grokctl/assets/dictatio
 #[cfg(feature = "board-epaper-1in54-v2")]
 async fn duplex(secs: u32, vol: u8, user: Option<(u32, Sound)>, dump: bool) {
     use board::audio::tap;
-    use station::echo::pregate;
+    use callaudio::echo::pregate;
     let sh = &SHARED;
     let clip = clip::BUF.lock(|b| b.borrow().0.clone());
     if clip.is_empty() {
