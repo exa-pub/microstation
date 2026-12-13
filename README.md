@@ -1,7 +1,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
-    <img src="docs/media/logo-light.svg" alt="" width="30" height="30" align="top">
+    <img src="docs/media/logo-light.svg" alt="" width="24" height="24">
   </picture>
   MicroStation
 </h1>
