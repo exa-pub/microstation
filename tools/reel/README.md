@@ -1,6 +1,6 @@
 # reel: the README's demo
 
-Makes `docs/media/demo.gif` and the stills next to it: both boards side by side in drawn
+Makes `docs/media/demo.gif`: both boards side by side in drawn
 enclosures, going from home to the chats, a chat, a voice message and a call. Every screen is
 the real UI. The Core2 runs the firmware image in m5emu, and the e-paper board runs in hostsim.
 Both talk to `tools/fakegrok`, which serves the invented bots of

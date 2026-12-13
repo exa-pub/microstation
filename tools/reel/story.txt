@@ -16,7 +16,3 @@ scene 2.8 send*2 talk+5*0.4
 scene 1.4 call call
 scene 3.4 ask+0.8*1.2 ask+0.8*1.2
 scene 1.8 hangup hangup+0.7
-still core2-v13-chats.png core2-v13 bots+1.5
-still core2-v13-call.png core2-v13 speaking+2.5
-still epaper-1in54-v2-home.png epaper-1in54-v2 home
-still epaper-1in54-v2-talk.png epaper-1in54-v2 talk+4.5

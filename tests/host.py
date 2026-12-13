@@ -5,6 +5,7 @@
     python3 tests/host.py all        # every suite (the slow ones run in real time: minutes)
     python3 tests/host.py nettcp ui  # only the crates and tools whose path contains a word
     python3 tests/host.py docs       # only the docs check (tools/doccheck.py: sizes and links)
+    python3 tests/host.py shard 2/3  # CI: one of three parallel parts (the docs check runs in part 1)
 
 Each crate's test binaries are built with `cargo test --no-run` (one target directory for all,
 $HOST_TEST_TARGET_DIR, default .target/host-test; no debug info and no incremental cache: about
@@ -51,6 +52,15 @@ SLOW = {
     "tools/hostsim": {"e2e"},
 }
 
+# Seconds to build each crate's tests from a cold target directory, in the order above (measured
+# 2026-12-13 on the build machine, 8 cores); `shard` balances CI's parallel parts by them. A crate
+# missing here counts as small.
+WEIGHT = {
+    "crates/station": 178, "crates/convo": 108, "tools/hostsim": 37, "crates/stationsim": 35,
+    "tools/grokctl": 32, "crates/appsvc": 31, "crates/grokvoice": 26, "crates/grokclient": 14,
+    "tools/fakegrok": 12,
+}
+
 # Run after the rest, alone.
 ALONE = {("tools/grokctl", "live")}
 
@@ -93,16 +103,36 @@ def run(path, name, exe):
     return path, name, p.returncode, time.time() - t0, p.stdout + p.stderr
 
 
+def shard(spec):
+    """The crates of part k of n: heaviest first, each to the lightest part so far."""
+    k, n = (int(x) for x in spec.split("/"))
+    if not 1 <= k <= n:
+        raise SystemExit(f"host.py: no shard {spec}")
+    parts = [[0, []] for _ in range(n)]
+    for path in sorted(CRATES, key=lambda p: -WEIGHT.get(p, 5)):
+        part = min(parts, key=lambda q: q[0])
+        part[0] += WEIGHT.get(path, 5)
+        part[1].append(path)
+    return parts[k - 1][1]
+
+
 def main():
     words = sys.argv[1:]
     every = "all" in words
     words = [w for w in words if w != "all"]
+    part = None
+    if "shard" in words:
+        i = words.index("shard")
+        spec = words[i + 1] if i + 1 < len(words) else ""
+        part = shard(spec)
+        words = words[:i] + words[i + 2:]
     unknown = [w for w in words if w != "docs" and not any(w in p for p in CRATES)]
     if unknown:
         raise SystemExit(f"host.py: no crate or tool matches {' '.join(unknown)}")
-    crates = {p: a for p, a in CRATES.items() if not words or any(w in p for w in words)}
+    crates = {p: a for p, a in CRATES.items()
+              if (not words or any(w in p for w in words)) and (part is None or p in part)}
     docs_failed = 0
-    if not words or "docs" in words:
+    if (not words and (part is None or spec.startswith("1/"))) or "docs" in words:
         docs_failed = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "doccheck.py")]).returncode
     t0 = time.time()
     jobs = []
