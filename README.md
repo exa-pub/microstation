@@ -10,7 +10,7 @@ A pocket client for your Grok bots on two small ESP32 boards: the M5Stack Core2 
 Waveshare ESP32-S3-ePaper-1.54. Call a bot by voice, read and answer your chats, dictate a
 message, or just say "Hey Grok". The firmware is written from scratch in `no_std` Rust.
 
-![Both boards: home, the chats, a voice message, a call](docs/media/demo.gif)
+![The Core2 and the e-paper board side by side, going from home to the chats, a chat, a voice message and a call](docs/media/demo.png)
 
 The bots and chats are invented ([how these are made](tools/reel/README.md)).
 

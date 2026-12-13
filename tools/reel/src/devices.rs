@@ -10,9 +10,8 @@
 //! the panel's inactive border, a speaker grille, and the two buttons on the right side, BOOT
 //! upper and PWR lower.
 
-use crate::draw::{Img, Rgb, Shape, fill, gradient, hex, mix, ring, shadow};
+use crate::draw::{CLEAR, Img, Rgb, Shape, fill, gradient, hex, mix, ring, shadow};
 
-pub const BACKGROUND: Rgb = hex(0xeceef1);
 /// The e-paper's white and black, as the glass looks in daylight.
 pub const PAPER: Rgb = hex(0xe9e8e3);
 pub const INK: Rgb = hex(0x232427);
@@ -30,7 +29,7 @@ pub struct Layout {
 const MM: f32 = 320.0 / 40.8;
 
 pub fn layout(w: usize, h: usize) -> Layout {
-    let mut c = Img::new(w, h, BACKGROUND);
+    let mut c = Img::new(w, h, CLEAR);
     let body = 54.0 * MM;
     let gap = 56.0;
     let (ew, eh) = (268.0, 324.0);
@@ -75,7 +74,7 @@ fn core2(c: &mut Img, x0: f32, y0: f32) -> (usize, usize) {
     });
     let light = mix(color, [255; 3], 0.14);
     let dark = mix(color, [0; 3], 0.16);
-    fill(c, body, 1.0, gradient(body, 160.0, light, dark, 24));
+    fill(c, body, 1.0, gradient(body, 160.0, light, dark));
     // the highlight along the top edge
     let (x, y, x1, y1) = (
         body.x as usize,
@@ -141,7 +140,7 @@ fn epaper(c: &mut Img, x: f32, y: f32, w: f32, h: f32) -> (usize, usize) {
         c,
         case,
         1.0,
-        gradient(case, 160.0, hex(0xfbfbfa), hex(0xe2e3e6), 16),
+        gradient(case, 160.0, hex(0xfbfbfa), hex(0xe2e3e6)),
     );
     ring(c, case, 1.0, hex(0xbfc3c9), 1.0);
     let (sx, sy) = ((x + (w - 200.0) / 2.0).round(), (y + 36.0).round());

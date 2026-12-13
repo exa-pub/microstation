@@ -1,5 +1,6 @@
 #!/bin/sh
-# Regenerates the README's demo (docs/media/demo.gif and the stills) from the real firmware.
+# Regenerates the README's demo (docs/media/demo.png, an animated PNG, and the stills) from the
+# real firmware.
 #
 #   tools/reel/make.sh                 # build, capture both boards (a few minutes), compose
 #   SKIP_BUILD=1 tools/reel/make.sh    # reuse the tools and the image built last time
