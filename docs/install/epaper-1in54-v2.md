@@ -30,8 +30,10 @@ If the tool cannot connect, enter the download mode by hand. Unplug USB, hold **
 upper button), plug USB in, release BOOT, and run the command again. When the write is done,
 unplug and replug USB to start MicroStation.
 
-Writing the full image replaces everything on the flash, including the factory firmware, saved
-WiFi networks and the sign-in. Waveshare publishes its factory image if you want it back.
+Writing the image replaces the factory firmware; Waveshare publishes its factory image if you
+want it back. The image ends where the application ends: saved WiFi networks, the sign-in and
+the files lie beyond it and survive a later full-image flash. To start from scratch, erase the
+flash first (`espflash erase-flash`).
 
 ## First start
 
@@ -62,7 +64,8 @@ Battery operation has not been tested yet.
 ## Updates
 
 The station checks for a new release every 12 hours; Settings → About shows the version and
-"Check now".
+"Check now". "Release candidates" there also takes pre-releases
+([channels](../decisions/release-channels.md)).
 
 ## Troubleshooting
 

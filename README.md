@@ -30,7 +30,7 @@ The bots and chats are invented ([how these are made](tools/reel/README.md)).
 - **WiFi setup by sound:** a web page plays your WiFi password, encrypted, as a short chime.
 - **Sign-in with a code** confirmed on your phone; no password on the device.
 - **Apps:** small WebAssembly apps the bot can write for you, with a Rust and C SDK (`sdk/`).
-- **Updates over the air,** with A/B slots and rollback.
+- **Updates over the air,** with A/B slots and rollback; release candidates on request.
 
 ## Limitations
 

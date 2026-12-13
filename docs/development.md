@@ -49,15 +49,24 @@ read in `firmware/build.rs` and the crates (`git grep STATION_`).
 ## Crash reports
 
 A panic prints a message and addresses; only the ELF of exactly that build decodes them
-(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Releases attach the ELF.
+(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has both boards' ELFs
+in `debug-symbols-X.Y.Z.zip`.
 
 ## Release cut
 
-Every push to `main` that passes CI is a release (`.github/workflows/ci.yml`). The release job
-runs in the GitHub environment `release`, whose secrets `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID` deploy the WiFi setup page; nothing else needs a secret. Before merging:
+CI (`.github/workflows/ci.yml`) publishes every push to `main` that passes as a release
+candidate `vX.Y.Z-rc.N` ([channels](decisions/release-channels.md)). Publishing jobs run in the
+GitHub environment `release`; its secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+deploy the WiFi setup page, nothing else needs one.
 
-1. `python3 tests/host.py all` and `firmware/check.sh`;
+Before promoting a candidate:
+
+1. `python3 tests/host.py all` and `firmware/check.sh` on its commit;
 2. the emulator suites, once;
-3. on each board: first boot (WiFi by sound, sign-in), a chat, a call, an update from the
-   previous release.
+3. on each board, running the candidate: first boot (WiFi by sound, sign-in), a chat, a call,
+   an update from the previous release.
+
+To promote: Actions → CI → Run workflow on `main`, with the candidate's tag (empty = the newest),
+or `gh workflow run ci.yml -f rc=vX.Y.Z-rc.N`. It tests and rebuilds that commit as `vX.Y.Z`,
+publishes it as the latest release and deploys the WiFi page. It refuses a version not above
+the latest release and a candidate built with other toolchain pins.

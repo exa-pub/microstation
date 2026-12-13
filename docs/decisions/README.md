@@ -15,6 +15,7 @@ when it changes, the record is rewritten.
 | [wifi-setup-by-sound.md](wifi-setup-by-sound.md) | the password arrives as encrypted sound; chime, classic fallback, `?v=2` |
 | [ota-rollback.md](ota-rollback.md) | stock bootloader, our own trial and rollback |
 | [firmware-updates.md](firmware-updates.md) | where stations fetch updates; packages unsigned |
+| [release-channels.md](release-channels.md) | every merge a candidate, promote to stable; a switch on the device |
 | [esp-hal-pinned.md](esp-hal-pinned.md) | esp-hal stays at 1.2.3 with rustc 1.97 |
 | [vendored-crates.md](vendored-crates.md) | which upstream crates we patch, and why |
 | [image-size.md](image-size.md) | opt-levels, IRAM placement, flash limits |
