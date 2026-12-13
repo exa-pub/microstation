@@ -1,30 +1,21 @@
 # Install on the M5Stack Core2 v1.3
 
+> **Recommended:** install from [flash.microstation.ai](https://flash.microstation.ai) in Chrome or
+> Edge. This page covers installing by hand.
+
 ## What you need
 
 - An M5Stack Core2 **v1.3** (with the AXP192 power chip; v1.1 has another one and does not
   run this firmware) and a USB-C data cable.
-- A computer with Chrome or Edge.
+- A computer with [espflash](https://github.com/esp-rs/espflash) or esptool.
 - A 2.4 GHz WiFi network (WPA/WPA2/WPA3-Personal), a phone with a browser, and a Grok account
   with bots.
 
-## Install
-
-1. Open [flash.microstation.ai](https://flash.microstation.ai) in Chrome or Edge on the computer.
-2. Plug the Core2 in, choose **Connect** and pick the *USB Single Serial* port. The page
-   recognises the board by its chip.
-3. Keep the latest version and **Keep WiFi and sign-in**, then choose **Install**. The page checks
-   the image against the release's `checksums.txt`, writes it and restarts the board.
-
-The image ends before the partition with the saved networks and the sign-in, so they stay.
-**Erase everything first** starts from scratch.
-
-### By hand
+## Install by hand
 
 Download `core2-v13-V-full.bin` (V: the version) from the
 [Releases page](https://github.com/exa-pub/microstation/releases), check it against
-`checksums.txt` and write it at offset 0 with [espflash](https://github.com/esp-rs/espflash) or
-esptool:
+`checksums.txt` and write it at offset 0:
 
 ```sh
 espflash write-bin 0x0 core2-v13-V-full.bin
@@ -32,7 +23,8 @@ esptool.py --chip esp32 write_flash 0x0 core2-v13-V-full.bin
 ```
 
 Add `-p <port>` (espflash) or `--port <port>` (esptool) if more than one serial port is
-present; `espflash erase-flash` before it starts from scratch.
+present. The image ends before the partition with the saved networks and the sign-in, so they
+stay; `espflash erase-flash` first starts from scratch.
 
 ## First start
 

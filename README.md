@@ -46,17 +46,13 @@ The bots and chats are invented ([how these are made](tools/reel/README.md)).
 - Update packages are not signed: this is open firmware, anyone may install their own build.
 - WiFi: 2.4 GHz only, WPA/WPA2/WPA3-Personal; no enterprise or hidden networks.
 
-## Install
+## How to install
 
-Open [flash.microstation.ai](https://flash.microstation.ai) in Chrome or Edge on a computer,
-plug the station in by USB and choose **Connect**, then **Install**. The guides cover the details
-and installing by hand:
+Open **[flash.microstation.ai](https://flash.microstation.ai)** in Chrome or Edge on a computer,
+plug the board in by USB, choose **Connect**, then **Install**. The station then walks you
+through WiFi and the sign-in on its screen.
 
-- [M5Stack Core2 v1.3](docs/install/core2-v13.md)
-- [Waveshare ESP32-S3-ePaper-1.54 V2](docs/install/epaper-1in54-v2.md)
-
-On first start, pick your WiFi, scan the QR code with your phone, type the password on the
-page and hold the phone near the station. Then sign in with the code on the screen.
+To install by hand, see the guide for your board under [Supported boards](#supported-boards).
 
 ## Contributing
 
