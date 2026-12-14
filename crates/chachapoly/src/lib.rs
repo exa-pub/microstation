@@ -369,8 +369,8 @@ pub unsafe fn seal_in_place(
 }
 
 /// ChaCha20 alone, in place: XORs `n` 64-byte blocks at `p` with the keystream of `st` (its
-/// counter advances by `n`), one pass, any alignment, no Poly1305. For a TLS record whose tag
-/// is not checked (the station's receive path, `crates/tlsrec`).
+/// counter advances by `n`), one pass, any alignment, no Poly1305 (the bench's measure of what
+/// the tag adds to [`open_in_place`]).
 ///
 /// # Safety
 /// As [`open_in_place`]: `p` valid for reading and writing `64 * n` bytes and

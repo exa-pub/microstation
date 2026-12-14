@@ -1,8 +1,17 @@
 //! The receiving side: records opened in place as their bytes arrive.
 //!
 //! Every record's data is decrypted where it lies (in the received frame) with the keystream
-//! positioned by its offset in the record; the tag is skipped, not checked (the owner's
-//! decision: TCP's checksum and the link's CCMP protect the bytes; see the crate's README).
+//! positioned by its offset in the record, and absorbed into its Poly1305 tag in the same pass
+//! (RFC 8439 §2.8: the header as associated data, the ciphertext, padding, the lengths; a
+//! partial 16-byte block is kept across pieces). The tag that follows is compared in constant
+//! time; a mismatch is [`Error::BadRecordMac`], and the reader then fails every later step.
+//!
+//! **Nothing ends before its tag.** What the reader hands up before a record's tag is checked
+//! can still turn out forged, so everything that ends something waits for the tag: a short
+//! record is acted on only after it, and a streamed record's last data byte is held back until
+//! it. A response whose last byte ends a record (an HTTP response: the server has nothing more
+//! to send) therefore never looks complete before it is authenticated. [`Reader::end`] tells a
+//! connection that ends inside a record ([`Error::Truncated`]) from a clean end.
 //!
 //! **The inner content type** of a TLS 1.3 record is its last non-zero plaintext byte, known only
 //! at its end. The policy:
@@ -15,11 +24,12 @@
 //!   connection (`close_notify`: [`Out::Closed`]).
 //! * A longer record is **streamed**: its plaintext goes up as it is decrypted, except its last
 //!   non-zero byte and the zeros after it, which are held back (they may be the content type and
-//!   padding) and handed up in front of the next piece (as [`Pre`]) once a non-zero byte
-//!   follows. At its end the held byte must be 23 (application data); anything else is a
-//!   protocol error ([`Error::LongRecord`]) — after its first bytes were handed up as data. Real
-//!   servers send handshake messages and alerts in short records.
-use chachapoly::{block, whole_blocks, xor_in_place};
+//!   padding), and the byte before them (it may be the record's last data byte); they are
+//!   handed up in front of the next piece (as [`Pre`]) once a non-zero byte follows. After its
+//!   tag the held byte must be 23 (application data), and the byte before it goes up; anything
+//!   else is a protocol error ([`Error::LongRecord`]) — after its first bytes were handed up as
+//!   data. Real servers send handshake messages and alerts in short records.
+use chachapoly::{block, open_in_place, poly_blocks, poly_key, poly_tag, whole_blocks};
 
 use crate::keys::{Direction, Secret};
 
@@ -56,7 +66,14 @@ pub enum Error {
     Alert(u8),
     /// Read after close_notify.
     Closed,
+    /// A record's tag did not match: its bytes were altered (or the keys are wrong).
+    BadRecordMac,
+    /// The connection ended inside a record.
+    Truncated,
 }
+
+/// The alert `bad_record_mac` (RFC 8446 §6.2), sent when a received record fails its tag.
+pub const ALERT_BAD_RECORD_MAC: u8 = 20;
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -70,25 +87,42 @@ impl core::fmt::Display for Error {
             Error::Malformed => f.write_str("tls: malformed message"),
             Error::Alert(d) => write!(f, "tls: alert {d} from the peer"),
             Error::Closed => f.write_str("tls: closed"),
+            Error::BadRecordMac => {
+                f.write_str("tls: bad_record_mac (a received record failed its tag check)")
+            }
+            Error::Truncated => f.write_str("tls: the connection ended inside a record"),
         }
     }
 }
 
-/// Bytes of a streamed record held back earlier and to be handed up before [`Out::Data`]: one
-/// non-zero byte, then `zeros` zero bytes.
+/// Bytes of a streamed record held back earlier and to be handed up before [`Out::Data`], in
+/// this order: `lead`, `byte`, then `zeros` zero bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pre {
+    pub lead: Option<u8>,
     pub byte: Option<u8>,
     pub zeros: usize,
 }
 
 impl Pre {
     pub fn is_empty(&self) -> bool {
-        self.byte.is_none() && self.zeros == 0
+        self.lead.is_none() && self.byte.is_none() && self.zeros == 0
     }
 
     pub fn len(&self) -> usize {
-        usize::from(self.byte.is_some()) + self.zeros
+        usize::from(self.lead.is_some()) + usize::from(self.byte.is_some()) + self.zeros
+    }
+
+    /// Takes the last of the bytes off.
+    fn pop(&mut self) -> Option<u8> {
+        if self.zeros > 0 {
+            self.zeros -= 1;
+            Some(0)
+        } else if self.byte.is_some() {
+            self.byte.take()
+        } else {
+            self.lead.take()
+        }
     }
 }
 
@@ -117,6 +151,7 @@ enum St {
     Header,
     /// Ciphertext of the inner plaintext left (before the tag).
     Body(usize),
+    /// Bytes of the tag compared so far.
     Tag(usize),
 }
 
@@ -129,6 +164,137 @@ enum Hs {
     Skip(u32),
     /// The one body byte of a KeyUpdate is next.
     KeyUpdate,
+}
+
+/// ChaCha20-Poly1305 (RFC 8439 §2.8) opened as the ciphertext arrives, in pieces of any size:
+/// each piece is decrypted in place and absorbed into the tag in the same pass, whole 64-byte
+/// blocks through chachapoly's one-pass `open_in_place`. [`Open::tag`] then gives the tag the
+/// ciphertext must have come with.
+pub struct Open {
+    /// ChaCha20 at the next keystream block; the rest of the current block in `ks[used..]`.
+    chacha: [u32; 16],
+    ks: [u8; 64],
+    used: u8,
+    /// Poly1305: the key (`r`, `s`), the accumulator, a partial 16-byte block.
+    r: [u32; 4],
+    s: [u32; 4],
+    acc: [u32; 5],
+    part: [u8; 16],
+    part_len: u8,
+    aad_len: u64,
+    ct_len: u64,
+}
+
+impl Open {
+    const EMPTY: Self = Self {
+        chacha: [0; 16],
+        ks: [0; 64],
+        used: 64,
+        r: [0; 4],
+        s: [0; 4],
+        acc: [0; 5],
+        part: [0; 16],
+        part_len: 0,
+        aad_len: 0,
+        ct_len: 0,
+    };
+
+    /// A message under `key` and `nonce`, with its associated data.
+    pub fn new(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8]) -> Self {
+        let mut o = Self::EMPTY;
+        // the one-time Poly1305 key: keystream block 0
+        let mut w = [0u32; 16];
+        block(&chachapoly::state(key, 0, nonce), &mut w);
+        let mut otk = [0u8; 32];
+        for (i, x) in w.iter().take(8).enumerate() {
+            otk[4 * i..4 * i + 4].copy_from_slice(&x.to_le_bytes());
+        }
+        (o.r, o.s) = poly_key(&otk);
+        o.absorb(aad);
+        o.pad();
+        o.aad_len = aad.len() as u64;
+        o.chacha = chachapoly::state(key, 1, nonce);
+        o
+    }
+
+    /// The next piece of ciphertext, decrypted in place.
+    pub fn open(&mut self, mut d: &mut [u8]) {
+        self.ct_len += d.len() as u64;
+        let used = usize::from(self.used);
+        if used < 64 {
+            let n = d.len().min(64 - used);
+            self.absorb(&d[..n]);
+            for (b, k) in d[..n].iter_mut().zip(&self.ks[used..used + n]) {
+                *b ^= k;
+            }
+            self.used += n as u8;
+            d = &mut d[n..];
+        }
+        // (here the keystream is at a block boundary, so the tag's partial block is empty)
+        let n = whole_blocks(d.as_ptr() as usize, d.len());
+        if n > 0 {
+            // SAFETY: `n` whole blocks as `whole_blocks` allows for this slice
+            unsafe { open_in_place(&mut self.chacha, &self.r, &mut self.acc, d.as_mut_ptr(), n) };
+            d = &mut d[64 * n..];
+        }
+        while !d.is_empty() {
+            let mut w = [0u32; 16];
+            block(&self.chacha, &mut w);
+            self.chacha[12] = self.chacha[12].wrapping_add(1);
+            for (i, x) in w.iter().enumerate() {
+                self.ks[4 * i..4 * i + 4].copy_from_slice(&x.to_le_bytes());
+            }
+            let n = d.len().min(64);
+            self.absorb(&d[..n]);
+            for (b, k) in d[..n].iter_mut().zip(&self.ks[..n]) {
+                *b ^= k;
+            }
+            self.used = n as u8;
+            d = &mut d[n..];
+        }
+    }
+
+    /// The ciphertext is all in: the tag it must come with.
+    pub fn tag(&mut self) -> [u8; 16] {
+        self.pad();
+        let mut lens = [0u8; 16];
+        lens[..8].copy_from_slice(&self.aad_len.to_le_bytes());
+        lens[8..].copy_from_slice(&self.ct_len.to_le_bytes());
+        poly_blocks(&self.r, &mut self.acc, &lens);
+        poly_tag(&self.acc, &self.s)
+    }
+
+    /// Bytes into the tag, across pieces (whole 16-byte blocks at once).
+    fn absorb(&mut self, mut c: &[u8]) {
+        let have = usize::from(self.part_len);
+        if have > 0 {
+            let k = c.len().min(16 - have);
+            self.part[have..have + k].copy_from_slice(&c[..k]);
+            c = &c[k..];
+            if have + k < 16 {
+                self.part_len = (have + k) as u8;
+                return;
+            }
+            poly_blocks(&self.r, &mut self.acc, &self.part);
+        }
+        let whole = c.len() & !15;
+        if whole > 0 {
+            poly_blocks(&self.r, &mut self.acc, &c[..whole]);
+        }
+        let rest = c.len() - whole;
+        self.part[..rest].copy_from_slice(&c[whole..]);
+        self.part_len = rest as u8;
+    }
+
+    /// A partial block padded with zeros.
+    fn pad(&mut self) {
+        let have = usize::from(self.part_len);
+        if have > 0 {
+            self.part[have..].fill(0);
+            poly_blocks(&self.r, &mut self.acc, &self.part);
+            self.part_len = 0;
+        }
+    }
 }
 
 /// Counters.
@@ -161,10 +327,13 @@ pub struct Reader {
     /// Where the NewSessionTicket bodies of the record that just ended are in `buf`.
     tickets: [(u16, u16); MAX_TICKETS],
     n_tickets: u8,
-    /// ChaCha20 at the next keystream block; the rest of the current block in `ks[used..]`.
-    chacha: [u32; 16],
-    ks: [u8; 64],
-    used: u8,
+    /// The record's ChaCha20-Poly1305, where its ciphertext stands.
+    aead: Open,
+    /// The tag the record must end with, and the differences seen so far.
+    expect: [u8; 16],
+    diff: u8,
+    /// The error that ended the connection: every later step returns it.
+    failed: Option<Error>,
     pub stats: Stats,
     buf: [u8; SMALL],
 }
@@ -187,9 +356,10 @@ impl Reader {
             closed: false,
             tickets: [(0, 0); MAX_TICKETS],
             n_tickets: 0,
-            chacha: [0; 16],
-            ks: [0; 64],
-            used: 64,
+            aead: Open::EMPTY,
+            expect: [0; 16],
+            diff: 0,
+            failed: None,
             stats: Stats::default(),
             buf: [0; SMALL],
         }
@@ -225,44 +395,40 @@ impl Reader {
         &self.dir
     }
 
-    /// XORs `d` with the record's keystream from where it stands.
-    fn xor(&mut self, mut d: &mut [u8]) {
-        let used = usize::from(self.used);
-        if used < 64 {
-            let n = d.len().min(64 - used);
-            for (b, k) in d[..n].iter_mut().zip(&self.ks[used..used + n]) {
-                *b ^= k;
-            }
-            self.used += n as u8;
-            d = &mut d[n..];
+    /// The transport has no more bytes: `Ok` between records (or after close_notify), else
+    /// [`Error::Truncated`] — never a clean end in the middle of a record.
+    pub fn end(&mut self) -> Result<(), Error> {
+        if self.closed {
+            return Ok(());
         }
-        let n = whole_blocks(d.as_ptr() as usize, d.len());
-        if n > 0 {
-            // SAFETY: `n` whole blocks as `whole_blocks` allows for this slice
-            unsafe { xor_in_place(&mut self.chacha, d.as_mut_ptr(), n) };
-            d = &mut d[64 * n..];
+        if let Some(e) = self.failed {
+            return Err(e);
         }
-        while !d.is_empty() {
-            let mut w = [0u32; 16];
-            block(&self.chacha, &mut w);
-            self.chacha[12] = self.chacha[12].wrapping_add(1);
-            for (i, x) in w.iter().enumerate() {
-                self.ks[4 * i..4 * i + 4].copy_from_slice(&x.to_le_bytes());
-            }
-            let n = d.len().min(64);
-            for (b, k) in d[..n].iter_mut().zip(&self.ks[..n]) {
-                *b ^= k;
-            }
-            self.used = n as u8;
-            d = &mut d[n..];
+        if self.at_boundary() {
+            return Ok(());
         }
+        self.failed = Some(Error::Truncated);
+        Err(Error::Truncated)
     }
 
     /// Takes ciphertext from `input` (decrypting it in place) up to the next thing to hand
     /// up. Returns how many bytes were taken and what to hand up; call again with the rest.
     /// The plaintext of [`Out::Data`] stays valid in `input` (and that of [`Out::Small`] in the
     /// reader) until the next call.
+    ///
+    /// An error ends the connection: every later step returns it again.
     pub fn step(&mut self, input: &mut [u8]) -> Result<(usize, Out), Error> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        let r = self.step_inner(input);
+        if let Err(e) = r {
+            self.failed = Some(e);
+        }
+        r
+    }
+
+    fn step_inner(&mut self, input: &mut [u8]) -> Result<(usize, Out), Error> {
         if self.closed {
             return Err(Error::Closed);
         }
@@ -288,51 +454,70 @@ impl Reader {
                     }
                     let n = left.min(input.len() - i);
                     let at = i;
-                    self.xor(&mut input[at..at + n]);
+                    self.aead.open(&mut input[at..at + n]);
                     i += n;
                     self.stats.bytes += n as u64;
                     let left = left - n;
-                    self.st = if left == 0 {
-                        St::Tag(TAG)
+                    if left == 0 {
+                        self.expect = self.aead.tag();
+                        self.diff = 0;
+                        self.st = St::Tag(0);
                     } else {
-                        St::Body(left)
-                    };
+                        self.st = St::Body(left);
+                    }
                     if self.small {
                         let off = self.len - left - n;
                         self.buf[off..off + n].copy_from_slice(&input[at..at + n]);
-                        if left == 0 {
-                            let out = self.record_end()?;
-                            if out != Out::None {
-                                return Ok((i, out));
-                            }
-                        }
                         continue;
                     }
-                    let out = self.stream(&input[at..at + n], at);
-                    if left == 0 {
-                        // the held byte is the content type; zeros after it are padding
-                        if self.held.byte != Some(CT_APPLICATION_DATA) {
-                            return Err(Error::LongRecord(self.held.byte.unwrap_or(0)));
-                        }
-                        self.held = Pre::default();
-                    }
-                    if let Some(out) = out {
+                    if let Some(out) = self.stream(&input[at..at + n], at) {
                         return Ok((i, out));
                     }
                 }
-                St::Tag(left) => {
-                    let n = left.min(input.len() - i);
+                St::Tag(got) => {
+                    let n = (TAG - got).min(input.len() - i);
+                    for (b, e) in input[i..i + n].iter().zip(&self.expect[got..got + n]) {
+                        self.diff |= b ^ e;
+                    }
                     i += n;
-                    if n < left {
-                        self.st = St::Tag(left - n);
+                    if got + n < TAG {
+                        self.st = St::Tag(got + n);
                         return Ok((i, Out::None));
                     }
+                    if self.diff != 0 {
+                        return Err(Error::BadRecordMac);
+                    }
+                    // authenticated: now the record may be acted on
                     self.st = St::Header;
                     self.dir.seq += 1;
                     self.stats.records += 1;
+                    let out = if self.small {
+                        self.record_end()?
+                    } else {
+                        // the held byte is the content type; zeros after it are padding; the
+                        // byte before it was the record's last data byte
+                        let held = core::mem::take(&mut self.held);
+                        if held.byte != Some(CT_APPLICATION_DATA) {
+                            return Err(Error::LongRecord(held.byte.unwrap_or(0)));
+                        }
+                        match held.lead {
+                            Some(b) => Out::Data {
+                                pre: Pre {
+                                    lead: Some(b),
+                                    ..Pre::default()
+                                },
+                                at: i,
+                                len: 0,
+                            },
+                            None => Out::None,
+                        }
+                    };
                     if core::mem::take(&mut self.update_after) {
                         self.dir.update();
                         self.stats.key_updates += 1;
+                    }
+                    if out != Out::None {
+                        return Ok((i, out));
                     }
                 }
             }
@@ -352,13 +537,13 @@ impl Reader {
         self.len = len - TAG;
         self.small = self.len <= SMALL;
         self.held = Pre::default();
-        self.chacha = self.dir.chacha(1);
-        self.used = 64;
+        self.aead = Open::new(self.dir.key(), &self.dir.nonce(), &h);
         self.st = St::Body(self.len);
         Ok(())
     }
 
-    /// A piece of a streamed record, decrypted: what to hand up now, the rest held.
+    /// A piece of a streamed record, decrypted: what to hand up now, the rest held (its last
+    /// non-zero byte, the zeros after it, and the byte before it).
     fn stream(&mut self, piece: &[u8], at: usize) -> Option<Out> {
         match piece.iter().rposition(|&b| b != 0) {
             None => {
@@ -366,14 +551,19 @@ impl Reader {
                 None
             }
             Some(last) => {
-                let pre = core::mem::replace(
-                    &mut self.held,
-                    Pre {
-                        byte: Some(piece[last]),
-                        zeros: piece.len() - last - 1,
-                    },
-                );
-                (last > 0 || !pre.is_empty()).then_some(Out::Data { pre, at, len: last })
+                let mut pre = core::mem::take(&mut self.held);
+                let (lead, len) = if last > 0 {
+                    (Some(piece[last - 1]), last - 1)
+                } else {
+                    // (the byte before is the last one held)
+                    (pre.pop(), 0)
+                };
+                self.held = Pre {
+                    lead,
+                    byte: Some(piece[last]),
+                    zeros: piece.len() - last - 1,
+                };
+                (len > 0 || !pre.is_empty()).then_some(Out::Data { pre, at, len })
             }
         }
     }

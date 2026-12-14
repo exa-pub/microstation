@@ -8,7 +8,7 @@ when it changes, the record is rewritten.
 | [own-network-stack.md](own-network-stack.md) | own TCP/IPv4 and TLS 1.3 records; the WiFi library keeps the rest |
 | [wifi-rx-ring.md](wifi-rx-ring.md) | own WiFi receive ring on the ESP32; the S3 uses the library's |
 | [receive-window.md](receive-window.md) | window = taken + 1.2 MB/s × RTT, 24–128 kB; no hold at the access point |
-| [tls-tag-not-checked.md](tls-tag-not-checked.md) | received records decrypted in place; their tag is not checked |
+| [tls-tag-in-stream.md](tls-tag-in-stream.md) | received records decrypted in place, their tags checked in the same pass |
 | [tls-handshake.md](tls-handshake.md) | ChaCha20 first, P-256 key share, resumption, root CAs only |
 | [call-audio-rates.md](call-audio-rates.md) | calls send 16 kHz and receive 24 kHz |
 | [call-replay.md](call-replay.md) | uplink changes are measured on recorded calls, replayed on the host |

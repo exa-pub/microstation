@@ -324,6 +324,10 @@ mod tests {
         /// A file's connection ends after this many body bytes.
         break_after: Option<usize>,
         signed: usize,
+        /// TLS connections carry TLS 1.3 records, read by `tlsrec`'s reader (as the station's
+        /// own record layer does); a reply whose URL contains this text gets one bit of its
+        /// last record's last data byte flipped on the way.
+        records: Option<&'static str>,
     }
 
     #[derive(Clone, Default)]
@@ -415,6 +419,71 @@ mod tests {
         sent: Vec<u8>,
         reply: Option<Vec<u8>>,
         pos: usize,
+        /// TLS records: the reader, and plaintext it handed up that is not read yet.
+        tls: Option<(tlsrec::Reader, std::collections::VecDeque<u8>)>,
+    }
+
+    const SECRET: tlsrec::Secret = [0x5c; 32];
+
+    /// `reply` as a server sends it: records of at most 16 kB (the first one short, the
+    /// head), optionally with one bit of the last data byte's ciphertext flipped.
+    fn sealed(reply: &[u8], tamper: bool) -> Vec<u8> {
+        let mut w = tlsrec::Writer::new(&SECRET);
+        let mut wire = Vec::new();
+        let head = reply.len().min(300);
+        for piece in core::iter::once(&reply[..head]).chain(reply[head..].chunks(16_384)) {
+            let mut rec = vec![0u8; piece.len() + tlsrec::OVERHEAD];
+            let n = w.seal(23, piece, &mut rec);
+            wire.extend_from_slice(&rec[..n]);
+        }
+        if tamper {
+            // (before the tag and the content type)
+            let at = wire.len() - 16 - 2;
+            wire[at] ^= 0x10;
+        }
+        wire
+    }
+
+    impl FakeConn {
+        /// The next bytes of the reply, through the record reader for a TLS connection.
+        fn take(&mut self, buf: &mut [u8]) -> Result<usize, NetError> {
+            let reply = self.reply.as_mut().unwrap();
+            let Some((r, plain)) = self.tls.as_mut() else {
+                // (in pieces, as TCP hands them over)
+                let n = buf.len().min(reply.len() - self.pos).min(1460);
+                buf[..n].copy_from_slice(&reply[self.pos..self.pos + n]);
+                self.pos += n;
+                return Ok(n);
+            };
+            while plain.is_empty() {
+                if self.pos == reply.len() {
+                    // (a clean end only between records)
+                    return r.end().map(|()| 0).map_err(|_| NetError::Tls);
+                }
+                let n = (reply.len() - self.pos).min(1460);
+                let seg = &mut reply[self.pos..self.pos + n];
+                self.pos += n;
+                let mut i = 0;
+                while i < seg.len() {
+                    let (used, out) = r.step(&mut seg[i..]).map_err(|_| NetError::Tls)?;
+                    match out {
+                        tlsrec::Out::Data { pre, at, len } => {
+                            plain.extend(pre.lead.into_iter().chain(pre.byte));
+                            plain.extend(core::iter::repeat_n(0, pre.zeros));
+                            plain.extend(&seg[i + at..i + at + len]);
+                        }
+                        tlsrec::Out::Small(len) => plain.extend(r.small(len).iter()),
+                        _ => {}
+                    }
+                    i += used;
+                }
+            }
+            let n = buf.len().min(plain.len());
+            for (b, p) in buf[..n].iter_mut().zip(plain.drain(..n)) {
+                *b = p;
+            }
+            Ok(n)
+        }
     }
 
     impl embedded_io_async::ErrorType for FakeConn {
@@ -449,14 +518,17 @@ mod tests {
                     .split("\r\n")
                     .find_map(|l| l.strip_prefix("Range: bytes="))
                     .map_or(0, |r| r.trim_end_matches('-').parse().unwrap());
-                self.reply = Some(self.web.respond(&format!("{}{path}", self.base), from));
+                let url = format!("{}{path}", self.base);
+                let reply = self.web.respond(&url, from);
+                self.reply = Some(match self.tls {
+                    Some(_) => {
+                        let tamper = self.web.0.borrow().records;
+                        sealed(&reply, tamper.is_some_and(|t| url.contains(t)))
+                    }
+                    None => reply,
+                });
             }
-            let reply = self.reply.as_ref().unwrap();
-            // (in pieces, as TCP hands them over)
-            let n = buf.len().min(reply.len() - self.pos).min(1460);
-            buf[..n].copy_from_slice(&reply[self.pos..self.pos + n]);
-            self.pos += n;
-            Ok(n)
+            self.take(buf)
         }
     }
 
@@ -476,10 +548,10 @@ mod tests {
             } else {
                 format!("{}:{}", to.host, to.port)
             };
-            self.0
-                .borrow_mut()
-                .connects
-                .push((tls, to.host.to_string(), to.port));
+            let mut w = self.0.borrow_mut();
+            w.connects.push((tls, to.host.to_string(), to.port));
+            let records = tls && w.records.is_some();
+            drop(w);
             Ok(FakeConn {
                 web: self.clone(),
                 base: format!("{scheme}://{host}"),
@@ -487,6 +559,12 @@ mod tests {
                 sent: Vec::new(),
                 reply: None,
                 pos: 0,
+                tls: records.then(|| {
+                    (
+                        tlsrec::Reader::new(&SECRET),
+                        std::collections::VecDeque::new(),
+                    )
+                }),
             })
         }
     }
@@ -769,5 +847,95 @@ mod tests {
         assert_eq!(resume[0].0, first[0].0);
         assert!(resume[0].1 > 0 && resume.iter().all(|r| r.1 == resume[0].1));
         assert_ne!(resume[1].0, first[1].0, "a new signed URL");
+    }
+
+    /// Over TLS records, a forged bit in the last bytes of the manifest or of the package
+    /// fails the connection before either response looks complete: the manifest is never
+    /// parsed, the image never hashed nor staged. The same release unforged goes through.
+    #[test]
+    fn a_tampered_manifest_or_package_never_completes() {
+        let web = Web::default();
+        web.0.borrow_mut().padding = 5_800;
+        publish(&web, "0.3.0", 3);
+        let manifest_url = format!("{REPO}/latest/download/manifest-core2-v13.json");
+        let power = Power::new();
+        let mut flash = SimFlash::with_power(0x40000, power.clone());
+        flash.load(
+            LAYOUT.slots[0].offset,
+            &test_image_versioned(CHIP_ESP32, 1, 40_000, "0.1.0"),
+        );
+        let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).unwrap();
+        let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
+        let cfg = Config::new(Identity {
+            board: BoardId::new("core2-v13").unwrap(),
+            chip_id: CHIP_ESP32,
+            running: Version::new(0, 1, 0),
+        });
+        let staged = run(TimeMode::Virtual, async {
+            let mut up = Updater::open(
+                &mut flash,
+                SimStore::new(power),
+                LAYOUT,
+                cfg,
+                boot.slot,
+                report,
+            )
+            .await;
+            let mut client = http(&web);
+            let mut buf = PageBuf::new();
+            // the manifest's last byte forged (on the asset host, after two redirects)
+            web.0.borrow_mut().records = Some(ASSETS);
+            let check = up
+                .check(
+                    &mut client,
+                    &manifest_url,
+                    Origin::Auto,
+                    b"device",
+                    &mut buf,
+                )
+                .await;
+            assert_eq!(check.err(), Some(UpdateError::Transfer));
+            web.0.borrow_mut().records = Some("never");
+            let offer = up
+                .check(
+                    &mut client,
+                    &manifest_url,
+                    Origin::Auto,
+                    b"device",
+                    &mut buf,
+                )
+                .await
+                .unwrap()
+                .expect("0.3.0 is offered");
+            // the package's last byte forged: a transfer error, not a hash mismatch (the
+            // image was never complete), and nothing staged
+            web.0.borrow_mut().records = Some(ASSETS);
+            let err = up
+                .download(
+                    &mut client,
+                    &offer.release,
+                    Origin::Auto,
+                    &mut buf,
+                    &mut NoPacing,
+                )
+                .await;
+            assert_eq!(err, Err(UpdateError::Transfer));
+            assert_eq!(up.state().phase, Phase::Downloading);
+            assert!(up.staged().is_none());
+            web.0.borrow_mut().records = Some("never");
+            up.download(
+                &mut client,
+                &offer.release,
+                Origin::Auto,
+                &mut buf,
+                &mut NoPacing,
+            )
+            .await
+            .unwrap();
+            up.apply(Level::Backend, &mut buf, &mut NoPacing)
+                .await
+                .unwrap()
+        });
+        assert_eq!(staged, Version::new(0, 3, 0));
     }
 }

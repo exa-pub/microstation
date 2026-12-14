@@ -514,3 +514,64 @@ pub fn check() {
         aead_bad
     );
 }
+
+/// `cbench N rx`: our record layer's receive path, `tlsrec::Reader` over sealed 16 kB records
+/// in pieces of a TCP segment (1460 B), each record decrypted in place and its tag checked
+/// (sealing is not timed); in internal RAM and in PSRAM (one record, and four in turn). Its
+/// parts alone: `cbench N split` (ChaCha20, Poly1305, both in one pass, the same code).
+/// Synchronous and not inlined: the bring-up image has little flash to spare.
+#[inline(never)]
+pub fn rx(n: usize) {
+    let n = n.clamp(4, 256);
+    const SLOT: usize = RECORD + 5 + 1 + TAG + 2;
+    let mut int: allocator_api2::vec::Vec<u32, esp_alloc::InternalMemory> =
+        allocator_api2::vec::Vec::new_in(esp_alloc::InternalMemory);
+    let mut ext: allocator_api2::vec::Vec<u32, esp_alloc::ExternalMemory> =
+        allocator_api2::vec::Vec::new_in(esp_alloc::ExternalMemory);
+    if int.try_reserve_exact(SLOT / 4).is_err() || ext.try_reserve_exact(SLOT).is_err() {
+        log::warn!("cbench: no memory for the records");
+        return;
+    }
+    int.resize(SLOT / 4, 0);
+    ext.resize(SLOT, 0);
+    let (pi, pe) = (int.as_mut_ptr().cast::<u8>(), ext.as_mut_ptr().cast::<u8>());
+    let four = [0, 1, 2, 3].map(|i| unsafe { pe.add(i * SLOT) });
+    let places: [(&str, &[*mut u8]); 3] = [
+        ("internal RAM", &[pi]),
+        ("PSRAM, 1 record", &four[..1]),
+        ("PSRAM, 4 in turn", &four),
+    ];
+    let plain = alloc::vec![0x41u8; RECORD];
+    let secret = [0x42u8; 32];
+    for (place, bufs) in places {
+        let mut w = tlsrec::Writer::new(&secret);
+        let mut rd = tlsrec::Reader::new(&secret);
+        let (mut us, mut ok) = (0u64, true);
+        for i in 0..n {
+            // SAFETY: SLOT bytes of the buffer
+            let rec = unsafe { core::slice::from_raw_parts_mut(bufs[i % bufs.len()], SLOT) };
+            let len = w.seal(23, &plain, rec);
+            let t = Instant::now();
+            for seg in rec[..len].chunks_mut(1460) {
+                let mut at = 0;
+                while ok && at < seg.len() {
+                    match rd.step(&mut seg[at..]) {
+                        Ok((used, _)) => at += used,
+                        Err(_) => ok = false,
+                    }
+                }
+            }
+            us += t.elapsed().as_micros();
+        }
+        // (cycles per byte at the CPU's 240 MHz, ×100)
+        let cpb = us * 24_000 / (n * RECORD) as u64;
+        log::info!(
+            "cbench rx {place:16}: tlsrec reader, tag checked: {} kB/s, {} us per record, {}.{:02} cycles/B{}",
+            kbs(n * RECORD, us),
+            us / n as u64,
+            cpb / 100,
+            cpb % 100,
+            if ok { "" } else { " (a record FAILED its tag)" }
+        );
+    }
+}
