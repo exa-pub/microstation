@@ -23,7 +23,7 @@ avatar-jpeg = ["convo/jpeg"]
 shell-extra = ["shell/extra"]
 # Hardware bring-up: lets the firmware's debug console hand WiFi credentials to the app task
 # (`Shared::bringup_join`). Never enable it in an image that ships.
-bringup = ["hooks"]
+bringup = ["hooks", "callaudio/bringup"]
 # Record everything that crosses the channels (`Shared::trace`), for tests.
 trace = []
 # Texts from outside to be spoken or sent as spoken messages (`Shared::hooks`): the simulator's
@@ -37,6 +37,9 @@ sonic = { path = "../sonic", default-features = false }
 grokclient = { path = "../grokclient" }
 grokvoice = { path = "../grokvoice", default-features = false }
 convo = { path = "../convo", default-features = false }
+# a call's audio between the microphone and the session (echo, level, frames, the speech
+# behind the wake phrase)
+callaudio = { path = "../callaudio" }
 appsvc = { path = "../appsvc" }
 wakeword = { path = "../wakeword" }
 # the voice detector that marks speech behind the wake phrase, the playout buffer of what the

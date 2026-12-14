@@ -508,7 +508,7 @@ pub async fn run(
     // What the call controller runs on the microphone's blocks.
     let mut hpf = DcBlocker::new(16_000, 80);
     let mut meter = LevelMeter::new(16_000, 200);
-    let mut level = station::uplink::Uplink::new(16_000);
+    let mut level = callaudio::uplink::Uplink::new(16_000);
     let mut heard = Vad::new(16_000, VadConfig::barge_in());
     let mut noise = Lcg(7);
     let mut frame_pcm = [0i16; 320];

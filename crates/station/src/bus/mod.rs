@@ -7,7 +7,9 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 
-use crate::{platform, side, strip, wake, wire};
+use callaudio::wire;
+
+use crate::{platform, side, strip, wake};
 
 #[cfg(feature = "trace")]
 pub mod trace;

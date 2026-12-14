@@ -1,0 +1,37 @@
+[package]
+name = "callaudio"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation's call audio between the microphone and the session: echo control, level, the uplink's frames, the speech behind the wake phrase (no_std + alloc)"
+license = "MIT"
+publish = false
+
+[features]
+# Hardware bring-up: a copy of what the echo gate is given, and the level control's bypass
+# (the firmware's bench console). Never in an image that ships.
+bringup = []
+
+[dependencies]
+audiokit = { path = "../audiokit", default-features = false }
+# the encoder of the call's audio frames (`grokvoice::call::MicEncoder`)
+grokvoice = { path = "../grokvoice", default-features = false }
+# bring-up timeline trace points: empty unless the firmware's bring-up build turns them on
+tracehook = { path = "../tracehook" }
+embassy-sync = "0.9.0"
+embassy-time = "0.5.2"
+libm = "0.2"
+
+[dev-dependencies]
+embassy-time = { version = "0.5.2", features = ["std", "generic-queue-64"] }
+critical-section = { version = "1.2", features = ["std"] }
+# base64 of the expected frames
+grokpb = { path = "../grokpb" }
+
+# The echo canceller is slow unoptimised (profiles apply only at a workspace root; copy when
+# joining one).
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.test.package."*"]
+opt-level = 2

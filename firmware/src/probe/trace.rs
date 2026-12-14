@@ -81,6 +81,7 @@ pub fn station_trace_now() -> u32 {
 
 #[unsafe(no_mangle)]
 pub fn station_trace_ev(kind: u8, x: u16, a: u32, b: u32, c: u32) {
+    super::callcap::event(kind, x, a, b, c);
     if !ARMED.load(Relaxed) {
         return;
     }

@@ -1,4 +1,4 @@
-//! Full-duplex echo control (`station::echo`) on the Waveshare board's measured echo path
+//! Full-duplex echo control (`callaudio::echo`) on the Waveshare board's measured echo path
 //! (`crates/audiokit/testdata/epaper-1in54-v2-echo/ir-16k.csv`), at the levels measured on the board:
 //! the bot's speech (`question-16k.wav`, as
 //! the bring-up's `duplex` bench plays it) reaches the microphone 23.6 dB below what was played
@@ -18,9 +18,7 @@ use audiokit::{
     filter::DcBlocker,
     vad::{Vad, VadConfig, VadEvent},
 };
-use station::echo::Echo;
-// (the station runs on the simulator's clock)
-use stationsim as _;
+use callaudio::echo::Echo;
 
 const RATE: usize = 16_000;
 const BLOCK: usize = 128;
@@ -150,7 +148,7 @@ fn gated(echo: &mut Echo, mic: &[i16], reference: &[f32]) -> (Vec<i16>, Vec<bool
     for (k, (m, r)) in mic.chunks(BLOCK).zip(reference.chunks(BLOCK)).enumerate() {
         echo.push(m, r);
         for e in echo.take_events() {
-            if matches!(e, station::echo::GateEvent::Open { .. }) {
+            if matches!(e, callaudio::echo::GateEvent::Open { .. }) {
                 OPENS.with(|o| o.set(o.get() + 1));
             }
         }
@@ -167,7 +165,7 @@ fn gated(echo: &mut Echo, mic: &[i16], reference: &[f32]) -> (Vec<i16>, Vec<bool
 /// speaks throughout: when it suspected and when it confirmed the caller, ms.
 fn barge(out: &[i16]) -> (Vec<u32>, Vec<u32>) {
     let mut up = out.to_vec();
-    let mut level = station::uplink::Uplink::new(RATE as u32);
+    let mut level = callaudio::uplink::Uplink::new(RATE as u32);
     for b in up.chunks_mut(320) {
         level.process(b);
     }
@@ -188,7 +186,7 @@ fn barge(out: &[i16]) -> (Vec<u32>, Vec<u32>) {
 /// barge-in detector and fakegrok's model of the server's detector find speech, ms.
 fn detectors(out: &[i16]) -> (Vec<u32>, Vec<u32>) {
     let mut up = out.to_vec();
-    let mut level = station::uplink::Uplink::new(RATE as u32);
+    let mut level = callaudio::uplink::Uplink::new(RATE as u32);
     for b in up.chunks_mut(320) {
         level.process(b);
     }

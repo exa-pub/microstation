@@ -47,8 +47,10 @@
 //!   `hear SECONDS [STALL_MS] [up]` — record the microphone and dump it as `#P` base64 lines
 //!   (`up`: after the conversations' level control);
 //!   `vol PERCENT` — the speaker's volume, in RAM only;
-//!   `uplink on|off` — the conversations' level control (`station::uplink`);
+//!   `uplink on|off` — the conversations' level control (`callaudio::uplink`);
 //!   `wakebot NAME` — "Hey Grok" goes to that bot instead of the main one
+//! * `callcap on [SECS]` / `callcap stop` / `callcap dump` — a call's microphone, reference and
+//!   events for the host replay bench (`tools/callreplay`; `tools/hw/ws.py capture`)
 //! * `lag on` / `lag off` — how late each core's executor ran its timers (longest wait, waits
 //!   over 20 ms), as a log line once a second while it is on
 //! * `warns` — the last warnings and errors of the log, kept in RAM: what went wrong while no
@@ -562,6 +564,43 @@ pub async fn exec(line: &str) -> bool {
             }
             _ => log::warn!("trace on [SECS] [K] | stop | dump | mark N | win EXTRA"),
         },
+        // a call's capture for the replay bench (`crate::probe::callcap`, `tools/callreplay`):
+        // `callcap on [SECS]` (arm before the call; about 70 kB a second of PSRAM),
+        // `callcap stop`, `callcap dump` (`#C` lines; `tools/hw/ws.py capture LOG FILE`)
+        "callcap" => match w.next() {
+            Some("on") => {
+                let secs = dec(w.next()).unwrap_or(30).clamp(1, 120) as usize;
+                let caps = &board::CAPS;
+                let call = crate::probe::callcap::Call {
+                    mic_rate: 16_000,
+                    speaker_rate: 24_000,
+                    // (what `station::run` makes of the board for its calls)
+                    duplex: if caps.duplex_calls() { 2 } else { 0 },
+                    coupling_db: None,
+                    // (`CloudConfig::uplink_level` and `convo`'s `mic_chunk_ms`: the defaults)
+                    uplink_level: true,
+                    frame_ms: 40,
+                };
+                if crate::probe::callcap::arm(secs * 70_000, &call) {
+                    log::info!("callcap: armed for about {secs} s");
+                } else {
+                    log::warn!("callcap: no memory for {secs} s");
+                }
+            }
+            Some("stop") => {
+                let n = crate::probe::callcap::stop();
+                log::info!("callcap: stopped, {n} bytes");
+            }
+            Some("dump") => {
+                let cap = crate::probe::callcap::take();
+                if cap.is_empty() {
+                    log::warn!("callcap: nothing to dump");
+                } else {
+                    dump_b64("#C", cap.into_iter()).await;
+                }
+            }
+            _ => log::warn!("callcap on [SECS] | stop | dump"),
+        },
         // `quiet on|off`: the UI leaves the level meters and its ticks alone (an A/B of what
         // drawing costs the network core through the shared cache)
         "quiet" => {
@@ -928,7 +967,7 @@ pub async fn exec(line: &str) -> bool {
         }
         "uplink" => {
             let off = w.next() == Some("off");
-            station::uplink::BYPASS.store(off, Relaxed);
+            callaudio::uplink::BYPASS.store(off, Relaxed);
             log::info!(
                 "bringup: the conversations' level control is {}",
                 if off { "OFF" } else { "on" }
@@ -1576,9 +1615,9 @@ async fn mic(ms: u32, dump: usize) {
 /// dictation loses when the network core is not there to take the microphone's blocks.
 ///
 /// `uplink`: what the conversations would get — the recording after the level control of
-/// `station::uplink` (its gain is in the log once a second).
+/// `callaudio::uplink` (its gain is in the log once a second).
 async fn hear(secs: u32, stall_ms: u32, uplink: bool) {
-    let mut level = uplink.then(|| station::uplink::Uplink::new(16_000));
+    let mut level = uplink.then(|| callaudio::uplink::Uplink::new(16_000));
     let mut said = Instant::now();
     let sh = &SHARED;
     let want = secs.clamp(1, 30) as usize * 16_000;
@@ -1654,7 +1693,7 @@ fn call_chain(out: &[i16]) -> (Vec<u32>, Vec<u32>, Vec<i16>) {
         vad::{Vad, VadConfig, VadEvent},
     };
     let mut up = out.to_vec();
-    let mut level = station::uplink::Uplink::new(16_000);
+    let mut level = callaudio::uplink::Uplink::new(16_000);
     for b in up.chunks_mut(320) {
         level.process(b);
     }
@@ -1711,7 +1750,7 @@ static DICTATION: &[u8] = include_bytes!("../../../tools/grokctl/assets/dictatio
 #[cfg(feature = "board-epaper-1in54-v2")]
 async fn duplex(secs: u32, vol: u8, user: Option<(u32, Sound)>, dump: bool) {
     use board::audio::tap;
-    use station::echo::pregate;
+    use callaudio::echo::pregate;
     let sh = &SHARED;
     let clip = clip::BUF.lock(|b| b.borrow().0.clone());
     if clip.is_empty() {

@@ -147,7 +147,7 @@ pub struct CloudConfig {
     /// connection.
     pub needs_clock: bool,
     /// Bring what the conversations read from the microphone to a normal level
-    /// (`crate::uplink`). Off only where samples are compared with what the microphone
+    /// (`callaudio::uplink`). Off only where samples are compared with what the microphone
     /// delivered (tests).
     pub uplink_level: bool,
     /// Run the app service (`build`, `run`, `stop`, `home`, the home-screen app).

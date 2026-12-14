@@ -11,6 +11,7 @@ when it changes, the record is rewritten.
 | [tls-tag-not-checked.md](tls-tag-not-checked.md) | received records decrypted in place; their tag is not checked |
 | [tls-handshake.md](tls-handshake.md) | ChaCha20 first, P-256 key share, resumption, root CAs only |
 | [call-audio-rates.md](call-audio-rates.md) | calls send 16 kHz and receive 24 kHz |
+| [call-replay.md](call-replay.md) | uplink changes are measured on recorded calls, replayed on the host |
 | [grok-service.md](grok-service.md) | sign-in, tokens, watch, app-run calls, unary dictation, POSIX OS |
 | [wifi-setup-by-sound.md](wifi-setup-by-sound.md) | the password arrives as encrypted sound; chime, classic fallback, `?v=2` |
 | [ota-rollback.md](ota-rollback.md) | stock bootloader, our own trial and rollback |

@@ -243,7 +243,7 @@ async fn cloud_side<P: Platform>(
         blobs: &blobs,
         clock: &chat_clock,
         out: &chat_out,
-        // Full duplex where the audio task controls the echo (`crate::echo`: what the call
+        // Full duplex where the audio task controls the echo (`callaudio::echo`: what the call
         // gets is already free of the bot's voice, so the session gates nothing); turns
         // elsewhere (the Core2)
         caps: if hub.caps.duplex_calls() {

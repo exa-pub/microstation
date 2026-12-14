@@ -2,7 +2,7 @@
 
 The speaker-to-microphone impulse response of one board, lying flat on a desk without an
 enclosure, measured with the bring-up console's `duplex` command. The echo canceller's tests
-(`tests/aec.rs`, `crates/station/tests/echo.rs`) replay it.
+(`tests/aec.rs`, `crates/callaudio/tests/echo.rs`) replay it.
 
 ## Files
 

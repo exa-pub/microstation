@@ -7,9 +7,11 @@
 //! * [`trace`]: the timeline trace (records from the crates, the radio driver and the drivers);
 //! * [`netstat`], [`conn`], [`hsprof`]: a connection's counters, trace points and handshake
 //!   profile;
-//! * [`clip`]: a recording mixed into the microphone; [`lcd`]: the panel's test requests.
+//! * [`clip`]: a recording mixed into the microphone; [`lcd`]: the panel's test requests;
+//! * [`callcap`]: a call's microphone, reference and events for the host replay bench.
 use embassy_time::{Duration, Timer};
 
+pub mod callcap;
 pub mod clip;
 pub mod conn;
 pub mod hsprof;

@@ -1,4 +1,4 @@
-//! "Hey Grok" on the cloud side (see `crate::wake` and `crate::preroll` for the whole picture).
+//! "Hey Grok" on the cloud side (see `crate::wake` and `callaudio::preroll` for the whole picture).
 //!
 //! * **Call**: the call's set-up and the speech service's confirmation of the phrase start at
 //!   once, side by side, under a cancellable "Calling …" card. When the line is up *and* the
@@ -34,7 +34,7 @@ use super::{TalkState, Voice};
 use crate::hub::{AudioOwner, ChatPort};
 use crate::ui_port::UiPort;
 use crate::platform::Platform;
-use crate::preroll::{self, PreRoll};
+use callaudio::preroll::{self, PreRoll};
 use crate::wake::{is_wake_phrase, strip_wake_phrase, WakeEvent, CLOUD_CONFIRM};
 use crate::AudioCmd;
 
@@ -628,7 +628,7 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
         self.ui
             .model(Model::Talk(Some(TalkModel::Recognising)))
             .await;
-        // (the microphone's stream has its level already: `crate::uplink`)
+        // (the microphone's stream has its level already: `callaudio::uplink`)
         log::info!("talk: asking the speech service ({ms} ms)");
         let pieces = [&pcm[..]];
         let request = with_timeout(

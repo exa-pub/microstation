@@ -191,7 +191,7 @@ async fn pre_roll<S: MicStream>(
     st: &WakeState,
     score: u8,
 ) -> Option<AudioCmd> {
-    use crate::preroll::{PreRoll, LEAD_IN_MS, RATE};
+    use callaudio::preroll::{PreRoll, LEAD_IN_MS, RATE};
     let began = Instant::now();
     let clip = st.clip();
     let speech = alloc::sync::Arc::new(PreRoll::new());

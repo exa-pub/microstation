@@ -17,6 +17,8 @@ default WS=W1), or give WS_MAC=AA:BB:CC:DD:EE:FF directly. State lives in HW_DIR
                          acknowledged by the board in LOG) for `say`, `inject`, `duplex`
   ws.py dump LOG WAV [N] the N-th (default: last) `duplex` recording in LOG as a 3-channel WAV
                          (microphone, reference, uplink; 16 kHz)
+  ws.py capture LOG FILE [N]  the N-th (default: last) `callcap` dump in LOG as a capture file
+                         for tools/callreplay (checked against the dump's length and sum)
   ws.py quit             stop the daemon (before flashing)
 
 On USB-Serial-JTAG, RTS asserted with DTR released resets the chip. The daemon keeps both lines
@@ -172,6 +174,34 @@ def clip(log, path):
     print("clip: %d samples sent" % (len(data) // 2))
 
 
+def dumps_of(log, prefix):
+    """The base64 dumps with `prefix` in LOG: [(bytes, length and sum as the board reported them)]."""
+    dumps, cur = [], []
+    for line in open(log, "rb").read().decode("latin-1").replace("\r", "").split("\n"):
+        i = line.find(prefix + " ")
+        if i < 0:
+            continue
+        body = line[i + len(prefix) + 1:].strip()
+        if body.startswith("end "):
+            f = body.split()
+            dumps.append((b"".join(cur), int(f[1]), int(f[4], 16)))
+            cur = []
+        else:
+            cur.append(base64.b64decode(body))
+    return dumps
+
+
+def capture(log, out, nth=-1):
+    data, n, want = dumps_of(log, "#C")[nth]
+    s = 0
+    for b in data:
+        s = (s * 31 + b) & 0xFFFFFFFF
+    if len(data) != n or s != want:
+        sys.exit("capture: the dump is damaged (%d of %d bytes, sum %08x, the board's %08x)" % (len(data), n, s, want))
+    open(out, "wb").write(data)
+    print("%s: %d bytes" % (out, len(data)))
+
+
 def dump(log, out, nth=-1):
     dumps, cur = [], []
     for line in open(log, "rb").read().decode("latin-1").replace("\r", "").split("\n"):
@@ -208,6 +238,8 @@ if __name__ == "__main__":
         wifi(sys.argv[2] if len(sys.argv) > 2 else "~/.m5grok-wifi")
     elif cmd == "clip":
         clip(sys.argv[2], sys.argv[3])
+    elif cmd == "capture":
+        capture(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else -1)
     elif cmd == "dump":
         dump(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else -1)
     else:

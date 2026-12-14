@@ -10,12 +10,10 @@ pub mod cloud;
 pub mod config;
 pub mod crosscore;
 pub mod dim;
-pub mod echo;
 mod files;
 mod hub;
 pub mod platform;
 mod run;
-pub mod preroll;
 pub mod settings;
 pub mod side;
 pub mod skill_text;
@@ -26,10 +24,8 @@ pub mod ui_task;
 pub mod update;
 mod voice;
 mod url;
-pub mod uplink;
 pub mod wake;
 pub mod wifi;
-pub mod wire;
 
 // (the unit tests run on the simulator's clock)
 #[cfg(test)]

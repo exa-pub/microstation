@@ -282,6 +282,7 @@ pub fn begin() {
 
 /// Adds an entry to the record of the call.
 pub fn note(what: What, a: u16, b: u16) {
+    tracehook::ev(tracehook::kind::TURN, what as u16, u32::from(a), u32::from(b), 0);
     let now = now_ms();
     critical_section::with(|cs| LOG.borrow_ref_mut(cs).note(now, what, a, b));
 }

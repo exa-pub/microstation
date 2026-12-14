@@ -34,7 +34,8 @@ pub mod kind {
     pub const WS_FRAME: u8 = 9;
     /// WebSocket message complete: a 1 = text.
     pub const WS_END: u8 = 10;
-    /// Server event complete (call): a event kind number, b audio samples queued for it.
+    /// Server event complete (call): a event kind number, b audio samples queued for it,
+    /// c its `audio_start_ms` / `audio_end_ms` + 1 (0: none).
     pub const EVENT: u8 = 11;
     /// JSON/base64 decoding of an audio piece (call): a base64 characters, b samples out,
     /// c microseconds.
@@ -47,8 +48,8 @@ pub mod kind {
     pub const RESAMPLE: u8 = 15;
     /// Samples into the playout buffer: a samples, b queued after.
     pub const PLAY_PUSH: u8 = 16;
-    /// Samples out of the playout buffer toward the speaker: a samples, b queued after,
-    /// c real samples among them.
+    /// Samples out of the playout buffer toward the speaker: x the level of what was popped
+    /// (RMS), a samples, b queued after, c real samples among them | underruns << 16.
     pub const PLAY_POP: u8 = 17;
     /// Samples into the DMA ring of the speaker: a samples, b ring bytes free before,
     /// c microseconds the write waited for room.
@@ -63,6 +64,10 @@ pub mod kind {
     pub const CONN: u8 = 23;
     /// A marker from the console: a code.
     pub const MARK: u8 = 24;
+    /// An entry of the call's turn record (`grokvoice::turnlog`): x what, a and b its numbers.
+    pub const TURN: u8 = 25;
+    /// The call's microphone muted (a 1) or unmuted (a 0).
+    pub const MUTE: u8 = 26;
 }
 
 #[cfg(feature = "on")]

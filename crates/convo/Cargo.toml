@@ -17,6 +17,8 @@ jpeg = ["dep:zune-jpeg", "dep:zune-core"]
 uimodel = { path = "../uimodel" }
 grokclient = { path = "../grokclient" }
 grokvoice = { path = "../grokvoice", default-features = false }
+# the call's microphone path (high-pass, speech detector, frames)
+callaudio = { path = "../callaudio" }
 audiokit = { path = "../audiokit", default-features = false }
 # bring-up timeline trace points: empty unless the firmware's bring-up build turns them on
 tracehook = { path = "../tracehook" }
