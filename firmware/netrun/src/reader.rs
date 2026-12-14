@@ -140,8 +140,10 @@ pub trait Plain {
 #[derive(Clone, Copy)]
 enum Pend {
     None,
-    /// A held byte, zeros, then the plaintext at `at..at + len` of the current segment.
+    /// Held bytes (`lead`, `byte`), zeros, then the plaintext at `at..at + len` of the current
+    /// segment.
     Data {
+        lead: Option<u8>,
         byte: Option<u8>,
         zeros: usize,
         at: usize,
@@ -208,6 +210,7 @@ impl RxState {
         self.pend = match out {
             Out::None => Pend::None,
             Out::Data { pre, at: a, len } => Pend::Data {
+                lead: pre.lead,
                 byte: pre.byte,
                 zeros: pre.zeros,
                 at: at + a,
@@ -228,17 +231,20 @@ impl RxState {
             match &mut self.pend {
                 Pend::None => return true,
                 Pend::Data {
+                    lead,
                     byte,
                     zeros,
                     at,
                     len,
                 } => {
-                    if let Some(b) = *byte {
-                        let mut one = [b];
-                        if f(&mut one) == 0 {
-                            return false;
+                    for held in [lead, byte] {
+                        if let Some(b) = *held {
+                            let mut one = [b];
+                            if f(&mut one) == 0 {
+                                return false;
+                            }
+                            *held = None;
                         }
-                        *byte = None;
                     }
                     while *zeros > 0 {
                         let mut z = [0u8; 64];
@@ -335,6 +341,8 @@ pub struct Job {
     plain: *mut dyn Plain,
     /// The peer asked for our KeyUpdate (the PRO core's writer sends it).
     pub update_requested: AtomicBool,
+    /// A received record failed its tag: the PRO core's writer closes with this alert.
+    pub alert: AtomicU8,
     ended: bool,
 }
 
@@ -349,6 +357,7 @@ impl Job {
             rx,
             plain,
             update_requested: AtomicBool::new(false),
+            alert: AtomicU8::new(0),
             ended: false,
         }
     }
@@ -417,7 +426,12 @@ impl Job {
                     None => {
                         let end = FEED.end.load(Ordering::Acquire);
                         if end != 0 {
-                            plain.end(end == 2);
+                            // (a clean end only between records: never inside one)
+                            let cut = self.rx.rec.end().is_err();
+                            if cut && end == 1 {
+                                log::warn!("tls reader: {}", tlsrec::Error::Truncated);
+                            }
+                            plain.end(end == 2 || cut);
                             self.ended = true;
                         }
                         out = Step::Idle;
@@ -437,6 +451,10 @@ impl Job {
                 }
                 Err(e) => {
                     log::warn!("tls reader: {e}");
+                    if e == tlsrec::Error::BadRecordMac {
+                        self.alert
+                            .store(tlsrec::ALERT_BAD_RECORD_MAC, Ordering::Release);
+                    }
                     plain.end(true);
                     self.ended = true;
                     out = Step::Idle;

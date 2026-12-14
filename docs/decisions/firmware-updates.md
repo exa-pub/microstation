@@ -40,7 +40,8 @@ Packages are **not signed**: the owner's choice, open firmware anyone may build 
 The station checks board, chip, size and the image's SHA-256 before it switches slots, and the
 automatic path only moves forward. Against a substituted package the protection is TLS: the
 manifest names the SHA-256 and comes over connections checked against the **root** CAs in
-`firmware/certs`. Leaves are never pinned: they rotate every few months, roots last decades.
+`firmware/certs`, every received record authenticated
+([tls-tag-in-stream.md](tls-tag-in-stream.md)). Leaves are never pinned: they rotate every few months, roots last decades.
 
 The chains today (December 2026):
 

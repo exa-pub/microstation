@@ -1259,8 +1259,12 @@ pub async fn exec(line: &str) -> bool {
             let n = dec(arg).unwrap_or(16) as usize;
             if arg == Some("check") {
                 super::cryptobench::check()
-            } else if w.next() == Some("split") {
-                super::cryptobench::split(n).await
+            } else if let Some(sub @ ("split" | "rx")) = w.next() {
+                if sub == "split" {
+                    super::cryptobench::split(n).await
+                } else {
+                    super::cryptobench::rx(n)
+                }
             } else {
                 super::cryptobench::run(n).await
             }

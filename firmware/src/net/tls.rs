@@ -12,8 +12,8 @@
 //! **Our own record layer.** MbedTLS does the handshake. A TLS 1.3 connection with
 //! ChaCha20-Poly1305 is then carried on by `crates/tlsrec` ([`Own`]): the application traffic
 //! secrets come from MbedTLS's key-export callback, the session gives the socket back, and the
-//! records are opened in place in the radio's frames (`netrun::reader::RxState`; the tag is not
-//! checked) — in `read` on this core, or, for a call, on the APP core as the frames arrive
+//! records are opened in place in the radio's frames (`netrun::reader::RxState`; each record's
+//! tag is checked as it arrives, `docs/decisions/tls-tag-in-stream.md`) — in `read` on this core, or, for a call, on the APP core as the frames arrive
 //! (`RxOffload`, `netrun::reader`). Other connections (TLS 1.2, AES-GCM) stay with MbedTLS.
 //!
 //! **Session resumption** (TLS 1.3, connections of our record layer). The server's
@@ -187,6 +187,8 @@ pub struct Own {
     job: Option<(*mut Job, *mut dyn Plain)>,
     /// The peer asked for our KeyUpdate.
     update_owed: bool,
+    /// A received record failed its tag: `close` sends this fatal alert, not close_notify.
+    alert: Option<u8>,
     /// Where the server's session tickets are kept, and the secret they derive from.
     tickets: Option<tickets::From>,
 }
@@ -231,6 +233,7 @@ impl Own {
             rx: Some(rx),
             job: None,
             update_owed: false,
+            alert: None,
             tickets,
         }
     }
@@ -265,13 +268,22 @@ impl Own {
                 }
                 Ok(Adv::NeedSeg) => match self.sock.read_seg().await {
                     Ok(Some(seg)) => st.set_seg(seg),
-                    Ok(None) => return Ok(0),
+                    // (a clean end only between records: never inside one)
+                    Ok(None) => {
+                        return st.rec.end().map(|()| 0).map_err(|e| {
+                            log::warn!("{e}");
+                            NetError::Tls
+                        });
+                    }
                     Err(e) => return Err(tcp_err(e)),
                 },
                 Ok(Adv::Done(seg)) => drop(seg),
                 Ok(Adv::Closed) => return Ok(0),
                 Err(e) => {
                     log::warn!("{e}");
+                    if e == tlsrec::Error::BadRecordMac {
+                        self.alert = Some(tlsrec::ALERT_BAD_RECORD_MAC);
+                    }
                     return Err(NetError::Tls);
                 }
             }
@@ -316,10 +328,19 @@ impl Own {
     }
 
     async fn close(&mut self) {
+        let job_alert = self
+            .job
+            // SAFETY: installed until `take_back`; an atomic
+            .map(|(j, _)| unsafe { (*j).alert.load(Ordering::Acquire) })
+            .filter(|&a| a != 0);
+        let alert = self.alert.or(job_alert);
         let _ = with_timeout(Duration::from_secs(2), async {
             self.send_out().await?;
             self.out_plain = None;
-            self.out_len = self.w.close_notify(&mut self.out);
+            self.out_len = match alert {
+                Some(a) => self.w.fatal_alert(a, &mut self.out),
+                None => self.w.close_notify(&mut self.out),
+            };
             self.out_at = 0;
             self.send_out().await
         })
@@ -351,7 +372,7 @@ impl Drop for Own {
     }
 }
 
-/// A connection of our record layer. Not inlined: its 1.2 kB receive state is built on this
+/// A connection of our record layer. Not inlined: its 1.4 kB receive state is built on this
 /// function's stack, not in the frame of the handshake, which MbedTLS's deep call chain sits on.
 /// (In PSRAM: only this core reads and writes it; the receive state that the APP core runs
 /// moves to internal RAM when a call offloads it.)

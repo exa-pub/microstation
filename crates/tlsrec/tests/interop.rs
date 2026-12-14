@@ -175,6 +175,7 @@ fn read_plain(
             match o {
                 Out::None => {}
                 Out::Data { pre, at, len } => {
+                    out.extend(pre.lead);
                     out.extend(pre.byte);
                     out.extend(std::iter::repeat_n(0, pre.zeros));
                     out.extend_from_slice(&seg[i + at..i + at + len]);

@@ -109,4 +109,9 @@ impl Writer {
     pub fn close_notify(&mut self, out: &mut [u8]) -> usize {
         self.seal(CT_ALERT, &[1, 0], out)
     }
+
+    /// A fatal alert (`description`, e.g. [`crate::ALERT_BAD_RECORD_MAC`]).
+    pub fn fatal_alert(&mut self, description: u8, out: &mut [u8]) -> usize {
+        self.seal(CT_ALERT, &[2, description], out)
+    }
 }

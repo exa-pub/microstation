@@ -283,6 +283,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chachapoly"
+version = "0.1.0"
+
+[[package]]
 name = "cipher"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2023,6 +2027,7 @@ dependencies = [
  "shell",
  "sonic",
  "stationsim",
+ "tlsrec",
  "tokio",
  "tracehook",
  "uikit",
@@ -2139,6 +2144,15 @@ name = "time-core"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
+
+[[package]]
+name = "tlsrec"
+version = "0.1.0"
+dependencies = [
+ "chachapoly",
+ "hkdf",
+ "sha2 0.11.3",
+]
 
 [[package]]
 name = "tokio"

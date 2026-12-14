@@ -55,8 +55,8 @@ To install by hand, see the guide for your board under [Supported boards](#suppo
 - The wake word is trained for English "Hey Grok" and misses more with accents and in noise.
   Some of its training data is for non-commercial use only
   ([notice](docs/decisions/wake-word-training-data.md)).
-- Incoming TLS records are decrypted as they stream in; their authentication tag is not
-  checked ([why](docs/decisions/tls-tag-not-checked.md)).
+- TLS records are checked as they stream in: audio or text of a forged record may play
+  briefly before the connection fails ([how](docs/decisions/tls-tag-in-stream.md)).
 - Update packages are not signed: this is open firmware, anyone may install their own build.
 - WiFi: 2.4 GHz only, WPA/WPA2/WPA3-Personal; no enterprise or hidden networks.
 
