@@ -2,6 +2,8 @@
 //! events and the playout as a call would have them, and a caller at known times. No voice of
 //! anybody: the bench's tests run on these, and they are what the format looks like.
 
+use callaudio::echoref::{EchoRef, Slots};
+
 use crate::capture::{kind, Capture, Header, Rec};
 
 const RATE: usize = 16_000;
@@ -98,6 +100,30 @@ fn build(plan: Plan) -> Capture {
             (echo + near + noise(&mut seed) * 40.0).clamp(-32768.0, 32767.0) as i16
         })
         .collect();
+    // a board-loopback frame's other slots: a second microphone, further from the speaker
+    let layout = plan.header.echo_ref.slots();
+    let other: Vec<i16> = match plan.header.echo_ref {
+        EchoRef::CodecInternal => Vec::new(),
+        EchoRef::BoardLoopback(_) => {
+            let mut seed = 0x9e37_79b9u32;
+            (0..n)
+                .map(|i| {
+                    let at = |d: usize| i.checked_sub(d).map_or(0.0, |j| f32::from(reference[j]));
+                    let echo = 0.3 * at(31) + 0.15 * at(60);
+                    let near: f32 = plan.caller.iter().map(|v| v.sample(i)).sum::<f32>() * 0.8;
+                    (echo + near + noise(&mut seed) * 40.0).clamp(-32768.0, 32767.0) as i16
+                })
+                .collect()
+        }
+    };
+    let (mic, reference_, other) = (&mic, &reference, &other);
+    let frame = |i: usize| {
+        (0..layout.slots()).map(move |k| match k {
+            k if k == layout.mic() => mic[i],
+            k if k == layout.reference() => reference_[i],
+            _ => other[i],
+        })
+    };
     let mut recs: Vec<(u32, u8, Rec)> = Vec::new();
     let mut ev = |t: f32, order: u8, kind: u8, x: u16, a: u32, b: u32, c: u32| {
         recs.push((
@@ -184,8 +210,7 @@ fn build(plan: Plan) -> Capture {
                 3,
                 Rec::Audio {
                     t_us: us(t),
-                    mic: mic[start..end].to_vec(),
-                    reference: reference[start..end].to_vec(),
+                    frames: (start..end).flat_map(frame).collect(),
                 },
             ));
         }
@@ -215,7 +240,11 @@ pub fn bot_only() -> Capture {
 /// echo control has learnt the room); the server hears it and the device's playout stops; the
 /// bot answers again.
 pub fn barge() -> Capture {
-    build(Plan {
+    build(barge_plan())
+}
+
+fn barge_plan() -> Plan {
+    Plan {
         header: Header::FULL,
         secs: 14.0,
         answers: vec![(1.2, 10_000, 1.0), (9.8, 2000, 9.6)],
@@ -235,7 +264,16 @@ pub fn barge() -> Capture {
             (9.3, 10, 9200 + 1),
             (9.5, 11, 0),
         ],
-    })
+    }
+}
+
+/// [`barge`] as a board-loopback board captures it: four TDM slots, the microphone in the first,
+/// the reference in the second, a second microphone in the others (an ES7210 with the speaker
+/// wired into MIC3). Its replay is [`barge`]'s, byte for byte.
+pub fn loopback() -> Capture {
+    let mut plan = barge_plan();
+    plan.header.echo_ref = EchoRef::BoardLoopback(Slots::new(4, 0, 1).unwrap());
+    build(plan)
 }
 
 /// Half duplex: the caller speaks, the microphone closes while the bot answers, and opens again.
@@ -263,8 +301,9 @@ pub fn by_name(name: &str) -> Option<Capture> {
         "bot_only" => Some(bot_only()),
         "barge" => Some(barge()),
         "half" => Some(half()),
+        "loopback" => Some(loopback()),
         _ => None,
     }
 }
 
-pub const NAMES: [&str; 3] = ["bot_only", "barge", "half"];
+pub const NAMES: [&str; 4] = ["bot_only", "barge", "half", "loopback"];

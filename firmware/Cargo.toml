@@ -161,7 +161,7 @@ es8311 = { path = "../drivers/audio/es8311" }
 pcf85063a = { path = "../drivers/misc/pcf85063a" }
 buttons = { path = "../drivers/input/buttons" }
 lipo-gauge = { path = "../drivers/power/lipo-gauge" }
-ili9342c = { path = "../drivers/display/ili9342c" }
+dcs-spi = { path = "../drivers/display/dcs-spi" }
 ft6336u = { path = "../drivers/touch/ft6336u" }
 axp192 = { path = "../drivers/power/axp192" }
 bm8563 = { path = "../drivers/misc/bm8563" }

@@ -1,0 +1,6 @@
+[package]
+name = "touchpoints"
+version = "0.1.0"
+edition = "2021"
+description = "What every touch driver reports (up to N points, keys) and the transform to panel coordinates (mirror, swap, scale); no_std"
+license = "MIT"

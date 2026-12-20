@@ -788,6 +788,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcs-spi"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "defmt"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1922,6 +1930,7 @@ version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
+ "touchpoints",
 ]
 
 [[package]]
@@ -2235,14 +2244,6 @@ dependencies = [
  "same-file",
  "walkdir",
  "winapi-util",
-]
-
-[[package]]
-name = "ili9342c"
-version = "0.1.0"
-dependencies = [
- "embedded-hal 1.0.0",
- "embedded-hal-async",
 ]
 
 [[package]]
@@ -3389,6 +3390,7 @@ dependencies = [
  "callaudio",
  "chachapoly",
  "critical-section",
+ "dcs-spi",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",
@@ -3417,7 +3419,6 @@ dependencies = [
  "grokvoice",
  "halbus",
  "heapless 0.9.4",
- "ili9342c",
  "libm",
  "lipo-gauge",
  "log",
@@ -3690,6 +3691,10 @@ name = "toml_write"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
+
+[[package]]
+name = "touchpoints"
+version = "0.1.0"
 
 [[package]]
 name = "tracehook"

@@ -11,7 +11,7 @@ bench build, `tools/hw/ws.py capture`).
 
 ```sh
 cargo run --release -- run CAPTURE [OUT_DIR]   # the report; OUT_DIR: wire frames, decisions
-cargo run --release -- synth barge FILE        # a synthetic capture: bot_only, barge, half
+cargo run --release -- synth barge FILE        # a synthetic capture: bot_only, barge, half, loopback
 ```
 
 Recordings of real calls stay out of the repository, in `.target/captures/` (or
