@@ -25,5 +25,6 @@
 
 ## Limits
 
-- Code: at most 3,145,696 B of instruction flash (`irom_seg`).
+- ESP32 code: at most 3,342,304 B of instruction flash (`irom_seg` up to 0x40400000: all the
+  flash MMU maps for instructions, [vendored-crates.md](vendored-crates.md)).
 - An image must fit its OTA slot (4 MB Core2, 3.6 MB Waveshare). `./size.sh` checks both.
