@@ -2,8 +2,9 @@
 # The board images of one CI shard (.github/workflows/boards.yml), on a restored dependency
 # build per image kind (docs/decisions/ci-boards.md).
 #
-#   tools/ci/boards.sh sources DIR...   # after restoring: files the restored builds saw get an
-#                                       # old time, so cargo rebuilds only what changed since
+#   tools/ci/boards.sh sources DIR...   # before building: files the restored builds saw (every
+#                                       # file without one) get an old time, so cargo rebuilds
+#                                       # only what changed since
 #   tools/ci/boards.sh link             # SOC, PROD, BRINGUP (board ids), PROD_DIR, BRINGUP_DIR
 #                                       # (target directories), PROD_HIT, BRINGUP_HIT (`true`:
 #                                       # restored exactly), JOBS (links at once, default nproc)
@@ -28,13 +29,12 @@ sources() {
     cur=$(mktemp) common=$(mktemp)
     git ls-files -s | sort >"$cur"
     cp "$cur" "$common"
-    local any=
     for d in "$@"; do
         [ -f "$d/sources.txt" ] || continue
-        any=1
         comm -12 "$common" <(sort "$d/sources.txt") >"$common.n" && mv "$common.n" "$common"
     done
-    [ -n "$any" ] || { echo "no restored build"; return; }
+    # (also without a restored build: a build script without rerun-if-changed is fingerprinted
+    # by its package's newest file time, which must be the same in the build that is saved)
     cut -f2 "$common" | tr '\n' '\0' | xargs -0 -r touch -h -d "@$OLD" --
     echo "$(wc -l <"$common") of $(wc -l <"$cur") files unchanged since the restored builds"
     rm -f "$cur" "$common"

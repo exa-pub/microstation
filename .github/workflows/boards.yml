@@ -62,9 +62,9 @@ jobs:
           echo "count=$(jq length <<<"$shards")" >>"$GITHUB_OUTPUT"
           jq . <<<"$shards"
 
-  # m5emu at the pin of tools/ci/m5emu.sh, built once and cached
+  # m5emu at the pin of tools/ci/m5emu.sh, built once and cached; also on main, which runs no
+  # smoke test, so that pull requests find it in main's caches
   m5emu:
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -127,8 +127,8 @@ jobs:
           SOURCES: ${{ hashFiles('firmware/Cargo.toml', 'firmware/Cargo.lock', 'firmware/vendor/**', 'firmware/netrun/**', 'crates/**', 'drivers/**', 'ui/**', 'tools/boarddesc/**') }}
         run: |
           for kind in prod bringup; do
-            echo "${kind}_prefix=fwdeps-1-$SOC-$kind-$STRICT-"
-            echo "${kind}_key=fwdeps-1-$SOC-$kind-$STRICT-$SOURCES"
+            echo "${kind}_prefix=fwdeps-2-$SOC-$kind-$STRICT-"
+            echo "${kind}_key=fwdeps-2-$SOC-$kind-$STRICT-$SOURCES"
           done >>"$GITHUB_OUTPUT"
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
