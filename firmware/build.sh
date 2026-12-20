@@ -6,6 +6,7 @@
 #   ./build.sh                      # M5Stack Core2 v1.3 -> target/core2-v13.bin (16 MB)
 #   ./build.sh core2-v13 --features …   # the same, with extra cargo arguments
 #   ./build.sh epaper-1in54-v2      # Waveshare ESP32-S3-ePaper-1.54 V2 -> target/epaper-1in54-v2.bin (8 MB)
+#   ./build.sh p4-function-ev-v16   # ESP32-P4X-Function-EV-Board: the bring-up image (src/bare/)
 #   ./build.sh epaper-1in54-v2 --features bringup   # the same with the bench console, on the
 #                                   # development table (partitions-8mb-dev.csv: one 7 MB slot)
 #   STATION_TIME_HOST=172.17.0.1 STATION_TIME_PORT=18180 ./build.sh    # test build (see README.md)
@@ -29,9 +30,9 @@ PAD=
 [ "${PADDING:-yes}" = no ] && PAD=--skip-padding
 BOARD=core2-v13
 case "$1" in
-    core2-v13|epaper-1in54-v2) BOARD=$1; shift ;;
+    core2-v13|epaper-1in54-v2|p4-function-ev-v16) BOARD=$1; shift ;;
     -*|"") ;;
-    *) echo "build.sh: board core2-v13 or epaper-1in54-v2" >&2; exit 2 ;;
+    *) echo "build.sh: board core2-v13, epaper-1in54-v2 or p4-function-ev-v16" >&2; exit 2 ;;
 esac
 OUT=${OUT:-target/$BOARD.bin}
 # the application image alone, as it sits in an OTA slot: what `fwpack pack` makes an update
@@ -64,6 +65,20 @@ epaper-1in54-v2)
         --partition-table $TABLE "$ELF" "$OUT" >/dev/null
     echo "$TABLE" > "$OUT.table"
     espflash save-image --chip esp32s3 --flash-size 8mb --flash-mode dio --flash-freq 80mhz \
+        "$ELF" "$APP" >/dev/null
+    ls -l "$OUT" "$APP"
+    ;;
+p4-function-ev-v16)
+    # (RISC-V, linked by rust-lld: the target's own rustflags in .cargo/config.toml, so the
+    # path remapping goes there; P4 silicon v3.x, which espflash's bootloader expects)
+    export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/$BOARD}
+    T=riscv32imafc-unknown-none-elf
+    cargo build --release --no-default-features --features board-$BOARD --target $T \
+        --config "target.$T.rustflags=[\"--remap-path-prefix=$HOME=~\", \"--remap-path-prefix=$ROOT=.\"]" "$@"
+    ELF=$CARGO_TARGET_DIR/$T/release/station-bare
+    espflash save-image --chip esp32p4 --merge $PAD --flash-size 16mb --flash-mode dio --flash-freq 40mhz \
+        --partition-table partitions.csv "$ELF" "$OUT" >/dev/null
+    espflash save-image --chip esp32p4 --flash-size 16mb --flash-mode dio --flash-freq 40mhz \
         "$ELF" "$APP" >/dev/null
     ls -l "$OUT" "$APP"
     ;;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Both boards still build: `cargo check` of every configuration that ships or is flashed for
+# Every board still builds: `cargo check` of every configuration that ships or is flashed for
 # bring-up. The guard that work for one chip does not break the other
 # (CONTRIBUTING.md).
 #
@@ -21,4 +21,7 @@ CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/epaper-1in54-v2} cargo check --relea
 echo "== check: epaper-1in54-v2, bring-up"
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/epaper-1in54-v2} cargo check --release --no-default-features \
     --features board-epaper-1in54-v2,bringup --target xtensa-esp32s3-none-elf
-echo "== check: both boards build"
+echo "== check: p4-function-ev-v16 (bring-up image)"
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/p4-function-ev-v16} cargo check --release --no-default-features \
+    --features board-p4-function-ev-v16 --target riscv32imafc-unknown-none-elf
+echo "== check: every board builds"

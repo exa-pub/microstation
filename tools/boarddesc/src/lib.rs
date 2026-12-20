@@ -335,13 +335,15 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
             };
             (48, (26..=top).collect(), vec![])
         }
-        other => return Err(format!("chip.soc {other:?}: esp32 or esp32s3")),
+        // (the flash and the in-package PSRAM have pins of their own)
+        "esp32p4" => (54, vec![], vec![]),
+        other => return Err(format!("chip.soc {other:?}: esp32, esp32s3 or esp32p4")),
     })
 }
 
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
-    ("board_soc", &["esp32", "esp32s3"]),
+    ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
     ("board_display", &["ili9342c", "ssd1681"]),
     ("board_touch", &["ft6336u"]),
     ("board_keys", &["gpio"]),
@@ -366,7 +368,8 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
             "vibration",
         ],
     ),
-    ("ui_profile", &["touch-rect", "epaper"]),
+    // ("none": no screen the firmware drives; such a board builds only the bring-up image)
+    ("ui_profile", &["touch-rect", "epaper", "none"]),
 ];
 
 // ------------------------------------------------------------------------------------------
@@ -639,6 +642,7 @@ impl Board {
             id = self.station.id,
             chip = match self.chip.soc.as_str() {
                 "esp32" => "ESP32",
+                "esp32p4" => "ESP32-P4",
                 _ => "ESP32-S3",
             },
             w = s.map_or(0, |s| s.pixels[0]),
@@ -672,9 +676,11 @@ impl Board {
         )
     }
 
-    /// The UI profile, by the screen's and the input's class.
+    /// The UI profile, by the screen's and the input's class; `none` without a screen.
     pub fn ui_profile(&self) -> Result<&'static str, String> {
-        let s = self.screen.as_ref().ok_or("no screen: no UI profile yet")?;
+        let Some(s) = self.screen.as_ref() else {
+            return Ok("none");
+        };
         match (
             s.color.as_str(),
             s.refresh.as_str(),
