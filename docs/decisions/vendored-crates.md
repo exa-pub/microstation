@@ -14,6 +14,7 @@
 - SPI DMA re-checks "done" after enabling its interrupt (esp-hal#6972; the screen stalled).
 - PSRAM size read from the chip's ID (the probe stopped at 2 MiB).
 - S3 GDMA `black_box` around `INFO`: works around an Xtensa back-end crash of rustc 1.97.
+- ESP32 `irom_seg` up to 0x40400000, as ESP-IDF maps it (3 MB left the bring-up image no room).
 
 ## esp-radio 1.0.0-beta.1, esp-radio-rtos-driver 0.4.2
 

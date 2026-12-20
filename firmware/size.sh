@@ -29,9 +29,9 @@ xtensa-esp32-elf-size -A "$ELF" | awk '
     printf "IRAM  (130048 B): %d used, %d free\n", iram, iram_len - iram
     printf "DRAM  (196608 B): .data %d + .bss %d (incl. %d B static heap) = %d; main stack = the rest = %d\n", s[".data"] + s[".data.wifi"], s[".bss"], 39*1024, dram, s[".stack"]
     printf "DRAM2 ( 98768 B): heap region (reclaimed bootloader RAM)\n"
-    # the linker script of esp-hal gives the code 0x400D0020..0x403D0000; the chip can map up to 0x40400000
-    irom = 3145696
-    printf "flash code  : %d of %d (%.1f %%, %d free; the chip maps 3342336)\n", s[".text"], irom, 100 * s[".text"] / irom, irom - s[".text"]
+    # irom_seg: 0x400D0020..0x40400000, what the flash MMU maps for instructions
+    irom = 3342304
+    printf "flash code  : %d of %d (%.1f %%, %d free)\n", s[".text"], irom, 100 * s[".text"] / irom, irom - s[".text"]
     printf "flash rodata: %d\n", s[".rodata"] + s[".rodata.wifi"] + s[".flash.appdesc"] + s[".eh_frame_hdr"]
   }'
 fi
