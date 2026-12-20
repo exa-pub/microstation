@@ -282,7 +282,7 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" => "codec",
         "es7210" => "adc",
-        "ns4168" | "ns4150b" => "amp",
+        "ns4168" | "ns4150b" | "sc8002b" => "amp",
         "microphone" => "pdm-mic",
         "shtc3" => "env",
         "ina3221" => "monitor",
@@ -355,6 +355,7 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
     ("board_display", &["dcs-spi", "ssd1681"]),
+    ("board_screen_cs", &["none"]),
     ("board_backlight", &["pmic-mv", "pwm", "expander-pwm", "line"]),
     ("board_touch", &["ft6336u", "cst816", "gt911", "tt21100"]),
     ("board_touch_int", &["gpio"]),
@@ -559,8 +560,22 @@ impl Board {
             }
         }
         if let Some(s) = &self.screen {
-            if !self.part.contains_key(&s.part) {
+            let Some(part) = self.part.get(&s.part) else {
                 return Err(format!("screen: no part {:?}", s.part));
+            };
+            // (the runtime's ADC battery is the e-paper's power: no backlight, the keys' LED)
+            if s.backlight.is_some() && matches!(self.power.battery, Some(Battery::Adc { .. })) {
+                return Err("station.power.battery: an ADC battery with a backlight is not supported yet".into());
+            }
+            // a DCS panel without a chip select (tied active, or held by a line): alone on its bus
+            if dcs_table(&part.chip).is_some() && part.cs.is_none() {
+                if let Some((other, _)) = self
+                    .part
+                    .iter()
+                    .find(|(n, p)| *n != &s.part && p.bus.is_some() && p.bus == part.bus)
+                {
+                    return Err(format!("screen: no chip select, but {other:?} shares its bus"));
+                }
             }
         }
         if let Some(k) = &self.station.keys {
@@ -768,6 +783,9 @@ impl Board {
         let chip_of = |name: &String| self.part[name].chip.clone();
         if let Some(s) = &self.screen {
             let chip = chip_of(&s.part);
+            if dcs_table(&chip).is_some() && self.part[&s.part].cs.is_none() {
+                out.push(("board_screen_cs", "none".into()));
+            }
             out.push((
                 "board_display",
                 if dcs_table(&chip).is_some() {

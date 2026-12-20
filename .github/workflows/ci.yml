@@ -229,9 +229,12 @@ jobs:
       matrix:
         include:
           - board: core2-v13
-            bringup: core2-v13 core2-v11
+            bringup: core2-v13 core2-v11 core2-v10
           - board: epaper-1in54-v2
-            bringup: epaper-1in54-v2 esp32-s3-box-3 touch-lcd-1in83
+            bringup: >-
+              epaper-1in54-v2 esp32-s3-box-3 touch-lcd-1in83 esp32-s3-box s3-box-3-tt21100
+              chd-box-2in8 chd-box-3in5 assistcore-2in0 spotpear-tv rymcu-bigsmart cam-lcd-1in83
+              cam-lcd-2in0 cam-lcd-3in5 touch-lcd-1in54 touch-lcd-3in5 xingzhi-metal es3c28p es3c40p
     name: firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
     timeout-minutes: 60

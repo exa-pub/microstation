@@ -1,0 +1,138 @@
+# Assistant Core 2.0" Touch (OEM SKU ostb-xiaozhi-3st): an ESP32-S3 box with a 296 × 240 NV3030B
+# on SPI, a CST816S, an ES8311 with an NS4150, an ES7210 with two microphones. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: the Assistant Core fork of xiaozhi-esp32, `boards/assistantcore-2.0-touch/config.h`
+# and `assistantcore_board.cc`; m5emu's `devices/assistant_core/src/box_2_0_touch` (the pins of
+# its `box_1_83_2mic`). No schematic is published. Emulator-verified only.
+# Not used: the volume keys (GPIO40 up, GPIO39 down), the battery on GPIO17 (ADC2), the charge
+# detection on GPIO47.
+
+[board]
+vendor = "Assistant Core"
+title = "Assistant Core 2.0\" Touch"
+m5emu = "assistantcore-2.0-touch"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 9, mosi = 10 },
+  { id = "i2c", kind = "i2c", sda = 12, scl = 11 },
+  { id = "i2s", kind = "i2s", mclk = 5, bclk = 15, ws = 16, dout = 6, din = 7 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+backlight = 13
+amp_enable = 4
+
+[[wiring.part]]
+id = "lcd"
+chip = "nv3030b"
+bus = "spi"
+cs = 14
+dc = 8
+reset = { from = "gpio18", active = "low" }
+backlight = "backlight"
+
+# polled: no interrupt line
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 6
+
+# MIC1, MIC2: the microphones; MIC3: the speaker's signal (the fork sets AUDIO_INPUT_REFERENCE
+# and takes it from TDM slot 1; unverified without a schematic)
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 7
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "assistcore-2in0"
+name = "Assistant Core 2.0\" Touch"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+# The first 296 rows of the 240 × 320 RAM, mounted landscape and half a turn: the fork swaps X
+# and Y, mirrors both and starts the picture 24 columns in (from the mirrored end).
+[station.screen]
+part = "lcd"
+pixels = [296, 240]
+color = "rgb565"
+refresh = "fast"
+offset = [24, 0]
+swap_xy = true
+mirror_x = true
+mirror_y = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

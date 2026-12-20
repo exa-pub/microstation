@@ -244,13 +244,17 @@ pub async fn init() -> Board {
     lines::power_up(&mut lines).await;
 
     // ---- screen
+    #[cfg(all(board_display = "dcs-spi", not(board_screen_cs = "none")))]
+    let screen_cs = display::cs(desc::pin!(p, screen_cs));
+    #[cfg(board_screen_cs = "none")]
+    let screen_cs = display::NoCs;
     #[cfg(board_display = "dcs-spi")]
     let display = display::init(
         desc::periph!(p, screen),
         desc::periph!(p, screen dma),
         desc::pin!(p, screen_sclk),
         desc::pin!(p, screen_mosi),
-        desc::pin!(p, screen_cs),
+        screen_cs,
         desc::pin!(p, screen_dc),
     )
     .await;
