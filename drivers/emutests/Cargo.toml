@@ -4,6 +4,7 @@
 name = "emutests"
 version = "0.0.0"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [workspace]
@@ -16,6 +17,8 @@ esp-periph = { path = "../../.target/m5emu/crates/core/esp-periph" }
 [dev-dependencies]
 chips = { path = "../../.target/m5emu/crates/chips" }
 testkit = { path = "../testkit" }
+es7210 = { path = "../audio/es7210" }
+es8311 = { path = "../audio/es8311" }
 axp2101 = { path = "../power/axp2101" }
 tca9554 = { path = "../misc/tca9554" }
 ch32v003-io = { path = "../misc/ch32v003-io" }

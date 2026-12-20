@@ -1,6 +1,7 @@
 # callaudio
 
-A call's audio between the microphone and the session: the echo control of full-duplex boards,
+A call's audio between the microphone and the session: where the echo reference is in the
+captured frame (`codec-internal`, `board-loopback`), the echo control of full-duplex boards,
 the uplink's level control, the call's frame path (high-pass, encoder, voice detector) and its
 way across the cores, and the speech kept behind the wake phrase.
 

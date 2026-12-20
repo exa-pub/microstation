@@ -4,6 +4,7 @@
 extern crate alloc;
 
 pub mod echo;
+pub mod echoref;
 mod micpath;
 pub mod preroll;
 pub mod uplink;
