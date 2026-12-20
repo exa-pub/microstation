@@ -8,7 +8,8 @@
 #
 # Each board in its production configuration and with the bring-up console; the Core2 v1.3 in
 # cargo's default target directory, the others in one directory per chip
-# (target/check-<chip>), as their checks share every crate but the firmware.
+# (target/check-<chip>), as their checks share every crate but the firmware. Nothing is linked:
+# that the images fit (code region, slot) is the CI firmware job's check.
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"

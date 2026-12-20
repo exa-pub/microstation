@@ -330,11 +330,8 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         assert!(fwupdate::image::chip_of_board(id).is_some(), "chip of {id}");
         assert!(BoardId::new(id).is_some(), "{id} fits a package header");
     }
-    let ids = BOARDS.join(", ");
-    assert!(
-        ci.contains(&format!("board: [{ids}]")),
-        ".github/workflows/ci.yml: the matrix builds and releases {ids}"
-    );
+    let released: Vec<&str> = ci.lines().filter_map(|l| l.trim().strip_prefix("- board: ")).collect();
+    assert_eq!(released, BOARDS, ".github/workflows/ci.yml: the matrix builds and releases these boards");
 }
 
 /// The two channels on the releases the CI makes: candidates are pre-releases, their manifests
