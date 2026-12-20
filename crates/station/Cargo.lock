@@ -376,15 +376,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "core2-v13-ui"
-version = "0.1.0"
-dependencies = [
- "embedded-graphics-core",
- "uikit",
- "uimodel",
-]
-
-[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -690,15 +681,6 @@ name = "embedded-storage"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c815b3ed4213d85d6cfd274b871f430c0681084e28dfd4a537877f47f844ec83"
-
-[[package]]
-name = "epaper-1in54-v2-ui"
-version = "0.1.0"
-dependencies = [
- "embedded-graphics-core",
- "uikit",
- "uimodel",
-]
 
 [[package]]
 name = "equivalent"
@@ -2007,7 +1989,6 @@ dependencies = [
  "buildsrv",
  "callaudio",
  "convo",
- "core2-v13-ui",
  "critical-section",
  "embassy-futures",
  "embassy-sync",
@@ -2015,7 +1996,6 @@ dependencies = [
  "embedded-graphics-core",
  "embedded-io-async",
  "embedded-storage",
- "epaper-1in54-v2-ui",
  "fakegrok",
  "fwupdate",
  "grokclient",
@@ -2030,6 +2010,8 @@ dependencies = [
  "tlsrec",
  "tokio",
  "tracehook",
+ "ui-epaper",
+ "ui-touch-rect",
  "uikit",
  "uimodel",
  "vfs",
@@ -2040,7 +2022,6 @@ dependencies = [
 name = "stationsim"
 version = "0.1.0"
 dependencies = [
- "core2-v13-ui",
  "critical-section",
  "embassy-futures",
  "embassy-sync",
@@ -2049,7 +2030,6 @@ dependencies = [
  "embedded-graphics-core",
  "embedded-io-async",
  "embedded-storage",
- "epaper-1in54-v2-ui",
  "fwupdate",
  "grokvoice",
  "log",
@@ -2057,6 +2037,8 @@ dependencies = [
  "rqrr",
  "sonic",
  "station",
+ "ui-epaper",
+ "ui-touch-rect",
  "uikit",
  "uimodel",
  "vfs",
@@ -2268,6 +2250,24 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ui-epaper"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics-core",
+ "uikit",
+ "uimodel",
+]
+
+[[package]]
+name = "ui-touch-rect"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics-core",
+ "uikit",
+ "uimodel",
+]
 
 [[package]]
 name = "uikit"

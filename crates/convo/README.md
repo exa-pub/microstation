@@ -7,7 +7,7 @@ calls and their tools, avatars.
 (`audiokit`, `callaudio`), drawing and screens (`uikit`, `boards/<id>/ui`).
 
 **Layer:** feature. Uses `grokclient`, `grokvoice`, `audiokit`, `callaudio` and the `uimodel`
-contract; used by `station`. The tests drive the Core2's screens (`core2-v13-ui`).
+contract; used by `station`. The tests drive the Core2's screens (`ui-touch-rect`).
 
 Inside, the controllers share `ctx` (state, queues, outputs) and `cmds`; `facade` is only the
 public API and nothing depends on it.

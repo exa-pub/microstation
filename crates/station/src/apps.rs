@@ -1039,17 +1039,17 @@ mod tests {
         use uimodel::Frontend;
         // (what an app on the Core2 sees is what it saw before the descriptor was derived)
         let core2 = BoardCaps::CORE2_V13;
-        let areas = core2_v13_ui::Ui::app_areas(&core2.screen_desc());
+        let areas = ui_touch_rect::Ui::app_areas(&core2.screen_desc());
         assert_eq!(super::board(&core2, areas), appsvc::Board::CORE2_V13);
         let paper = BoardCaps::EPAPER_1IN54_V2;
-        let areas = epaper_1in54_v2_ui::Paper::app_areas(&paper.screen_desc());
+        let areas = ui_epaper::Paper::app_areas(&paper.screen_desc());
         assert_eq!(super::board(&paper, areas), appsvc::Board::EPAPER_1IN54_V2);
         // a board that is neither: its own numbers, not a preset's
         let mut caps = BoardCaps::EPAPER_1IN54_V2;
         caps.id = "other";
         caps.input.touch = true;
         caps.audio.speaker = false;
-        let other = super::board(&caps, core2_v13_ui::Ui::app_areas(&caps.screen_desc()));
+        let other = super::board(&caps, ui_touch_rect::Ui::app_areas(&caps.screen_desc()));
         assert_eq!(other.name, "other");
         assert!(other.caps.touch && !other.caps.speaker && other.caps.speaker_max_hz == 0);
         assert_eq!(other.caps.keys, 3);

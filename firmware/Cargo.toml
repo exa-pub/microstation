@@ -18,7 +18,7 @@ default = ["board-core2-v13"]
 # M5Stack Core2 v1.3 (ESP32). Build for --target xtensa-esp32-none-elf (the default target).
 board-core2-v13 = ["chip-esp32"]
 # Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
-# (boards/epaper-1in54-v2/ui; board code in src/board/epaper_1in54_v2/). Build: ./build.sh epaper-1in54-v2
+# (ui/epaper; board code in src/board/epaper_1in54_v2/). Build: ./build.sh epaper-1in54-v2
 board-epaper-1in54-v2 = ["chip-esp32s3", "dep:epaper-1in54-v2-bsp", "dep:nb", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
@@ -69,8 +69,8 @@ grokclient = { path = "../crates/grokclient" }
 uimodel = { path = "../crates/uimodel" }
 uikit = { path = "../crates/uikit" }
 # each board's screens (its `Frontend`; nothing of the other board's is linked into an image)
-core2-v13-ui = { path = "../boards/core2-v13/ui" }
-epaper-1in54-v2-ui = { path = "../boards/epaper-1in54-v2/ui" }
+ui-touch-rect = { path = "../ui/touch-rect" }
+ui-epaper = { path = "../ui/epaper" }
 # firmware self-update: the boot check here, the service in crates/station
 fwupdate = { path = "../crates/fwupdate" }
 
@@ -198,7 +198,7 @@ opt-level = 3
 [profile.release.package.uikit]
 opt-level = "s"
 
-[profile.release.package.core2-v13-ui]
+[profile.release.package.ui-touch-rect]
 opt-level = "s"
 
 # glue and protocol code that is big and not hot: smallest code

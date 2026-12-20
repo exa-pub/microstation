@@ -413,12 +413,12 @@ fn app_area(caps: &BoardCaps, fullscreen: bool) -> Rect {
     }));
     if caps.id == BoardCaps::EPAPER_1IN54_V2.id {
         // (the board's frontend: two buttons)
-        let mut p = epaper_1in54_v2_ui::Paper::new();
+        let mut p = ui_epaper::Paper::new();
         p.handle_at(0, uimodel::Event::Model(app));
         p.handle_at(0, uimodel::Event::Go(uimodel::Route::App));
         return p.app_surface().expect("an app surface").rect;
     }
-    let mut u = core2_v13_ui::Ui::new(caps.screen_desc(), uimodel::Lang::En);
+    let mut u = ui_touch_rect::Ui::new(caps.screen_desc(), uimodel::Lang::En);
     u.handle(uimodel::Event::Model(Model::App(Some(uimodel::AppModel {
         name: "x".into(),
         fullscreen,
@@ -1554,7 +1554,7 @@ fn main() {
 
 /// The area the UI gives a home app on this board.
 fn home_area(caps: &BoardCaps, fullscreen: bool) -> Rect {
-    let mut u = core2_v13_ui::Ui::new(caps.screen_desc(), uimodel::Lang::En);
+    let mut u = ui_touch_rect::Ui::new(caps.screen_desc(), uimodel::Lang::En);
     u.handle(uimodel::Event::Go(uimodel::Route::Home));
     u.handle(uimodel::Event::Model(Model::Home(uimodel::HomeModel {
         app: Some(uimodel::HomeApp {

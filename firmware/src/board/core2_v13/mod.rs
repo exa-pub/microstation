@@ -62,8 +62,8 @@ pub const CAPS: BoardCaps = BoardCaps {
     ..BoardCaps::CORE2_V13
 };
 
-/// The screens of this board (`uimodel::Frontend`): `boards/core2-v13/ui`.
-pub type Frontend = core2_v13_ui::Ui;
+/// The screens of this board (`uimodel::Frontend`): `ui/touch-rect`.
+pub type Frontend = ui_touch_rect::Ui;
 
 pub const W: usize = 320;
 pub const H: usize = 240;

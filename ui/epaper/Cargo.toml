@@ -1,13 +1,13 @@
 [package]
-name = "epaper-1in54-v2-ui"
+name = "ui-epaper"
 version = "0.1.0"
 edition = "2021"
-description = "MicroStation on the Waveshare ESP32-S3-ePaper-1.54: its screens (200x200, 1 bit, two buttons), assembled from the shared toolkit, as a pure state machine (no_std + alloc)"
+description = "MicroStation UI profile for a small e-paper screen with two buttons (Waveshare ESP32-S3-ePaper-1.54): its screens, assembled from the shared toolkit, as a pure state machine (no_std + alloc)"
 license = "MIT"
 
 [dependencies]
-uimodel = { path = "../../../crates/uimodel" }
-uikit = { path = "../../../crates/uikit" }
+uimodel = { path = "../../crates/uimodel" }
+uikit = { path = "../../crates/uikit" }
 embedded-graphics-core = "0.4"
 
 [dev-dependencies]

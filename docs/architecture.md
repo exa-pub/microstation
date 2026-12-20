@@ -12,7 +12,7 @@ From the bottom up; a crate depends only on crates in rows above its own.
 | Chip and board | `firmware` (esp-hal backend, board modules), `firmware/netrun`, `epaper-1in54-v2-bsp`, `firmware/vendor` |
 | Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
 | UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`) |
-| Board UIs | `boards/core2-v13/ui`, `boards/epaper-1in54-v2/ui` |
+| Board UIs | `ui/touch-rect`, `ui/epaper` |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |
 | Product core | `station`: the tasks, the flows, the `platform` traits; wires the rows above but the board UIs |
 | Host only | `stationsim`: the station with a mock platform and both board UIs, in virtual time |

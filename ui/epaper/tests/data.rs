@@ -1,7 +1,7 @@
 //! `Data::apply`: the backend's models are kept as the screens need them.
 
 use uimodel::*;
-use epaper_1in54_v2_ui::Paper;
+use ui_epaper::Paper;
 
 fn row(id: u32, text: &str) -> ChatRow {
     ChatRow {
@@ -220,7 +220,7 @@ fn sonic_qr_has_3px_modules_up_to_a_32_byte_ssid() {
         let qr = p.data.sonic_qr.as_ref().expect("a code");
         assert!(qr.fit(140).scale >= 3, "{url}: {} px", qr.fit(140).scale);
         // what the station sends for this board is taken as it is: not encoded again here
-        let station = epaper_1in54_v2_ui::screens::sonic_qr(&url).unwrap();
+        let station = ui_epaper::screens::sonic_qr(&url).unwrap();
         p.apply(Model::Sonic(SonicModel::Invite {
             url: url.clone(),
             qr: Some(station.clone()),

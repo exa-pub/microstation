@@ -12,9 +12,9 @@
 //! framebuffer only what changed. The station drives it through `uimodel::Frontend`.
 //!
 //! ```rust,ignore
-//! let mut paper = epaper_1in54_v2_ui::Paper::new();
+//! let mut paper = ui_epaper::Paper::new();
 //! paper.apply(uimodel::Model::Status(status));
-//! paper.screen = epaper_1in54_v2_ui::Screen::Home { focus: 0 };
+//! paper.screen = ui_epaper::Screen::Home { focus: 0 };
 //! paper.render(&mut framebuffer)?;          // any DrawTarget<Color = Rgb565>, 200x200
 //! ```
 

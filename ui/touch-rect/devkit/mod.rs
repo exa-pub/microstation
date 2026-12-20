@@ -186,7 +186,7 @@ impl Set {
 
 /// The boards the snapshot sets are rendered for: the full set on the
 /// Core2 and a few sanity shots at 480x320. (The e-paper board's screens
-/// are `boards/epaper-1in54-v2/ui`'s, with their own snapshots.)
+/// are `ui/epaper`'s, with their own snapshots.)
 pub fn boards() -> Vec<(&'static str, uimodel::ScreenDesc, Set)> {
     vec![
         ("core2", uimodel::ScreenDesc::CORE2_V13, Set::All),
@@ -385,7 +385,7 @@ impl Sheet {
 
 /// Contact sheets and other pictures for review: under the repository's build directory.
 pub fn artifacts_dir() -> PathBuf {
-    let dir = crate_dir().join("../../../.target/artifacts");
+    let dir = crate_dir().join("../../.target/artifacts");
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

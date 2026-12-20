@@ -69,7 +69,7 @@ impl From<Rgb565> for Color {
 }
 
 /// A colour theme: the touch UI's screens draw with [`DARK`]; the e-paper
-/// frontend (`boards/epaper-1in54-v2/ui`) and apps on a 1-bit panel with [`PAPER`].
+/// frontend (`ui/epaper`) and apps on a 1-bit panel with [`PAPER`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
     /// 1-bit output: no anti-aliasing, no grey levels (the canvas, text,

@@ -10,10 +10,10 @@ use uimodel::{Action, AppAreas, AppSurface, Dirty, Event, Frontend, Keys, Qr, Ro
 
 /// One board's screens.
 pub enum SimFrontend {
-    /// `core2-v13-ui`.
-    M5Core2(Box<core2_v13_ui::Ui>),
-    /// `epaper-1in54-v2-ui`.
-    WaveshareEpaper154(Box<epaper_1in54_v2_ui::Paper>),
+    /// `ui-touch-rect`.
+    M5Core2(Box<ui_touch_rect::Ui>),
+    /// `ui-epaper`.
+    WaveshareEpaper154(Box<ui_epaper::Paper>),
 }
 
 fn paper(screen: &ScreenDesc) -> bool {
@@ -72,25 +72,25 @@ impl Frontend for SimFrontend {
 
     fn app_areas(screen: &ScreenDesc) -> AppAreas {
         if paper(screen) {
-            epaper_1in54_v2_ui::Paper::app_areas(screen)
+            ui_epaper::Paper::app_areas(screen)
         } else {
-            core2_v13_ui::Ui::app_areas(screen)
+            ui_touch_rect::Ui::app_areas(screen)
         }
     }
 
     fn sonic_qr(url: &str, screen: &ScreenDesc) -> Option<Qr> {
         if paper(screen) {
-            epaper_1in54_v2_ui::Paper::sonic_qr(url, screen)
+            ui_epaper::Paper::sonic_qr(url, screen)
         } else {
-            core2_v13_ui::Ui::sonic_qr(url, screen)
+            ui_touch_rect::Ui::sonic_qr(url, screen)
         }
     }
 
     fn signin_qr(url: &str, screen: &ScreenDesc) -> Option<Qr> {
         if paper(screen) {
-            epaper_1in54_v2_ui::Paper::signin_qr(url, screen)
+            ui_epaper::Paper::signin_qr(url, screen)
         } else {
-            core2_v13_ui::Ui::signin_qr(url, screen)
+            ui_touch_rect::Ui::signin_qr(url, screen)
         }
     }
 }

@@ -1,4 +1,4 @@
-# A long chat on the M5Stack Core2 preset (touch, `boards/core2-v13/ui`) against fakegrok, over TLS: two
+# A long chat on the M5Stack Core2 preset (touch, `ui/touch-rect`) against fakegrok, over TLS: two
 # long replies (paragraphs, a list, a code block, a long URL and word, Russian; the last one
 # over 6000 bytes, which the station cut until 2026-12-12), dragged to the top and back to the
 # bottom, which shows the last reply's last line.

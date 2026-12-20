@@ -4,7 +4,7 @@
 //!     cargo run --example contact_sheet [-- <snapshot dir> <output.png>]
 //!
 //! Input: the 200×200 PNG snapshots of the board's screens
-//! (`boards/epaper-1in54-v2/ui/snapshots/*.png`).
+//! (`ui/epaper/snapshots/*.png`).
 //! The frontend crate is not linked: its snapshots are read as files, so this tool keeps working
 //! while the frontend changes.
 //!
@@ -47,7 +47,7 @@ fn main() {
     let dir = args
         .next()
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("boards/epaper-1in54-v2/ui/snapshots"));
+        .unwrap_or_else(|| root.join("ui/epaper/snapshots"));
     let out = args
         .next()
         .map(PathBuf::from)

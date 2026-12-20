@@ -3,7 +3,7 @@
 # on the station and runs it; the program is on the glass and gets the key presses; an app as
 # the home screen (the strip above Home's rows), through a power cycle; an app that hogs the
 # screen, left with BOOT held and stopped by the user (Settings -> App) and by the bot; back to
-# the built-in clock. Two buttons, the e-paper frontend (`boards/epaper-1in54-v2/ui`): key A = BOOT
+# the built-in clock. Two buttons, the e-paper frontend (`ui/epaper`): key A = BOOT
 # (upper: up, twice: back, held: Home), key B = PWR (lower: down, twice: select); `choose
 # TEXT` steps the focus down to TEXT and selects it. An app gets single presses as clicks.
 #

@@ -2,8 +2,8 @@
 //! every event is fed with the time of its edge, ticks with the time they run.
 
 use uimodel::Key;
-use epaper_1in54_v2_ui::gesture::{Bind, Gesture, Recogniser, BOOT, PWR};
-use epaper_1in54_v2_ui::{DOUBLE_MS, LONG_MS};
+use ui_epaper::gesture::{Bind, Gesture, Recogniser, BOOT, PWR};
+use ui_epaper::{DOUBLE_MS, LONG_MS};
 
 use Gesture::*;
 

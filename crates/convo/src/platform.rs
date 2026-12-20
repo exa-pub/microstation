@@ -216,7 +216,7 @@ pub enum ServiceEvent {
 /// What comes out of [`crate::Conversations`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Output {
-    /// A view-model update: feed it to `core2_v13_ui::Ui::handle(Event::Model(..))`.
+    /// A view-model update: feed it to `ui_touch_rect::Ui::handle(Event::Model(..))`.
     Ui(uimodel::Model),
     /// Something for the station itself.
     Service(ServiceEvent),

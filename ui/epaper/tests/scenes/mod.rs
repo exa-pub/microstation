@@ -18,7 +18,7 @@ use uikit::canvas::{Canvas, Surface, Target, TextRun};
 use uikit::*;
 use uimodel::TalkModel as Talk;
 use uimodel::*;
-use epaper_1in54_v2_ui::{Ask, Call, Paper, Screen, SIZE};
+use ui_epaper::{Ask, Call, Paper, Screen, SIZE};
 
 /// An RGB565 framebuffer.
 pub struct Fb {
@@ -112,7 +112,7 @@ pub fn snapshot_dir() -> PathBuf {
 
 /// Contact sheets and other pictures for review: under the repository's build directory.
 pub fn artifacts_dir() -> PathBuf {
-    let dir = crate_dir().join("../../../.target/artifacts");
+    let dir = crate_dir().join("../../.target/artifacts");
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

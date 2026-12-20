@@ -9,9 +9,9 @@ use uikit::font::SMALL;
 use uikit::text::{draw_para, Align, Colors, Para};
 use uikit::*;
 use uimodel::*;
-use epaper_1in54_v2_ui::gesture::{BOOT, PWR};
-use epaper_1in54_v2_ui::kit::{CONTENT, HINT, INK, M, PAPER, W};
-use epaper_1in54_v2_ui::{Paper, Screen};
+use ui_epaper::gesture::{BOOT, PWR};
+use ui_epaper::kit::{CONTENT, HINT, INK, M, PAPER, W};
+use ui_epaper::{Paper, Screen};
 
 const TITLE: &str = "Грок";
 /// Rows the station loads at a time (`convo::Config::page_rows`).

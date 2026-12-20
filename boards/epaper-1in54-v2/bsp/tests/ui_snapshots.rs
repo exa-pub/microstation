@@ -1,6 +1,6 @@
 //! The e-paper frontend's own snapshots through the 1-bit conversion.
 //!
-//! `boards/epaper-1in54-v2/ui/snapshots/*.png` are what the frontend draws for the 200×200
+//! `ui/epaper/snapshots/*.png` are what the frontend draws for the 200×200
 //! mono board.
 //! The frontend crate is not linked; its pictures are read as files. A missing directory, an
 //! empty one or a picture that is not a 200×200 PNG fails the tests.
@@ -18,7 +18,7 @@ use epaper_1in54_v2_bsp::Words;
 use common::{block_on, read_png_rgb, rgb565, Sim};
 
 fn snapshots() -> Vec<(String, Vec<u16>)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/snapshots");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ui/epaper/snapshots");
     let rd = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
     let mut out = Vec::new();
     for e in rd {

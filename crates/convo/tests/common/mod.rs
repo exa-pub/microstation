@@ -1,7 +1,7 @@
 //! The test rig: an in-process fakegrok on its own threads, tokio connectors for `grokclient`
 //! and `grokvoice`, a simulated board (scripted microphone, recording speaker, lease rules),
 //! an in-memory blob cache, and a mini station that feeds this crate's outputs into the real
-//! `core2_v13_ui::Ui` and the UI's actions back.
+//! `ui_touch_rect::Ui` and the UI's actions back.
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
@@ -26,7 +26,7 @@ use embedded_io_adapters::tokio_1::FromTokio;
 use fakegrok::{Fake, Options};
 use grokclient::http::{ConnRole, Connector, Endpoint};
 use grokclient::session::{ClientConfig, Rng, Session, StoreError, StoredSession, TokenStore};
-use core2_v13_ui::Ui;
+use ui_touch_rect::Ui;
 use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -1057,7 +1057,7 @@ impl Ctx<'_> {
 
 pub const CORE2_V13: (&str, ScreenDesc) = ("core2", ScreenDesc::CORE2_V13);
 /// The Core2's screen on a full-duplex board: the class of the e-paper board, whose screens
-/// are the e-paper board's (the scenarios drive `core2_v13_ui::Ui`).
+/// are the e-paper board's (the scenarios drive `ui_touch_rect::Ui`).
 pub const DUPLEX: (&str, ScreenDesc) = (
     "duplex",
     ScreenDesc {
@@ -1238,9 +1238,9 @@ fn read_png(path: &std::path::Path) -> Option<(usize, usize, Vec<u8>)> {
     Some((info.width as usize, info.height as usize, buf))
 }
 
-/// Zone ids of the UI's screens (`core2_v13_ui::Ui::targets`).
+/// Zone ids of the UI's screens (`ui_touch_rect::Ui::targets`).
 pub mod zone {
-    pub const BACK: u16 = core2_v13_ui::Ui::TARGET_BACK;
+    pub const BACK: u16 = ui_touch_rect::Ui::TARGET_BACK;
     /// Row `i` of a list.
     pub const fn row(i: u16) -> u16 {
         0x100 + i

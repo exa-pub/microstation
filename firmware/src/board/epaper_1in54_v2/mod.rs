@@ -63,10 +63,10 @@ pub use panel::{Epd, crash_screen};
 
 pub const CAPS: BoardCaps = BoardCaps::EPAPER_1IN54_V2;
 
-/// The screens of this board (`uimodel::Frontend`): `boards/epaper-1in54-v2/ui`, made for
+/// The screens of this board (`uimodel::Frontend`): `ui/epaper`, made for
 /// two buttons and a slow panel. BOOT is taken as the upper button (`Paper::upper`, its
 /// default); which one is upper on the glass is not confirmed yet (B1).
-pub type Frontend = epaper_1in54_v2_ui::Paper;
+pub type Frontend = ui_epaper::Paper;
 
 pub const W: usize = 200;
 pub const H: usize = 200;

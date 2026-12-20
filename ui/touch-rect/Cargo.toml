@@ -1,13 +1,13 @@
 [package]
-name = "core2-v13-ui"
+name = "ui-touch-rect"
 version = "0.1.0"
 edition = "2021"
-description = "MicroStation on the M5Stack Core2: its screens, assembled from the shared toolkit, as a pure state machine (no_std + alloc)"
+description = "MicroStation UI profile for a rectangular colour touch screen (M5Stack Core2): its screens, assembled from the shared toolkit, as a pure state machine (no_std + alloc)"
 license = "MIT"
 
 [dependencies]
-uimodel = { path = "../../../crates/uimodel" }
-uikit = { path = "../../../crates/uikit" }
+uimodel = { path = "../../crates/uimodel" }
+uikit = { path = "../../crates/uikit" }
 embedded-graphics-core = "0.4"
 
 [dev-dependencies]

@@ -1,5 +1,5 @@
 # Stage 3 on the Waveshare ESP32-S3-ePaper-1.54 preset (200x200 mono, slow refresh, two
-# buttons, no touch, the e-paper frontend `boards/epaper-1in54-v2/ui`) against fakegrok, over TLS: the
+# buttons, no touch, the e-paper frontend `ui/epaper`) against fakegrok, over TLS: the
 # Messages list, a chat with a live message, push-to-talk (BOOT held on Home: one unary
 # request, the message to the main bot, its reply shown and spoken), a full-duplex voice call
 # from a chat with what the microphone heard and the speaker played, and the bot's computer

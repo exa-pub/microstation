@@ -233,7 +233,7 @@ impl Ui {
     /// board has its own screens). It starts on the boot screen with the
     /// whole screen dirty.
     pub fn new(desc: ScreenDesc, lang: Lang) -> Self {
-        debug_assert!(desc.touch, "core2_v13_ui::Ui needs a touch panel");
+        debug_assert!(desc.touch, "ui_touch_rect::Ui needs a touch panel");
         Self {
             desc,
             lay: Lay::new(&desc),

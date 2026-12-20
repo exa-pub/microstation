@@ -1,6 +1,6 @@
 //! Renders every scene to `snapshots/` and builds the contact sheets:
-//! `.target/artifacts/epaper-1in54-v2-ui-contact-sheet.png` (1:1) and
-//! `.target/artifacts/epaper-1in54-v2-ui-contact-sheet-2x.png` (2× nearest neighbour, for
+//! `.target/artifacts/ui-epaper-contact-sheet.png` (1:1) and
+//! `.target/artifacts/ui-epaper-contact-sheet-2x.png` (2× nearest neighbour, for
 //! phones).
 //!
 //!     cargo run --example snap
@@ -122,13 +122,13 @@ fn main() {
     sheet(
         1,
         6,
-        &artifacts_dir().join("epaper-1in54-v2-ui-contact-sheet.png"),
+        &artifacts_dir().join("ui-epaper-contact-sheet.png"),
         &shots,
     );
     sheet(
         2,
         3,
-        &artifacts_dir().join("epaper-1in54-v2-ui-contact-sheet-2x.png"),
+        &artifacts_dir().join("ui-epaper-contact-sheet-2x.png"),
         &shots,
     );
 }

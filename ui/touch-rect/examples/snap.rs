@@ -126,9 +126,9 @@ fn main() {
         let cols = if w >= 400 { 2 } else { 4 };
         let sheet = contact_sheet(&shots, w, h, cols);
         let name = if dir == "core2" {
-            "core2-v13-ui-contact-sheet.png".to_string()
+            "ui-touch-rect-contact-sheet.png".to_string()
         } else {
-            format!("core2-v13-ui-contact-sheet-{dir}.png")
+            format!("ui-touch-rect-contact-sheet-{dir}.png")
         };
         let out = artifacts_dir().join(name);
         write_png(&out, sheet.0, sheet.1, &sheet.2);

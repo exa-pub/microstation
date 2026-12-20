@@ -1,7 +1,7 @@
 //! The catalogue of screen scenarios, driven only through the public
 //! `Event`/`Action` contract, so the same script runs on every board.
 
-use core2_v13_ui::*;
+use ui_touch_rect::*;
 use uikit::*;
 use uimodel::*;
 

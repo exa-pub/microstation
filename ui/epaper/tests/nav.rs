@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use scenes::{bots, chat_rows, networks, sessions, settings, status, update, Fb};
 use uimodel::*;
-use epaper_1in54_v2_ui::gesture::{BOOT, PWR};
-use epaper_1in54_v2_ui::{Paper, Screen};
+use ui_epaper::gesture::{BOOT, PWR};
+use ui_epaper::{Paper, Screen};
 
 /// The station side of a test.
 #[derive(Clone)]
