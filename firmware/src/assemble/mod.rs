@@ -12,7 +12,7 @@
 //! | input | `input_touch` (`board_touch`), `input_keys` (`board_keys`) |
 //! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`, `board_adc`) |
 //! | clock | `rtc` (`board_rtc`) |
-//! | UI | `ui-touch-rect`, `ui-epaper` (`ui_profile`, from the screen's and the input's class) |
+//! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
 //!
 //! Each module of a function offers the same names, so [`init`] reads the same for every
 //! board; what data cannot express is the board's `boards/<id>/quirks.rs` ([`desc::quirks`]).
@@ -102,6 +102,10 @@ pub use rtc::Rtc;
 pub type Frontend = ui_touch_rect::Ui;
 #[cfg(ui_profile = "epaper")]
 pub type Frontend = ui_epaper::Paper;
+#[cfg(ui_profile = "compact")]
+pub type Frontend = ui_compact::Compact;
+#[cfg(ui_profile = "round")]
+pub type Frontend = ui_round::Round;
 
 /// The names `main` knows the board's devices by.
 pub type Panel = display::Panel;

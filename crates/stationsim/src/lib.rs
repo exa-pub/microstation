@@ -64,6 +64,61 @@ pub fn touch_board(width: u16, height: u16, radius: u16) -> station::platform::B
     caps
 }
 
+/// The small screens of `ui/compact`'s snapshot sizes, with the keys of a board of each size.
+pub const COMPACT_SCREENS: &[(u16, u16, station::platform::KeyClass)] = {
+    use station::platform::KeyClass::*;
+    &[
+        (128, 128, One),
+        (160, 80, Three),
+        (128, 160, One),
+        (240, 135, Two),
+        (135, 240, Two),
+        (240, 240, Three),
+        (280, 240, Three),
+        (284, 76, Two),
+    ]
+};
+
+/// A board with a colour screen of `width`×`height` without touch and `keys`, full duplex with
+/// an echo reference: how the station sees the boards of `ui/compact`. The rest is the Core2's.
+pub fn compact_board(
+    width: u16,
+    height: u16,
+    keys: station::platform::KeyClass,
+) -> station::platform::BoardCaps {
+    let mut caps = touch_board(width, height, 0);
+    caps.name = "Compact screen (simulated)";
+    caps.input.touch = false;
+    caps.input.keys = keys;
+    caps
+}
+
+/// The round screens of `ui/round`'s snapshot sizes: diameter, touch, keys.
+pub const ROUND_SCREENS: &[(u16, bool, station::platform::KeyClass)] = {
+    use station::platform::KeyClass::*;
+    &[
+        (240, true, Knob),
+        (240, false, One),
+        (360, true, None),
+        (412, true, Knob),
+        (466, true, None),
+    ]
+};
+
+/// A board with a round colour screen `d` across, with or without touch, and `keys`: how the
+/// station sees the boards of `ui/round`.
+pub fn round_board(
+    d: u16,
+    touch: bool,
+    keys: station::platform::KeyClass,
+) -> station::platform::BoardCaps {
+    let mut caps = touch_board(d, d, d / 2);
+    caps.name = "Round screen (simulated)";
+    caps.input.touch = touch;
+    caps.input.keys = keys;
+    caps
+}
+
 /// The configuration a simulated station starts from: the defaults without dimming (scripts
 /// wait for minutes and then tap, and the first touch on a dimmed screen only wakes it; the
 /// tests of the dimming switch it on).

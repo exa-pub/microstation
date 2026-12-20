@@ -1,5 +1,3 @@
-
-
 # M5Stack Core2 v1.3. Format: docs/decisions/board-descriptor.md.
 # Sources: M5Stack's Core2 schematic and docs, M5Unified/M5GFX (the AXP192 and panel set-up),
 # m5emu's `devices/m5stack/src/core2`.

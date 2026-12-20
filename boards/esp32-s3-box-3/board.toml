@@ -1,5 +1,3 @@
-
-
 # Espressif ESP32-S3-BOX-3. Format: docs/decisions/board-descriptor.md.
 # Sources: esp-bsp `bsp/esp-box-3` (esp-box-3.h, esp-box-3.c), xiaozhi-esp32
 # `boards/esp-box-3`, m5emu's `devices/espressif/src/esp32_s3_box_3`. Emulator-verified only.

@@ -1,5 +1,3 @@
-
-
 # M5Stack Core2 v1.1: the Core2 v1.3's wiring with an AXP2101 (and an INA3221) in place of the
 # AXP192, and an MPU6886. Format: docs/decisions/board-descriptor.md.
 # Sources: M5Stack's Core2 v1.1 schematic, M5Unified (the AXP2101's rails on the Core2),

@@ -212,6 +212,8 @@ pub struct StationFile {
     pub console: Option<String>,
     pub keys: Option<crate::KeyRoles>,
     pub power_off_ms: Option<u32>,
+    /// The UI profile, where the screen's and the input's class do not say it.
+    pub ui: Option<String>,
     /// How the firmware runs each bus: its peripheral and clock.
     #[serde(default)]
     pub bus: BTreeMap<String, BusUse>,
@@ -875,6 +877,7 @@ impl File {
             speaker_rates: station.speaker_rates,
             keys: station.keys,
             power_off_ms: station.power_off_ms,
+            ui: station.ui,
             codec: station.codec,
             adc: station.adc.map(|a| crate::AdcTuning {
                 mic_db: a.mic_db,

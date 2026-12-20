@@ -34,6 +34,15 @@ pub enum Keys {
     /// Two keys: BOOT reported as [`crate::Key::A`], PWR as
     /// [`crate::Key::B`] (the Waveshare e-paper board).
     Two,
+    /// One key (BOOT), reported as [`crate::Key::A`].
+    One,
+    /// Three keys beside the screen, without labels on the glass: the navigation key (BOOT)
+    /// is [`crate::Key::A`], the others [`crate::Key::B`] and [`crate::Key::C`].
+    Three,
+    /// A rotary knob that can be pushed: a step anticlockwise arrives as a click (press and
+    /// release) of [`crate::Key::A`], a step clockwise of [`crate::Key::C`], the push as
+    /// [`crate::Key::B`].
+    Knob,
 }
 
 /// What a frontend needs to know about the board.
@@ -97,6 +106,16 @@ impl ScreenDesc {
             keys: Keys::None,
             full_duplex: true,
         }
+    }
+
+    /// The glass is round: content keeps inside the inscribed circle.
+    pub const fn round(&self) -> bool {
+        let short = if self.width < self.height {
+            self.width
+        } else {
+            self.height
+        };
+        self.corner_radius > 0 && self.corner_radius * 2 >= short
     }
 
     /// The whole screen.

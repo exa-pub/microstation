@@ -7,36 +7,45 @@
   sequence, and cfg flags that pick one module per function in `firmware/src/assemble`.
   Static dispatch; unused drivers are not linked.
 - What data cannot say lives in `boards/<id>/quirks.rs`. Most boards should have none.
-- The UI profile follows the screen's and the input's class, never the board's id.
+- The UI profile follows the screen's and the input's class, never the board's id;
+  `[station] ui` names it where the class does not say it.
 
 ## Two halves
 
-**The wiring** is m5emu's, whose catalog is the source of truth for the boards: `[chip]`
-and `[wiring]` have the schema of its `device.toml` (m5emu `docs/wiring.md`), the keys the
-firmware reads, same names, same line syntax. `[board]` adds the vendor, the m5emu id and
-the look's `touch` range.
+**The wiring** is m5emu's, the boards' source of truth: `[chip]` and `[wiring]` have its
+`device.toml` schema (m5emu `docs/wiring.md`), the keys the firmware reads. `[board]` adds
+the vendor, the m5emu id and the look's `touch` range.
 
 - `tools/boarddesc/m5emu.py import` drafts a board from `m5emu --wiring`; `verify` compares
   a board with m5emu's and runs in `tests/boards.py`. A conflict fails; what one side
   lacks is a note.
-- Lines are compared by what they come to. A board may name a line m5emu writes in place,
-  or split a conjunction (`speaker = all of the supply and the enable`) into the lines the
-  firmware switches: the firmware switches named lines only.
+- Lines are compared by what they come to: a board may name a line m5emu writes in place,
+  or split m5emu's `all` into the lines the firmware switches (named lines only).
 - A named line on a SoC pin is an output set up at power-up; one written in place on a part
   is that part's driver's pin. Lines the firmware cannot switch (`pmic.on`, a hook's output)
   are fine until something it uses names them.
 
-**MicroStation's choices** are in `[station]`: the id, the name, the audio rates, the console,
-how each bus runs (`[station.bus]`: port, clock), the roles (`screen.part`, `input.touch`,
-`audio.codec`/`mic`/`speaker`, `power.pmic`), the power-up sequence, the panel set-up
-(mirroring, BGR, inversion, offset), the ES7210's slots and microphone inputs, key roles and
-tuning measured on the board. The caps derive from both halves: a part of kind `rtc` gives
-`rtc: true`, three touch keys `KeyClass::Abc`.
+**MicroStation's choices** are in `[station]`: id, name, audio rates, console, how each bus
+runs (`[station.bus]`), the roles (`screen.part`, `input.touch`, `audio.*`, `power.pmic`),
+the power-up sequence, the panel set-up, the ES7210's slots and microphone inputs, key roles,
+the UI profile where needed, tuning measured on the board. The caps derive from both halves
+(a part of kind `rtc` gives `rtc: true`, one key without touch `KeyClass::One`). `echo_ref`:
+`codec-internal`, `board-loopback` (the speaker's signal on a microphone input), `dsp`,
+`software-only`, `none`.
+
+The runtime:
+
+- Lines on parts go over I2C; only the PMICs and expanders a board uses are linked. An
+  expander is set up, outputs off, before its first line in `up`.
+- A SoC line starts at its first level in `up`; later steps run in order.
+- Backlight: a SoC pin is PWM, a PMIC rail its voltage (`backlight_mv`), an expander's `pwm`
+  its duty, any other line on/off.
+- A GT911's INT holds its `address`'s level through `up`, whose reset straps the address.
 
 ## Why
 
-- One description, read by the emulator and the firmware, instead of two that drift. The
-  build does not need m5emu: the copy is checked, not generated, at build time.
+- One description for the emulator and the firmware instead of two that drift; the build
+  does not need m5emu (the copy is checked, not generated).
 - Roles stay explicit: a board's wiring may hold parts the firmware does not drive yet.
 - Register-level power-up keeps the bytes on the bus exactly as measured; a semantic rail
   table would lose the order the vendor's sequence depends on.
