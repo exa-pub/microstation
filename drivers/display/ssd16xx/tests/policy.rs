@@ -1,6 +1,6 @@
 //! The refresh policy under a simulated clock.
 
-use ssd1681::policy::{
+use ssd16xx::policy::{
     Decision, IdleAction, PolicyConfig, RefreshKind, RefreshPolicy, IDLE_QUIET_MS,
 };
 

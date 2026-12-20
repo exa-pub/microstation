@@ -3,27 +3,29 @@
 //! Reference: `02_Example/ESP-IDF/V2/11_FactoryProgram/components/port_bsp/port_display.cpp` of
 //! `github.com/waveshareteam/ESP32-S3-ePaper-1.54` at commit `16ab0e8` (the functions are
 //! quoted by name and line). Where this crate deliberately differs (D1–D3 in
-//! `src/epd/ssd1681.rs`), the test states the difference as an explicit edit of the vendor's
+//! `src/epd/ssd16xx.rs`), the test states the difference as an explicit edit of the vendor's
 //! sequence, so the vendor's bytes stay visible.
 
 mod common;
 
-use ssd1681::convert::{pack_window, Mono, Rotation, Window};
-use ssd1681::epd::lut::{LUT_FULL, LUT_PARTIAL};
-use ssd1681::epd::{Error, Ram, Ssd1681, Stage, Timeouts};
 use common::Step::{self, Cmd, Delay, Rst, WaitBusy};
 use common::{block_on, Frame, Sim, BLACK, WHITE};
+use ssd16xx::convert::{pack_window, Mono, Rotation, Window};
+use ssd16xx::epd::lut::{LUT_FULL, LUT_PARTIAL};
+use ssd16xx::epd::{Error, Ram, Ssd16xx, Stage, Timeouts};
+use ssd16xx::SSD1681_200X200;
 
 type Epd =
-    Ssd1681<common::SimSpi, common::SimDc, common::SimRst, common::SimBusy, common::SimDelay>;
+    Ssd16xx<common::SimSpi, common::SimDc, common::SimRst, common::SimBusy, common::SimDelay>;
 
 fn epd(sim: &Sim) -> Epd {
-    Ssd1681::new(
+    Ssd16xx::new(
         sim.spi(),
         sim.dc(),
         sim.rst(),
         sim.busy(),
         sim.delay(),
+        &SSD1681_200X200,
         Timeouts::DEFAULT,
     )
 }
@@ -264,7 +266,7 @@ fn base_image_is_the_vendor_sequence_plus_window_selection() {
         e.init_full().await.unwrap();
         sim.take_log();
         for ram in [Ram::New, Ram::Old] {
-            e.write_ram(ram, Window::FULL, |py, out| {
+            e.write_ram(ram, common::FULL, |py, out| {
                 out.copy_from_slice(&bits[py as usize * 25..py as usize * 25 + 25])
             })
             .await
@@ -298,7 +300,7 @@ fn partial_update_is_the_vendor_sequence_plus_window_selection() {
     block_on(async {
         e.init_full().await.unwrap();
         for ram in [Ram::New, Ram::Old] {
-            e.write_ram(ram, Window::FULL, |py, out| {
+            e.write_ram(ram, common::FULL, |py, out| {
                 out.copy_from_slice(&base[py as usize * 25..py as usize * 25 + 25])
             })
             .await
@@ -307,7 +309,7 @@ fn partial_update_is_the_vendor_sequence_plus_window_selection() {
         e.update_full().await.unwrap();
         e.init_partial(true).await.unwrap();
         sim.take_log();
-        e.write_ram(Ram::New, Window::FULL, |py, out| {
+        e.write_ram(Ram::New, common::FULL, |py, out| {
             out.copy_from_slice(&next[py as usize * 25..py as usize * 25 + 25])
         })
         .await
@@ -370,7 +372,7 @@ fn ram_data_goes_out_in_strips_of_whole_rows() {
         e.init_partial(true).await.unwrap();
         sim.take_log();
         sim.0.borrow_mut().spi_transactions = 0;
-        e.write_ram(Ram::New, Window::FULL, |_, out| out.fill(0xFF))
+        e.write_ram(Ram::New, common::FULL, |_, out| out.fill(0xFF))
             .await
             .unwrap();
     });
@@ -432,7 +434,7 @@ fn stay_on_update_and_power_off_bytes() {
     let mut e = epd(&sim);
     block_on(async {
         e.init_partial(true).await.unwrap();
-        e.write_ram(Ram::New, Window::FULL, |_, o| o.fill(0xFF))
+        e.write_ram(Ram::New, common::FULL, |_, o| o.fill(0xFF))
             .await
             .unwrap();
         sim.take_log();
@@ -479,10 +481,10 @@ fn a_refresh_that_hangs_times_out_in_its_own_stage() {
     let mut e = epd(&sim);
     block_on(async {
         e.init_full().await.unwrap();
-        e.write_ram(Ram::New, Window::FULL, |_, o| o.fill(0xFF))
+        e.write_ram(Ram::New, common::FULL, |_, o| o.fill(0xFF))
             .await
             .unwrap();
-        e.write_ram(Ram::Old, Window::FULL, |_, o| o.fill(0xFF))
+        e.write_ram(Ram::Old, common::FULL, |_, o| o.fill(0xFF))
             .await
             .unwrap();
     });
@@ -522,7 +524,7 @@ fn full_refresh_and_partial_refresh_use_their_own_waveforms() {
     let mut e = epd(&sim);
     block_on(async {
         e.init_full().await.unwrap();
-        e.write_ram(Ram::New, Window::FULL, |_, o| o.fill(0xFF))
+        e.write_ram(Ram::New, common::FULL, |_, o| o.fill(0xFF))
             .await
             .unwrap();
         e.update_partial(false).await.unwrap(); // wrong on purpose
@@ -547,14 +549,7 @@ fn conversion_feeds_the_driver_row_by_row() {
         e.init_partial(true).await.unwrap();
         sim.take_log();
         e.write_ram(Ram::New, w, |py, out| {
-            ssd1681::convert::pack_row(
-                &view,
-                Rotation::R0,
-                Mono::Bayer4,
-                py,
-                w.xb0 as usize,
-                out,
-            )
+            ssd16xx::convert::pack_row(&view, Rotation::R0, Mono::Bayer4, py, w.xb0 as usize, out)
         })
         .await
         .unwrap();
@@ -649,7 +644,7 @@ fn why_d1_the_vendor_flow_leaves_the_old_plane_upside_down() {
     block_on(async {
         e.init_full().await.unwrap();
         for ram in [Ram::New, Ram::Old] {
-            e.write_ram(ram, Window::FULL, |py, out| {
+            e.write_ram(ram, common::FULL, |py, out| {
                 out.copy_from_slice(&bits[py as usize * 25..py as usize * 25 + 25])
             })
             .await
@@ -657,7 +652,7 @@ fn why_d1_the_vendor_flow_leaves_the_old_plane_upside_down() {
         }
         e.update_full().await.unwrap();
         e.init_partial(true).await.unwrap();
-        e.write_ram(Ram::New, Window::FULL, |py, out| {
+        e.write_ram(Ram::New, common::FULL, |py, out| {
             out.copy_from_slice(&bits[py as usize * 25..py as usize * 25 + 25])
         })
         .await
@@ -698,7 +693,7 @@ fn why_d1_a_missed_pixel_in_the_vendor_flow() {
     block_on(async {
         e.init_full().await.unwrap();
         for ram in [Ram::New, Ram::Old] {
-            e.write_ram(ram, Window::FULL, |py, out| {
+            e.write_ram(ram, common::FULL, |py, out| {
                 out.copy_from_slice(&base[py as usize * 25..py as usize * 25 + 25])
             })
             .await
@@ -706,7 +701,7 @@ fn why_d1_a_missed_pixel_in_the_vendor_flow() {
         }
         e.update_full().await.unwrap();
         e.init_partial(true).await.unwrap();
-        e.write_ram(Ram::New, Window::FULL, |py, out| {
+        e.write_ram(Ram::New, common::FULL, |py, out| {
             out.copy_from_slice(&next[py as usize * 25..py as usize * 25 + 25])
         })
         .await

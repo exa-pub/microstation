@@ -1,0 +1,13 @@
+[package]
+name = "st7305"
+version = "0.1.0"
+edition = "2021"
+description = "Sitronix ST7305 reflective monochrome LCD on a 4-wire SPI bus: the vendor set-up built at compile time, windows in its 12 x 2 pixel units from a 1-bit framebuffer; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

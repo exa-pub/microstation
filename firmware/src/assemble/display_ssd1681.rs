@@ -1,6 +1,6 @@
 //! The e-paper panel as the station's `Display`, and the crash screen.
 //!
-//! `ssd1681::Panel` does the work: it converts the dirty area of the RGB565 framebuffer
+//! `ssd16xx::Panel` does the work: it converts the dirty area of the RGB565 framebuffer
 //! to 1-bit rows, chooses between a partial and a full refresh (its refresh policy: the first
 //! picture, every 24th update and after 15 minutes of partial updates are full ones) and returns
 //! when the picture is on the glass, which is the contract of `Display::flush`. The frontend's
@@ -17,7 +17,7 @@ use esp_hal::{
     time::Rate,
 };
 use halbus::{BlockingDelay, BlockingSpiBus, SpiWithCs, block_on};
-use ssd1681::{
+use ssd16xx::{
     BeBytes,
     convert::{Mono, Rgb565Frame},
     panel::{Panel as EpdPanel, PanelConfig},
@@ -78,7 +78,7 @@ pub(super) async fn init(
             rst,
             busy,
             Delay,
-            PanelConfig::default(),
+            PanelConfig::new(&ssd16xx::SSD1681_200X200),
         ),
         fb: FrameBuf::new(W, H),
         _supply: supply,
@@ -240,7 +240,7 @@ pub fn crash_screen(title: &str, text: &str) {
         BlockingDelay(esp_hal::delay::Delay::new()),
         PanelConfig {
             mono: Mono::UI,
-            ..PanelConfig::default()
+            ..PanelConfig::new(&ssd16xx::SSD1681_200X200)
         },
     );
     let mut bits = Bits([0xFF; W * H / 8]);

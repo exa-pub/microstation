@@ -4,12 +4,12 @@
 
 mod common;
 
-use ssd1681::convert::{Mono, Rotation, Window};
-use ssd1681::epd::{Error, Stage};
-use ssd1681::panel::{OldRam, Panel, PanelConfig, PanelError, PartialPower};
-use ssd1681::policy::{IdleAction, PolicyConfig, RefreshKind};
-use ssd1681::{BeBytes, FlushReport};
 use common::{block_on, Frame, PingPong, Rng, Sim, UpdateKind, BLACK, WHITE};
+use ssd16xx::convert::{Mono, Rotation};
+use ssd16xx::epd::{Error, Stage};
+use ssd16xx::panel::{OldRam, Panel, PanelConfig, PanelError, PartialPower};
+use ssd16xx::policy::{IdleAction, PolicyConfig, RefreshKind};
+use ssd16xx::{BeBytes, FlushReport};
 
 type P = Panel<common::SimSpi, common::SimDc, common::SimRst, common::SimBusy, common::SimDelay>;
 
@@ -41,7 +41,7 @@ fn random_walk(pp: PingPong, old_ram: OldRam, rotation: Rotation, mono: Mono, se
             full_after_partials: 7,
             ..PolicyConfig::DEFAULT
         },
-        ..PanelConfig::default()
+        ..common::CFG
     };
     let mut p = panel(&sim, cfg);
     let mut rng = Rng(seed);
@@ -154,13 +154,13 @@ fn glass_follows_the_frame_explicit_old_plane() {
 #[test]
 fn first_flush_is_a_full_refresh_and_leaves_the_booster_off() {
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let mut f = Frame::filled(WHITE);
     f.fill_rect(0, 0, 100, 10, BLACK);
     // only a small rectangle is "dirty", but there is no base image yet
     let rep = flush(&mut p, &sim, &f, &[(0, 0, 100, 10)]);
     assert_eq!(rep.kind, Some(RefreshKind::Full));
-    assert_eq!(rep.window, Some(Window::FULL));
+    assert_eq!(rep.window, Some(common::FULL));
     assert_eq!(sim.glass_bytes(), f.expected(Rotation::R0, Mono::Bayer4));
     assert!(!sim.0.borrow().analog_on());
     assert!(!p.policy().analog_on());
@@ -175,7 +175,7 @@ fn a_small_change_sends_a_small_window() {
         &sim,
         PanelConfig {
             mono: Mono::UI,
-            ..PanelConfig::default()
+            ..common::CFG
         },
     );
     let mut f = Frame::filled(WHITE);
@@ -220,7 +220,7 @@ fn explicit_strategy_writes_only_its_own_window_twice() {
         PanelConfig {
             mono: Mono::UI,
             old_ram: OldRam::Explicit,
-            ..PanelConfig::default()
+            ..common::CFG
         },
     );
     let mut f = Frame::filled(WHITE);
@@ -252,7 +252,7 @@ fn unchanged_pixels_are_not_driven() {
     // Redrawing the same content (a "dirty" rectangle whose pixels did not change) must not
     // drive anything: this is what keeps partial updates from wearing on static areas.
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let mut f = Frame::filled(WHITE);
     f.fill_rect(20, 20, 100, 100, BLACK);
     flush(&mut p, &sim, &f, &[(0, 0, 200, 200)]);
@@ -275,7 +275,7 @@ fn every_nth_update_is_full_and_time_forces_one_too() {
             full_after_ms: 60_000,
             ..PolicyConfig::DEFAULT
         },
-        ..PanelConfig::default()
+        ..common::CFG
     };
     let mut p = panel(&sim, cfg);
     let mut f = Frame::filled(WHITE);
@@ -308,7 +308,7 @@ fn partial_updates_are_paced() {
             min_partial_gap_ms: 400,
             ..PolicyConfig::DEFAULT
         },
-        ..PanelConfig::default()
+        ..common::CFG
     };
     let mut p = panel(&sim, cfg);
     let mut f = Frame::filled(WHITE);
@@ -343,7 +343,7 @@ fn partial_updates_are_paced() {
 
 #[test]
 fn reported_times_match_the_clock_and_the_estimates() {
-    use ssd1681::epd::timing;
+    use ssd16xx::epd::timing;
     let sim = Sim::new();
     let mut p = panel(
         &sim,
@@ -352,7 +352,7 @@ fn reported_times_match_the_clock_and_the_estimates() {
                 min_partial_gap_ms: 0,
                 ..PolicyConfig::DEFAULT
             },
-            ..PanelConfig::default()
+            ..common::CFG
         },
     );
     let mut f = Frame::filled(WHITE);
@@ -391,7 +391,7 @@ fn stay_on_mode_is_faster_and_housekeeping_switches_the_booster_off() {
             analog_off_after_ms: 2_000,
             ..PolicyConfig::DEFAULT
         },
-        ..PanelConfig::default()
+        ..common::CFG
     };
     let mut p = panel(&sim, cfg);
     let mut f = Frame::filled(WHITE);
@@ -436,7 +436,7 @@ fn idle_cleanup_runs_a_full_refresh_when_configured() {
             idle_full_min_partials: 3,
             ..PolicyConfig::DEFAULT
         },
-        ..PanelConfig::default()
+        ..common::CFG
     };
     let mut p = panel(&sim, cfg);
     let mut f = Frame::filled(WHITE);
@@ -468,7 +468,7 @@ fn idle_cleanup_runs_a_full_refresh_when_configured() {
 #[test]
 fn sleep_then_wake_with_a_full_refresh() {
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let mut f = Frame::filled(WHITE);
     flush(&mut p, &sim, &f, &[(0, 0, 200, 200)]);
     f.fill_rect(0, 0, 30, 30, BLACK);
@@ -490,7 +490,7 @@ fn sleep_then_wake_with_a_full_refresh() {
 #[test]
 fn power_cut_and_return() {
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let mut f = Frame::filled(WHITE);
     f.fill_rect(0, 0, 30, 30, BLACK);
     flush(&mut p, &sim, &f, &[(0, 0, 200, 200)]);
@@ -511,7 +511,7 @@ fn power_cut_and_return() {
 fn power_cut_preparation_parks_the_pins_even_if_the_panel_is_already_dead() {
     let sim = Sim::new();
     sim.0.borrow_mut().set_power(false);
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     // BUSY reads high on an unpowered panel: the sleep command cannot be sent ...
     assert_eq!(
         block_on(p.prepare_power_cut()),
@@ -524,7 +524,7 @@ fn power_cut_preparation_parks_the_pins_even_if_the_panel_is_already_dead() {
 #[test]
 fn an_error_makes_the_next_flush_start_over() {
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let mut f = Frame::filled(WHITE);
     flush(&mut p, &sim, &f, &[(0, 0, 200, 200)]);
     f.fill_rect(0, 0, 30, 30, BLACK);
@@ -562,7 +562,7 @@ fn an_error_makes_the_next_flush_start_over() {
 #[test]
 fn nothing_dirty_nothing_sent() {
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let f = Frame::filled(WHITE);
     assert_eq!(flush(&mut p, &sim, &f, &[]), FlushReport::NOTHING);
     assert_eq!(
@@ -580,9 +580,9 @@ fn nothing_dirty_nothing_sent() {
 #[test]
 fn wrong_frame_size_is_refused() {
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     let data = vec![0u16; 320 * 240];
-    let view = ssd1681::Words::new(&data, 320, 240).unwrap();
+    let view = ssd16xx::Words::new(&data, 320, 240).unwrap();
     assert_eq!(
         block_on(p.flush(&view, [(0, 0, 10, 10)], 0)),
         Err(PanelError::FrameSize)
@@ -608,7 +608,7 @@ fn rotation_puts_the_logical_origin_in_the_right_corner() {
             PanelConfig {
                 rotation: rot,
                 mono: Mono::UI,
-                ..PanelConfig::default()
+                ..common::CFG
             },
         );
         let mut f = Frame::filled(WHITE);
@@ -631,7 +631,7 @@ fn rotated_dirty_rectangles_update_the_right_place() {
         PanelConfig {
             rotation: Rotation::R90,
             mono: Mono::UI,
-            ..PanelConfig::default()
+            ..common::CFG
         },
     );
     let mut f = Frame::filled(WHITE);
@@ -654,7 +654,7 @@ fn the_firmware_framebuffer_layout_gives_the_same_picture() {
     let be: Vec<u8> = f.0.iter().flat_map(|p| p.to_be_bytes()).collect();
     let view = BeBytes::new(&be, 200, 200).unwrap();
     let sim = Sim::new();
-    let mut p = panel(&sim, PanelConfig::default());
+    let mut p = panel(&sim, common::CFG);
     block_on(p.flush(&view, [(0, 0, 200, 200)], 0)).unwrap();
     assert_eq!(sim.glass_bytes(), f.expected(Rotation::R0, Mono::Bayer4));
 }
@@ -696,7 +696,7 @@ fn works_through_the_blocking_adapters() {
         sim.rst(),
         sim.busy(),
         BlockingDelay(Delay(sim.delay())),
-        PanelConfig::default(),
+        common::CFG,
     );
     let mut f = Frame::filled(WHITE);
     f.fill_rect(30, 30, 140, 20, BLACK);

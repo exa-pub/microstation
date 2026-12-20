@@ -3327,7 +3327,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 
 [[package]]
-name = "ssd1681"
+name = "ssd16xx"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
@@ -3432,7 +3432,7 @@ dependencies = [
  "rtos-trace",
  "sequential-storage",
  "sonic",
- "ssd1681",
+ "ssd16xx",
  "static_cell",
  "station",
  "tinyrlibc",

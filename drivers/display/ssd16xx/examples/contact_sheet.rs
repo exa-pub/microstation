@@ -8,7 +8,7 @@
 //! The frontend crate is not linked: its snapshots are read as files, so this tool keeps working
 //! while the frontend changes.
 //!
-//! Output (default `.target/artifacts/ssd1681-contact-sheet.png` in the repository): for every screen the picture
+//! Output (default `.target/artifacts/ssd16xx-contact-sheet.png` in the repository): for every screen the picture
 //! after `Mono::Bayer4` (the crate's default), in a grid; below, a test card (grey ramps, colour
 //! bars, a photo-like gradient) under all four quantisation modes.
 
@@ -17,8 +17,8 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use ssd1681::convert::{pack_window, Mono, Rotation, Window, FRAME_BYTES};
-use ssd1681::Words;
+use ssd16xx::convert::{pack_window, Mono, Rotation};
+use ssd16xx::Words;
 
 const CELL: usize = 200;
 const GAP: usize = 6;
@@ -27,8 +27,8 @@ const BG: u8 = 0x70;
 
 fn mono_of(rgb565: &[u16], mono: Mono) -> Vec<u8> {
     let view = Words::new(rgb565, 200, 200).unwrap();
-    let mut bits = vec![0u8; FRAME_BYTES];
-    pack_window(&view, Rotation::R0, mono, Window::FULL, &mut bits);
+    let mut bits = vec![0u8; common::FRAME_BYTES];
+    pack_window(&view, Rotation::R0, mono, common::FULL, &mut bits);
     bits
 }
 
@@ -51,7 +51,7 @@ fn main() {
     let out = args
         .next()
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join(".target/artifacts/ssd1681-contact-sheet.png"));
+        .unwrap_or_else(|| root.join(".target/artifacts/ssd16xx-contact-sheet.png"));
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).unwrap();
     }

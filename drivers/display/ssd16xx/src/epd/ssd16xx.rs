@@ -1,8 +1,11 @@
-//! SSD1681 driver: the vendor's sequences as small async steps, generic over `embedded-hal` 1.0.
+//! The SSD16xx driver: the vendor's sequences as small async steps, generic over `embedded-hal`
+//! 1.0, the part and its glass given as data ([`super::Spec`]). The steps are the SSD1681's; the
+//! other parts differ only in what the spec holds.
 //!
-//! The reference is the factory program of Waveshare's ESP32-S3-ePaper-1.54, `port_display.cpp`
-//! (`github.com/waveshareteam/ESP32-S3-ePaper-1.54`, commit `16ab0e8`); the line numbers in the
-//! comments below point into that file.
+//! For the SSD1681 the reference is the factory program of Waveshare's ESP32-S3-ePaper-1.54,
+//! `port_display.cpp` (`github.com/waveshareteam/ESP32-S3-ePaper-1.54`, commit `16ab0e8`); the
+//! line numbers in the comments below point into that file. The other parts' sources and
+//! differences are in [`super::spec`].
 //! `tests/epd_sequences.rs` replays every sequence against a mock bus and compares it byte for
 //! byte with a transcription of the vendor code.
 //!
@@ -15,7 +18,9 @@
 //!   stored at *different RAM addresses* in the two modes. The vendor never notices because its
 //!   base image is blank. This driver always shows real content with a full refresh and then
 //!   continues with partial updates against it, so it uses the power-on orientation in both
-//!   modes (`0x01: C7 00 00`, `0x11: 03`, windows counted upwards).
+//!   modes (`0x01: C7 00 00`, `0x11: 03`, windows counted upwards). A glass whose first gate
+//!   line is at the bottom ([`Spec::flip_y`]) gets the same treatment upside down: Y
+//!   decrementing from the last row in both modes.
 //! * **D2 — no command while BUSY.** The vendor sends the address-counter commands right after
 //!   master activation and only then waits (lines 239–242). The panel datasheet (note 1.5-4)
 //!   forbids commands while BUSY is high; this driver waits first.
@@ -30,8 +35,8 @@ use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal_async::delay::DelayNs;
 use embedded_hal_async::spi::SpiDevice;
 
-use super::lut::{Lut, LUT_FULL, LUT_PARTIAL, LUT_REGISTER_LEN};
-use super::{cmd, seq};
+use super::cmd;
+use super::spec::{c, Cmd, OldPicture, Spec};
 use crate::convert::Window;
 
 /// Which wait ran out of time.
@@ -141,12 +146,13 @@ pub const DISPLAY_OPTION_PING_PONG: [u8; 10] =
 /// The same register with ping-pong off (the power-on value).
 pub const DISPLAY_OPTION_PLAIN: [u8; 10] = [0x00; 10];
 
-/// The controller on its bus.
+/// The controller on its bus, the part and glass as `spec` says.
 ///
 /// * `SPI`: the panel as an SPI device (mode 0, MSB first, ≤ 20 MHz; the device owns CS).
 /// * `DC`: data/command, `RST`: reset (active low), `BUSY`: input, high = busy.
 /// * `D`: a delay source.
-pub struct Ssd1681<SPI, DC, RST, BUSY, D> {
+pub struct Ssd16xx<SPI, DC, RST, BUSY, D> {
+    spec: &'static Spec,
     spi: SPI,
     dc: DC,
     rst: RST,
@@ -158,7 +164,7 @@ pub struct Ssd1681<SPI, DC, RST, BUSY, D> {
 
 type Res<T, SPI> = Result<T, Error<<SPI as embedded_hal_async::spi::ErrorType>::Error>>;
 
-impl<SPI, DC, RST, BUSY, D> Ssd1681<SPI, DC, RST, BUSY, D>
+impl<SPI, DC, RST, BUSY, D> Ssd16xx<SPI, DC, RST, BUSY, D>
 where
     SPI: SpiDevice,
     DC: OutputPin,
@@ -167,8 +173,17 @@ where
     D: DelayNs,
 {
     /// Take the bus and pins. Nothing is sent; RST is left as it is.
-    pub fn new(spi: SPI, dc: DC, rst: RST, busy: BUSY, delay: D, timeouts: Timeouts) -> Self {
+    pub fn new(
+        spi: SPI,
+        dc: DC,
+        rst: RST,
+        busy: BUSY,
+        delay: D,
+        spec: &'static Spec,
+        timeouts: Timeouts,
+    ) -> Self {
         Self {
+            spec,
             spi,
             dc,
             rst,
@@ -182,6 +197,11 @@ where
     /// Give the bus and pins back.
     pub fn release(self) -> (SPI, DC, RST, BUSY, D) {
         (self.spi, self.dc, self.rst, self.busy, self.delay)
+    }
+
+    /// The part and glass.
+    pub fn spec(&self) -> &'static Spec {
+        self.spec
     }
 
     /// The time-outs in use.
@@ -237,9 +257,12 @@ where
         self.spi.write(d).await.map_err(Error::Spi)
     }
 
-    /// A command with its parameters.
+    /// A command with its parameters (none: the command alone).
     pub async fn command_data(&mut self, c: u8, d: &[u8]) -> Res<(), SPI> {
         self.command(c).await?;
+        if d.is_empty() {
+            return Ok(());
+        }
         self.data(d).await
     }
 
@@ -255,17 +278,25 @@ where
         Ok(())
     }
 
-    /// Load a waveform record: LUT register, end option, gate and source voltages, VCOM
-    /// (`EPD_SetLut`, `port_display.cpp`:175–193).
-    pub async fn load_lut(&mut self, lut: &Lut) -> Res<(), SPI> {
-        self.command_data(cmd::WRITE_LUT, &lut[..LUT_REGISTER_LEN])
-            .await?;
-        self.wait_idle(Stage::LutWrite, self.t.short_ms).await?;
-        self.command_data(cmd::END_OPTION, &lut[153..154]).await?;
-        self.command_data(cmd::GATE_VOLTAGE, &lut[154..155]).await?;
-        self.command_data(cmd::SOURCE_VOLTAGE, &lut[155..158])
-            .await?;
-        self.command_data(cmd::VCOM, &lut[158..159]).await
+    /// Send a table: each command, then its wait for BUSY if it has one.
+    pub async fn run(&mut self, table: &[Cmd<'_>]) -> Res<(), SPI> {
+        for c in table {
+            self.command_data(c.cmd, c.data).await?;
+            if let Some(stage) = c.wait {
+                self.wait_idle(stage, self.t.short_ms).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Driver output control (gate count from the glass) and the data entry mode; the spec's
+    /// registers follow.
+    fn registers(&self) -> [Cmd<'static>; 2] {
+        let spec = self.spec;
+        [
+            c(cmd::DRIVER_OUTPUT, &spec.driver_output),
+            c(cmd::DATA_ENTRY, core::slice::from_ref(&spec.data_entry)),
+        ]
     }
 
     /// Reset and configure for a full refresh (`EPD_Init`, `port_display.cpp`:209–245, with the
@@ -274,23 +305,20 @@ where
     pub async fn init_full(&mut self) -> Res<(), SPI> {
         self.hw_reset().await?;
         self.wait_idle(Stage::Reset, self.t.short_ms).await?;
-        self.command(cmd::SW_RESET).await?;
-        self.wait_idle(Stage::SwReset, self.t.short_ms).await?;
-        // 200 gate lines, normal scan direction (vendor: C7 00 01, see D1)
-        self.command_data(cmd::DRIVER_OUTPUT, &[0xC7, 0x00, 0x00])
-            .await?;
-        // X and Y increment (vendor: 01, see D1)
-        self.command_data(cmd::DATA_ENTRY, &[0x03]).await?;
-        self.set_window_registers(Window::FULL).await?;
-        self.command_data(cmd::BORDER, &[0x01]).await?;
-        self.command_data(cmd::TEMP_SENSOR, &[0x80]).await?;
-        self.command_data(cmd::UPDATE_CTRL2, &[seq::LOAD_TEMP_AND_LUT])
-            .await?;
-        self.command(cmd::MASTER_ACTIVATE).await?;
-        // vendor sets the address counter before waiting (D2)
-        self.wait_idle(Stage::LoadWaveform, self.t.short_ms).await?;
-        self.set_counter(Window::FULL).await?;
-        self.load_lut(&LUT_FULL).await
+        if self.spec.sw_reset {
+            self.command(cmd::SW_RESET).await?;
+            self.wait_idle(Stage::SwReset, self.t.short_ms).await?;
+        }
+        self.run(&self.registers()).await?;
+        self.run(self.spec.setup).await?;
+        let window = WindowBytes::new(self.spec, Window::full(self.spec.glass));
+        let window = window.cmds();
+        self.run(&window[..2]).await?;
+        // (the SSD1681's: border, temperature, load the waveform; the vendor sets the address
+        // counter before waiting, D2)
+        self.run(self.spec.after_window).await?;
+        self.run(&window[2..]).await?;
+        self.run(self.spec.full_lut).await
     }
 
     /// Reset and configure for partial updates (`EPD_Init_Partial`,
@@ -298,41 +326,36 @@ where
     ///
     /// `ping_pong` selects the vendor's display option (the controller exchanges the RAM planes
     /// after each update) or the plain power-on value (the caller keeps the "old" plane current
-    /// itself).
+    /// itself); only a part with [`OldPicture::Selectable`] has the option.
     pub async fn init_partial(&mut self, ping_pong: bool) -> Res<(), SPI> {
         self.hw_reset().await?;
         self.wait_idle(Stage::Reset, self.t.short_ms).await?;
-        self.load_lut(&LUT_PARTIAL).await?;
-        let option = if ping_pong {
-            &DISPLAY_OPTION_PING_PONG
-        } else {
-            &DISPLAY_OPTION_PLAIN
-        };
-        self.command_data(cmd::DISPLAY_OPTION, option).await?;
+        if self.spec.partial_setup {
+            self.run(&self.registers()).await?;
+            self.run(self.spec.setup).await?;
+        }
+        self.run(self.spec.partial_lut).await?;
+        if self.spec.old_picture == OldPicture::Selectable {
+            let option = if ping_pong {
+                &DISPLAY_OPTION_PING_PONG
+            } else {
+                &DISPLAY_OPTION_PLAIN
+            };
+            self.command_data(cmd::DISPLAY_OPTION, option).await?;
+        }
         self.command_data(cmd::BORDER, &[0x80]).await?;
-        self.command_data(cmd::UPDATE_CTRL2, &[seq::POWER_ON])
+        self.command_data(cmd::UPDATE_CTRL2, &[self.spec.seq.power_on])
             .await?;
         self.command(cmd::MASTER_ACTIVATE).await?;
         self.wait_idle(Stage::PowerOn, self.t.short_ms).await?;
         Ok(())
     }
 
-    async fn set_window_registers(&mut self, w: Window) -> Res<(), SPI> {
-        self.command_data(cmd::RAM_X_RANGE, &[w.xb0, w.xb1]).await?;
-        self.command_data(cmd::RAM_Y_RANGE, &[w.y0, 0x00, w.y1, 0x00])
-            .await
-    }
-
-    async fn set_counter(&mut self, w: Window) -> Res<(), SPI> {
-        self.command_data(cmd::RAM_X_COUNTER, &[w.xb0]).await?;
-        self.command_data(cmd::RAM_Y_COUNTER, &[w.y0, 0x00]).await
-    }
-
     /// Select a RAM window and put the address counter on its first byte (X and Y incrementing,
     /// see D1 and D3).
     pub async fn set_window(&mut self, w: Window) -> Res<(), SPI> {
-        self.set_window_registers(w).await?;
-        self.set_counter(w).await
+        let w = WindowBytes::new(self.spec, w);
+        self.run(&w.cmds()).await
     }
 
     /// Fill a window of one RAM plane. `fill(row, out)` is called once per panel row of the
@@ -347,8 +370,8 @@ where
         let rb = window.row_bytes();
         let rows_per_strip = STRIP_BYTES / rb;
         let mut strip = [0u8; STRIP_BYTES];
-        let mut y = window.y0 as u16;
-        let end = window.y1 as u16 + 1;
+        let mut y = window.y0;
+        let end = window.y1 + 1;
         while y < end {
             let n = rows_per_strip.min((end - y) as usize);
             for (i, row) in strip[..n * rb].chunks_exact_mut(rb).enumerate() {
@@ -369,18 +392,18 @@ where
     /// Show the RAM with the full waveform (`EPD_TurnOnDisplay`, lines 195–200). Returns the time
     /// BUSY was high.
     pub async fn update_full(&mut self) -> Res<u32, SPI> {
-        self.activate(seq::DISPLAY_FULL, Stage::FullRefresh, self.t.full_ms)
+        self.activate(self.spec.seq.full, Stage::FullRefresh, self.t.full_ms)
             .await
     }
 
     /// Show the RAM with the partial waveform (`EPD_TurnOnDisplayPart`, lines 202–207). With
-    /// `stay_on` the DC/DC keeps running afterwards (see [`seq::DISPLAY_PARTIAL_STAY_ON`]).
+    /// `stay_on` the DC/DC keeps running afterwards (see [`super::seq::DISPLAY_PARTIAL_STAY_ON`]).
     /// Returns the time BUSY was high.
     pub async fn update_partial(&mut self, stay_on: bool) -> Res<u32, SPI> {
         let s = if stay_on {
-            seq::DISPLAY_PARTIAL_STAY_ON
+            self.spec.seq.partial_stay_on
         } else {
-            seq::DISPLAY_PARTIAL
+            self.spec.seq.partial
         };
         self.activate(s, Stage::PartialRefresh, self.t.partial_ms)
             .await
@@ -388,7 +411,7 @@ where
 
     /// Switch the DC/DC and the oscillator off (only needed after `update_partial(true)`).
     pub async fn power_off(&mut self) -> Res<u32, SPI> {
-        self.activate(seq::POWER_OFF, Stage::PowerOff, self.t.short_ms)
+        self.activate(self.spec.seq.power_off, Stage::PowerOff, self.t.short_ms)
             .await
     }
 
@@ -409,5 +432,49 @@ where
     pub fn park_pins(&mut self) -> Res<(), SPI> {
         self.rst.set_low().map_err(|_| Error::Pin)?;
         self.dc.set_low().map_err(|_| Error::Pin)
+    }
+}
+
+/// The parameters of the window commands (0x44, 0x45) and of the address counter (0x4E,
+/// 0x4F) for a window: X in bytes, or in pixels on a part that counts them; a flipped glass's
+/// rows counted from the end.
+struct WindowBytes {
+    x: [u8; 4],
+    nx: usize,
+    y: [u8; 4],
+}
+
+impl WindowBytes {
+    fn new(spec: &Spec, w: Window) -> Self {
+        let (x, nx) = if spec.x_pixels {
+            let [a, b] = (w.xb0 * 8).to_le_bytes();
+            let [c, d] = (w.xb1 * 8 + 7).to_le_bytes();
+            ([a, b, c, d], 4)
+        } else {
+            ([w.xb0 as u8, w.xb1 as u8, 0, 0], 2)
+        };
+        let (ys, ye) = if spec.flip_y {
+            let last = spec.glass.height - 1;
+            (last - w.y0, last - w.y1)
+        } else {
+            (w.y0, w.y1)
+        };
+        let [a, b] = ys.to_le_bytes();
+        let [c, d] = ye.to_le_bytes();
+        Self {
+            x,
+            nx,
+            y: [a, b, c, d],
+        }
+    }
+
+    /// RAM X and Y range, X and Y counter.
+    fn cmds(&self) -> [Cmd<'_>; 4] {
+        [
+            c(cmd::RAM_X_RANGE, &self.x[..self.nx]),
+            c(cmd::RAM_Y_RANGE, &self.y),
+            c(cmd::RAM_X_COUNTER, &self.x[..self.nx / 2]),
+            c(cmd::RAM_Y_COUNTER, &self.y[..2]),
+        ]
     }
 }

@@ -8,14 +8,14 @@
 //! What is checked: the paper theme only uses pure black and white, so the conversion must be
 //! lossless for these screens — and identical under the dithered modes, which is what allows a
 //! dithered mode to stay switched on for pictures without touching text. `cargo run --example
-//! contact_sheet` writes the converted screens to `.target/artifacts/ssd1681-contact-sheet.png`.
+//! contact_sheet` writes the converted screens to `.target/artifacts/ssd16xx-contact-sheet.png`.
 
 mod common;
 
-use ssd1681::convert::{pack_window, Mono, Rotation, Window, FRAME_BYTES};
-use ssd1681::panel::{Panel, PanelConfig};
-use ssd1681::Words;
 use common::{block_on, read_png_rgb, rgb565, Sim};
+use ssd16xx::convert::{pack_window, Mono, Rotation};
+use ssd16xx::panel::Panel;
+use ssd16xx::Words;
 
 fn snapshots() -> Vec<(String, Vec<u16>)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ui/epaper/snapshots");
@@ -43,8 +43,8 @@ fn snapshots() -> Vec<(String, Vec<u16>)> {
 
 fn convert(px: &[u16], mono: Mono) -> Vec<u8> {
     let view = Words::new(px, 200, 200).unwrap();
-    let mut bits = vec![0u8; FRAME_BYTES];
-    pack_window(&view, Rotation::R0, mono, Window::FULL, &mut bits);
+    let mut bits = vec![0u8; common::FRAME_BYTES];
+    pack_window(&view, Rotation::R0, mono, common::FULL, &mut bits);
     bits
 }
 
@@ -91,7 +91,7 @@ fn walking_through_the_ui_screens_on_the_simulated_panel() {
         sim.rst(),
         sim.busy(),
         sim.delay(),
-        PanelConfig::default(),
+        common::CFG,
     );
     let mut total_ms = 0u64;
     for (name, px) in &shots {

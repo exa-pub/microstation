@@ -1,8 +1,8 @@
 [package]
-name = "ssd1681"
+name = "ssd16xx"
 version = "0.1.0"
 edition = "2021"
-description = "SSD1681 e-paper (200x200, 1 bit): controller commands and waveforms, RGB565 to 1-bit conversion, the refresh policy, and the panel object on embedded-hal; no_std, no alloc"
+description = "Solomon Systech e-paper controllers (SSD1681, SSD1677, the SSD1608 class, SSD2683): commands and waveforms per part, RGB565 to 1-bit conversion, the refresh policy, and the panel object on embedded-hal; no_std, no alloc"
 license = "MIT"
 
 [dependencies]
@@ -11,6 +11,7 @@ embedded-hal-async = "1.0"
 
 [dev-dependencies]
 halbus = { path = "../../bus/halbus" }
+testkit = { path = "../../testkit" }
 png = "0.17"
 
 # The simulated panel pushes 40 000 pixels per refresh; optimise the tests a little.

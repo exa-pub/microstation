@@ -36,3 +36,6 @@ cst92xx = { path = "../touch/cst92xx" }
 spd2010 = { path = "../touch/spd2010" }
 axs15231b = { path = "../touch/axs15231b" }
 st77922 = { path = "../touch/st77922" }
+ssd1306 = { path = "../display/ssd1306" }
+st7305 = { path = "../display/st7305" }
+ssd16xx = { path = "../display/ssd16xx" }
