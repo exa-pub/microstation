@@ -1,8 +1,8 @@
 [package]
-name = "ili9342c"
+name = "es7210"
 version = "0.1.0"
 edition = "2021"
-description = "ILI9342C 320x240 TFT controller over SPI: init list, window and pixel writes; no_std, embedded-hal 1.0"
+description = "ES7210 four-channel microphone ADC on embedded-hal-async I2C: inputs, gains, I2S or TDM slots, MCLK ratio, mute, power-down; no_std"
 license = "MIT"
 
 [dependencies]

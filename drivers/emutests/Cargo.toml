@@ -4,6 +4,7 @@
 name = "emutests"
 version = "0.0.0"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [workspace]
@@ -16,6 +17,9 @@ esp-periph = { path = "../../.target/m5emu/crates/core/esp-periph" }
 [dev-dependencies]
 chips = { path = "../../.target/m5emu/crates/chips" }
 testkit = { path = "../testkit" }
+es7210 = { path = "../audio/es7210" }
+es8311 = { path = "../audio/es8311" }
+dcs-spi = { path = "../display/dcs-spi" }
 axp2101 = { path = "../power/axp2101" }
 tca9554 = { path = "../misc/tca9554" }
 ch32v003-io = { path = "../misc/ch32v003-io" }
@@ -23,6 +27,10 @@ cst816 = { path = "../touch/cst816" }
 gt911 = { path = "../touch/gt911" }
 tt21100 = { path = "../touch/tt21100" }
 ft6336u = { path = "../touch/ft6336u" }
+es8388 = { path = "../audio/es8388" }
+es8389 = { path = "../audio/es8389" }
+es7243e = { path = "../audio/es7243e" }
+tca9555 = { path = "../misc/tca9555" }
 dcs-qspi = { path = "../display/dcs-qspi" }
 cst92xx = { path = "../touch/cst92xx" }
 spd2010 = { path = "../touch/spd2010" }

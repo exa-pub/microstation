@@ -2,8 +2,13 @@
 //! `firmware/src/probe/callcap.rs`, which describes the layout), read and written here.
 //!
 //! A header of 32 bytes, then records of 20 bytes in the order they happened; a record of
-//! [`kind::AUDIO`] is followed by its samples, a microphone and a reference sample (i16) per
-//! pair.
+//! [`kind::AUDIO`] is followed by its frames of i16 samples. The header's byte 19 says how a
+//! frame is laid out ([`Header::echo_ref`]): 0 a microphone and a reference sample per frame
+//! (`codec-internal`, and every capture with the pair already split off, half duplex too), 1
+//! `board-loopback` with the frame's slots, the microphone's and the reference's slot in bytes
+//! 22, 23 and 24 (the frame as the board's ADC sends it).
+
+use callaudio::echoref::{EchoRef, Slots};
 
 /// Record kinds: the trace points' (`tracehook::kind`) and the capture's own.
 pub mod kind {
@@ -17,7 +22,7 @@ pub mod kind {
     pub const TURN: u8 = 25;
     /// Mute: a 1 on, 0 off.
     pub const MUTE: u8 = 26;
-    /// Microphone samples with the reference at the same moments: x pairs follow.
+    /// Microphone samples with the reference at the same moments: x frames follow.
     pub const AUDIO: u8 = 0xA0;
     /// The microphone stream was opened: a its rate.
     pub const MIC_OPEN: u8 = 0xA1;
@@ -39,6 +44,8 @@ pub struct Header {
     pub coupling_db: Option<i8>,
     pub uplink_level: bool,
     pub frame_ms: u16,
+    /// Where the microphone and the reference are in an audio record's frames.
+    pub echo_ref: EchoRef,
 }
 
 impl Header {
@@ -50,6 +57,7 @@ impl Header {
         coupling_db: None,
         uplink_level: true,
         frame_ms: 40,
+        echo_ref: EchoRef::CodecInternal,
     };
     /// The Core2's calls: in turns.
     pub const HALF: Header = Header {
@@ -60,11 +68,8 @@ impl Header {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rec {
-    Audio {
-        t_us: u32,
-        mic: Vec<i16>,
-        reference: Vec<i16>,
-    },
+    /// Frames as [`Header::echo_ref`] lays them out, interleaved.
+    Audio { t_us: u32, frames: Vec<i16> },
     Ev {
         t_us: u32,
         kind: u8,
@@ -95,6 +100,13 @@ impl Capture {
             return Err("not a call capture (no MSCALL01 header)".into());
         }
         let u32_at = |d: &[u8], i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
+        let echo_ref = match data[19] {
+            0 => EchoRef::CodecInternal,
+            1 => EchoRef::BoardLoopback(
+                Slots::new(data[22], data[23], data[24]).ok_or("a bad loopback frame layout")?,
+            ),
+            k => return Err(format!("unknown frame layout {k}")),
+        };
         let header = Header {
             mic_rate: u32_at(data, 8),
             speaker_rate: u32_at(data, 12),
@@ -102,7 +114,9 @@ impl Capture {
             coupling_db: Some(data[17] as i8).filter(|&c| c != i8::MIN),
             uplink_level: data[18] & 1 != 0,
             frame_ms: u16::from_le_bytes([data[20], data[21]]),
+            echo_ref,
         };
+        let slots = usize::from(echo_ref.slots().slots());
         let mut recs = Vec::new();
         let mut at = HEADER;
         // (a capture cut off inside its last record ends before it)
@@ -112,18 +126,16 @@ impl Capture {
             let x = u16::from_le_bytes([r[6], r[7]]);
             at += REC;
             if kind == kind::AUDIO {
-                let n = usize::from(x);
-                if at + n * 4 > data.len() {
+                let len = usize::from(x) * slots * 2;
+                if at + len > data.len() {
                     break;
                 }
-                let pairs = &data[at..at + n * 4];
-                at += n * 4;
-                let s = |i: usize| i16::from_le_bytes([pairs[i], pairs[i + 1]]);
-                recs.push(Rec::Audio {
-                    t_us,
-                    mic: (0..n).map(|k| s(4 * k)).collect(),
-                    reference: (0..n).map(|k| s(4 * k + 2)).collect(),
-                });
+                let frames = data[at..at + len]
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                    .collect();
+                at += len;
+                recs.push(Rec::Audio { t_us, frames });
             } else {
                 recs.push(Rec::Ev {
                     t_us,
@@ -148,21 +160,21 @@ impl Capture {
         out[17] = h.coupling_db.unwrap_or(i8::MIN) as u8;
         out[18] = u8::from(h.uplink_level);
         out[20..22].copy_from_slice(&h.frame_ms.to_le_bytes());
+        if let EchoRef::BoardLoopback(s) = h.echo_ref {
+            out[19] = 1;
+            out[22..25].copy_from_slice(&[s.slots(), s.mic(), s.reference()]);
+        }
+        let slots = usize::from(h.echo_ref.slots().slots());
         for rec in &self.recs {
             let mut r = [0u8; REC];
             match rec {
-                Rec::Audio {
-                    t_us,
-                    mic,
-                    reference,
-                } => {
+                Rec::Audio { t_us, frames } => {
                     r[0..4].copy_from_slice(&t_us.to_le_bytes());
                     r[4] = kind::AUDIO;
-                    r[6..8].copy_from_slice(&(mic.len() as u16).to_le_bytes());
+                    r[6..8].copy_from_slice(&((frames.len() / slots) as u16).to_le_bytes());
                     out.extend_from_slice(&r);
-                    for (m, x) in mic.iter().zip(reference) {
-                        out.extend_from_slice(&m.to_le_bytes());
-                        out.extend_from_slice(&x.to_le_bytes());
+                    for s in &frames[..frames.len() / slots * slots] {
+                        out.extend_from_slice(&s.to_le_bytes());
                     }
                 }
                 Rec::Ev {
@@ -186,12 +198,13 @@ impl Capture {
         out
     }
 
-    /// Microphone samples in all.
+    /// Microphone samples (frames) in all.
     pub fn mic_samples(&self) -> usize {
+        let slots = usize::from(self.header.echo_ref.slots().slots());
         self.recs
             .iter()
             .map(|r| match r {
-                Rec::Audio { mic, .. } => mic.len(),
+                Rec::Audio { frames, .. } => frames.len() / slots,
                 Rec::Ev { .. } => 0,
             })
             .sum()

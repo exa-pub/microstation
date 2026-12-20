@@ -1,0 +1,13 @@
+[package]
+name = "es8389"
+version = "0.1.0"
+edition = "2021"
+description = "ES8389 stereo audio codec on embedded-hal-async I2C: set-up, internal echo reference, PGAs, volume, mute, power-down; no_std"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }
