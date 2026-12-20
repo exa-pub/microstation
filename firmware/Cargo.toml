@@ -56,6 +56,8 @@ board-xingzhi-metal = ["chip-esp32s3", "audiokit/ram-hot"]
 board-es3c28p = ["chip-esp32s3", "audiokit/ram-hot"]
 # LCDWIKI ES3C40P 4.0" (ESP32-S3). Emulator-verified only.
 board-es3c40p = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack Core2 v1.0 (ESP32): the v1.3 with an MPU6886. Emulator-verified only.
+board-core2-v10 = ["chip-esp32"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.

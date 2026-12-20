@@ -29,6 +29,7 @@ fn every_board_reads_and_writes_out() {
             "cam-lcd-3in5",
             "chd-box-2in8",
             "chd-box-3in5",
+            "core2-v10",
             "core2-v11",
             "core2-v13",
             "epaper-1in54-v2",
