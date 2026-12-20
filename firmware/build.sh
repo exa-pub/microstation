@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the firmware of one board and its merged flash image (bootloader + partition table +
 # application), which the emulator and esptool/espflash accept. A board is named by its id
-# (`BoardCaps.id`): core2-v13 (the default) or epaper-1in54-v2.
+# (`BoardCaps.id`, the directory under boards/): core2-v13 (the default), epaper-1in54-v2, ...
 #
 #   ./build.sh                      # M5Stack Core2 v1.3 -> target/core2-v13.bin (16 MB)
 #   ./build.sh core2-v13 --features …   # the same, with extra cargo arguments
@@ -14,8 +14,8 @@
 #                                   # (what a release ships: firmware/release.sh)
 # Also written: the application image alone, as it sits in an OTA slot, for `fwpack pack`
 # (the output's name with .app.bin: target/core2-v13.app.bin); the board's chip, flash size and
-# partition table come with its id, so nobody types the combination. The Core2 builds in cargo's
-# default target directory, the Waveshare board in target/epaper-1in54-v2. Paths of this
+# partition table come from its descriptor, so nobody types the combination. The Core2 v1.3
+# builds in cargo's default target directory, every other board in target/<id>. Paths of this
 # machine are not compiled in: the repository is `.`, the home directory `~` (panic messages,
 # debug information).
 set -e
@@ -29,42 +29,43 @@ PAD=
 [ "${PADDING:-yes}" = no ] && PAD=--skip-padding
 BOARD=core2-v13
 case "$1" in
-    core2-v13|epaper-1in54-v2) BOARD=$1; shift ;;
     -*|"") ;;
-    *) echo "build.sh: board core2-v13 or epaper-1in54-v2" >&2; exit 2 ;;
+    *) BOARD=$1; shift ;;
+esac
+DESC=../boards/$BOARD/board.toml
+[ -f "$DESC" ] || { echo "build.sh: no board $BOARD (boards/<id>/board.toml)" >&2; exit 2; }
+# the chip and the flash size from the descriptor's [chip]
+SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
+FLASH_MB=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC")
+case $SOC in
+    # DIO at 80 MHz in the S3's image header; the second-stage bootloader switches to QIO
+    # itself. esp-hal's PSRAM set-up assumes 80 MHz flash (`PsramConfig::flash_frequency`).
+    esp32) FREQ=40mhz ;;
+    esp32s3) FREQ=80mhz ;;
+    *) echo "build.sh: $BOARD: chip $SOC" >&2; exit 2 ;;
+esac
+# (a bring-up image does not fit a slot of the 8 MB production table)
+case $FLASH_MB in
+    16) TABLE=partitions.csv ;;
+    8) case "$*" in *bringup*) TABLE=partitions-8mb-dev.csv ;; *) TABLE=partitions-8mb.csv ;; esac ;;
+    *) echo "build.sh: $BOARD: $FLASH_MB MB of flash" >&2; exit 2 ;;
 esac
 OUT=${OUT:-target/$BOARD.bin}
 # the application image alone, as it sits in an OTA slot: what `fwpack pack` makes an update
 # package of
 APP=${APP:-${OUT%.bin}.app.bin}
-case $BOARD in
-core2-v13)
+if [ "$BOARD" = core2-v13 ]; then
     cargo build --release --config "$REMAP" "$@"
-    ELF=${CARGO_TARGET_DIR:-target}/xtensa-esp32-none-elf/release/station-fw
-    espflash save-image --chip esp32 --merge $PAD --flash-size 16mb --flash-mode dio --flash-freq 40mhz \
-        --partition-table partitions.csv "$ELF" "$OUT" >/dev/null
-    espflash save-image --chip esp32 --flash-size 16mb --flash-mode dio --flash-freq 40mhz \
-        "$ELF" "$APP" >/dev/null
-    ls -l "$OUT" "$APP"
-    ;;
-epaper-1in54-v2)
-    # (its own target directory, apart from the Core2 build's)
+else
+    # (its own target directory, apart from the Core2 v1.3's)
     export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/$BOARD}
     cargo build --release --config "$REMAP" --no-default-features --features board-$BOARD \
-        --target xtensa-esp32s3-none-elf "$@"
-    ELF=$CARGO_TARGET_DIR/xtensa-esp32s3-none-elf/release/station-fw
-    # DIO at 80 MHz in the image header; the second-stage bootloader switches to QIO itself.
-    # esp-hal's PSRAM set-up assumes 80 MHz flash (`PsramConfig::flash_frequency`).
-    # (a bring-up image does not fit a slot of the production table)
-    case "$*" in
-        *bringup*) TABLE=partitions-8mb-dev.csv ;;
-        *) TABLE=partitions-8mb.csv ;;
-    esac
-    espflash save-image --chip esp32s3 --merge $PAD --flash-size 8mb --flash-mode dio --flash-freq 80mhz \
-        --partition-table $TABLE "$ELF" "$OUT" >/dev/null
-    echo "$TABLE" > "$OUT.table"
-    espflash save-image --chip esp32s3 --flash-size 8mb --flash-mode dio --flash-freq 80mhz \
-        "$ELF" "$APP" >/dev/null
-    ls -l "$OUT" "$APP"
-    ;;
-esac
+        --target xtensa-$SOC-none-elf "$@"
+fi
+ELF=${CARGO_TARGET_DIR:-target}/xtensa-$SOC-none-elf/release/station-fw
+espflash save-image --chip "$SOC" --merge $PAD --flash-size ${FLASH_MB}mb --flash-mode dio --flash-freq $FREQ \
+    --partition-table $TABLE "$ELF" "$OUT" >/dev/null
+[ "$FLASH_MB" = 8 ] && echo "$TABLE" > "$OUT.table"
+espflash save-image --chip "$SOC" --flash-size ${FLASH_MB}mb --flash-mode dio --flash-freq $FREQ \
+    "$ELF" "$APP" >/dev/null
+ls -l "$OUT" "$APP"

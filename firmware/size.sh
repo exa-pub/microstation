@@ -1,23 +1,26 @@
 #!/bin/sh
-# Section budget and application image size of the built firmware (`./build.sh`).
+# Section budget and application image size of a board's built firmware (`./build.sh BOARD`).
 #
-#   ./size.sh                # the Core2's (ESP32: IRAM, DRAM and the main stack, flash code)
-#   ./size.sh epaper-1in54-v2   # the Waveshare board's (ESP32-S3: sections and the image)
-#   ELF=path ./size.sh       # another build of the same board
+#   ./size.sh                  # the Core2 v1.3's (ESP32: IRAM, DRAM and the main stack, flash code)
+#   ./size.sh epaper-1in54-v2  # another board's (an ESP32's as above; an ESP32-S3's sections)
+#   ELF=path ./size.sh BOARD   # another build of the same board
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 . "$HOME/export-esp.sh"
-if [ "$1" = epaper-1in54-v2 ]; then
-    ELF=${ELF:-${CARGO_TARGET_DIR:-target/epaper-1in54-v2}/xtensa-esp32s3-none-elf/release/station-fw}
+BOARD=${1:-core2-v13}
+DESC=../boards/$BOARD/board.toml
+[ -f "$DESC" ] || { echo "size.sh: no board $BOARD" >&2; exit 2; }
+SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
+FLASH_MB=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC")
+if [ "$BOARD" = core2-v13 ]; then DIR=${CARGO_TARGET_DIR:-target}; else DIR=${CARGO_TARGET_DIR:-target/$BOARD}; fi
+ELF=${ELF:-$DIR/xtensa-$SOC-none-elf/release/station-fw}
+case $FLASH_MB in 8) TABLE=partitions-8mb.csv ;; *) TABLE=partitions.csv ;; esac
+SLOT=$(awk -F, '$1 ~ /^ota_1/ { gsub(/ /, "", $5); print $5 }' "$TABLE")
+if [ "$SOC" = esp32s3 ]; then
     # (the S3's budget is not tuned yet: its sections as they are)
     xtensa-esp32s3-elf-size -A "$ELF" | awk '$2 > 0 && $1 ~ /^\./ && $1 !~ /^\.(debug|comment|xtensa)/ { printf "%-20s %9d\n", $1, $2 }'
-    espflash save-image --chip esp32s3 --flash-size 8mb "$ELF" target/epaper-1in54-v2.app.bin >/dev/null
-    size=$(stat -c %s target/epaper-1in54-v2.app.bin)
-    printf "application image: %d bytes = %d %% of the OTA slot (3801088, partitions-8mb.csv)\n" "$size" "$((100 * size / 3801088))"
-    exit 0
-fi
-ELF=${ELF:-target/xtensa-esp32-none-elf/release/station-fw}
+else
 xtensa-esp32-elf-size -A "$ELF" | awk '
   /^\.(rwtext|rwtext\.hot|rwtext\.wifi|vectors|data|data\.wifi|bss|noinit|rodata|rodata\.wifi|eh_frame_hdr|flash\.appdesc|text|stack|dram2_uninit) / { s[$1]=$2 }
   END {
@@ -31,6 +34,8 @@ xtensa-esp32-elf-size -A "$ELF" | awk '
     printf "flash code  : %d of %d (%.1f %%, %d free; the chip maps 3342336)\n", s[".text"], irom, 100 * s[".text"] / irom, irom - s[".text"]
     printf "flash rodata: %d\n", s[".rodata"] + s[".rodata.wifi"] + s[".flash.appdesc"] + s[".eh_frame_hdr"]
   }'
-espflash save-image --chip esp32 --flash-size 16mb "$ELF" target/core2-v13.app.bin >/dev/null
-size=$(stat -c %s target/core2-v13.app.bin)
-printf "application image: %d bytes = %d %% of the OTA slot (4194304)\n" "$size" "$((100 * size / 4194304))"
+fi
+espflash save-image --chip "$SOC" --flash-size "${FLASH_MB}mb" "$ELF" "target/$BOARD.size.bin" >/dev/null
+size=$(stat -c %s "target/$BOARD.size.bin")
+rm -f "target/$BOARD.size.bin"
+printf "application image: %d bytes = %d %% of the OTA slot (%d, %s)\n" "$size" "$((100 * size / SLOT))" "$((SLOT))" "$TABLE"

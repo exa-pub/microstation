@@ -1,24 +1,29 @@
 #!/bin/sh
-# Both boards still build: `cargo check` of every configuration that ships or is flashed for
-# bring-up. The guard that work for one chip does not break the other
+# Every board still builds: `cargo check` of every configuration that ships or is flashed for
+# bring-up. The guard that work for one board or chip does not break another
 # (CONTRIBUTING.md).
 #
-#   ./check.sh
+#   ./check.sh              # every board under boards/
+#   ./check.sh core2-v11    # some of them
 #
-# Each board in its production configuration and with the bring-up console; the Waveshare board
-# (ESP32-S3) as `./build.sh epaper-1in54-v2` builds it (its target directory too).
+# Each board in its production configuration and with the bring-up console; the Core2 v1.3 in
+# cargo's default target directory, the others in one directory per chip
+# (target/check-<chip>), as their checks share every crate but the firmware.
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 . "$HOME/export-esp.sh"
-echo "== check: core2-v13"
-cargo check --release
-echo "== check: core2-v13, bring-up"
-cargo check --release --features bringup
-echo "== check: epaper-1in54-v2"
-CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/epaper-1in54-v2} cargo check --release --no-default-features \
-    --features board-epaper-1in54-v2 --target xtensa-esp32s3-none-elf
-echo "== check: epaper-1in54-v2, bring-up"
-CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/epaper-1in54-v2} cargo check --release --no-default-features \
-    --features board-epaper-1in54-v2,bringup --target xtensa-esp32s3-none-elf
-echo "== check: both boards build"
+BOARDS=${*:-$(ls ../boards)}
+for id in $BOARDS; do
+    soc=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "../boards/$id/board.toml")
+    for extra in "" ",bringup"; do
+        echo "== check: $id${extra:+, bring-up}"
+        if [ "$id" = core2-v13 ]; then
+            cargo check --release ${extra:+--features bringup}
+        else
+            CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-$soc} cargo check --release \
+                --no-default-features --features "board-$id$extra" --target "xtensa-$soc-none-elf"
+        fi
+    done
+done
+echo "== check: every board builds"

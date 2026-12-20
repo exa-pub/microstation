@@ -1,4 +1,5 @@
-//! An ILI9342C LCD on SPI with DMA (the generic DCS driver), and the crash screen.
+//! A MIPI-DCS panel on SPI with DMA (`dcs-spi`; the controller's table and the glass from the
+//! descriptor: `desc::PANEL_TABLE`, `desc::PANEL`), and the crash screen.
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use dcs_spi::DcsSpi;
@@ -14,26 +15,24 @@ use station::platform::{Display, Rect};
 
 use crate::fb::FrameBuf;
 
-use super::{
-    FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W,
-    desc::{self, SPI_HZ},
-};
+use super::{FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W, desc};
 
 pub type Panel = Lcd;
 
-/// The Core2's IPS glass as M5GFX sets it up: the whole 320 x 240 RAM, inversion on, BGR order;
-/// the power-up sequence resets it.
-const PANEL: dcs_spi::Panel = dcs_spi::Panel {
-    width: W as u16,
-    height: H as u16,
-    x_offset: 0,
-    y_offset: 0,
-    madctl: dcs_spi::madctl::BGR,
-    invert: true,
-};
+/// The glass; the power-up sequence resets the controller (without a reset line the set-up
+/// starts with a software reset: `PANEL_SOFT_RESET`).
+const PANEL: dcs_spi::Panel = desc::PANEL;
 /// Its set-up, built at compile time.
-const SETUP: [dcs_spi::Cmd; dcs_spi::sequence_len(dcs_spi::init::ILI9342C)] =
-    dcs_spi::sequence(dcs_spi::init::ILI9342C, &PANEL);
+const SETUP_LEN: usize = dcs_spi::sequence_len(desc::PANEL_TABLE) + desc::PANEL_SOFT_RESET as usize;
+const SETUP: [dcs_spi::Cmd; SETUP_LEN] = {
+    let mut out = [dcs_spi::Cmd::new(0, &[]); SETUP_LEN];
+    let (reset, rest) = out.split_at_mut(desc::PANEL_SOFT_RESET as usize);
+    if let [first] = reset {
+        *first = dcs_spi::Cmd::wait(dcs_spi::cmd::SWRESET, &[], dcs_spi::SWRESET_MS as u8);
+    }
+    dcs_spi::write_sequence(desc::PANEL_TABLE, &PANEL, rest);
+    out
+};
 
 /// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32): two descriptors
 const LCD_BOUNCE: usize = 2 * 4092;
@@ -41,11 +40,10 @@ const LCD_BOUNCE: usize = 2 * 4092;
 /// The panel on its SPI bus with DMA (the DMA buffers are statics in internal RAM), set up
 /// and black. It must be out of reset and supplied (the power-up sequence).
 pub(super) async fn init(
-    spi: desc::SpiPeriph,
-    dma: desc::SpiDma,
+    spi: desc::ScreenPeriph,
+    dma: desc::ScreenDma,
     sck: impl esp_hal::gpio::OutputPin + 'static,
     mosi: impl esp_hal::gpio::OutputPin + 'static,
-    miso: impl esp_hal::gpio::InputPin + 'static,
     cs: impl esp_hal::gpio::OutputPin + 'static,
     dc: impl esp_hal::gpio::OutputPin + 'static,
 ) -> Lcd {
@@ -55,12 +53,11 @@ pub(super) async fn init(
     );
     let spi = Spi::new(
         spi,
-        esp_hal::spi::master::Config::default().with_frequency(Rate::from_hz(SPI_HZ)),
+        esp_hal::spi::master::Config::default().with_frequency(Rate::from_hz(desc::SPI_HZ)),
     )
     .unwrap()
     .with_sck(sck)
     .with_mosi(mosi)
-    .with_miso(miso)
     .with_dma(dma)
     .with_buffers(dma_rx, dma_tx)
     .into_async();
@@ -146,7 +143,7 @@ impl Lcd {
         self.fb = fb;
     }
 
-    /// Panel init as M5GFX does it for the Core2 (IPS glass: inversion on, BGR order).
+    /// The controller's set-up for the glass; black, then on.
     async fn init(&mut self) {
         let _ = self.drv.init(&SETUP, &mut embassy_time::Delay).await;
         // black before the panel is switched on (no flash of random memory)
@@ -286,16 +283,24 @@ pub fn crash_screen(title: &str, text: &str) {
     }
     let p = unsafe { Peripherals::steal() };
     let Ok(spi) = Spi::new(
-        desc::periph!(p, spi),
+        desc::periph!(p, screen),
         esp_hal::spi::master::Config::default().with_frequency(Rate::from_mhz(20)),
     ) else {
         return;
     };
     let mut spi = spi
-        .with_sck(desc::pin!(p, spi_sck))
-        .with_mosi(desc::pin!(p, spi_mosi));
-    let mut cs = Output::new(desc::pin!(p, lcd_cs), Level::High, OutputConfig::default());
-    let mut dc = Output::new(desc::pin!(p, lcd_dc), Level::High, OutputConfig::default());
+        .with_sck(desc::pin!(p, screen_sck))
+        .with_mosi(desc::pin!(p, screen_mosi));
+    let mut cs = Output::new(
+        desc::pin!(p, screen_cs),
+        Level::High,
+        OutputConfig::default(),
+    );
+    let mut dc = Output::new(
+        desc::pin!(p, screen_dc),
+        Level::High,
+        OutputConfig::default(),
+    );
     let mut strip = Strip {
         y0: 0,
         px: [0; W * BAND * 2],
@@ -305,9 +310,14 @@ pub fn crash_screen(title: &str, text: &str) {
     for band in 0..H / BAND {
         strip.y0 = (band * BAND) as i32;
         crate::fb::draw_crash_text(&mut strip, title, text);
-        let (y0, y1) = (band * BAND, band * BAND + BAND - 1);
+        let (x0, x1) = (PANEL.x_offset as usize, PANEL.x_offset as usize + W - 1);
+        let y0 = PANEL.y_offset as usize + band * BAND;
+        let y1 = y0 + BAND - 1;
         let window = [
-            (CASET, [0, 0, ((W - 1) >> 8) as u8, (W - 1) as u8]),
+            (
+                CASET,
+                [(x0 >> 8) as u8, x0 as u8, (x1 >> 8) as u8, x1 as u8],
+            ),
             (
                 RASET,
                 [(y0 >> 8) as u8, y0 as u8, (y1 >> 8) as u8, y1 as u8],
