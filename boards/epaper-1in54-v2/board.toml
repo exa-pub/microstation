@@ -106,9 +106,6 @@ id = "epaper-1in54-v2"
 name = "Waveshare ESP32-S3-ePaper-1.54 V2"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
-# BOOT is key A (navigate), PWR key B (select; held: the battery latch drops)
-keys = { nav = "boot", power = "pwr" }
-power_off_ms = 3000
 console = "usb-serial-jtag"
 
 [station.bus]
@@ -118,6 +115,8 @@ i2c = { khz = 400 }
 # On battery the board runs only while PWR is held, until the latch is on: it comes first.
 [station.power]
 latch = "latch"
+off_key = "pwr"                 # held 3 s: the battery latch drops
+off_ms = 3000
 battery = "adc"
 up = [
   { line = "latch", on = true },
@@ -126,6 +125,10 @@ up = [
   { line = "audio_supply", on = false },
   { line = "amp_enable", on = false },
 ]
+
+# BOOT is key A (navigate), PWR key B (select)
+[station.input]
+keys = ["boot", "pwr"]
 
 [station.screen]
 part = "epd"

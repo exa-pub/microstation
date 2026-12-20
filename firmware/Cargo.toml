@@ -69,6 +69,18 @@ board-es3c28p = ["chip-esp32s3", "audiokit/ram-hot"]
 board-es3c40p = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack Core2 v1.0 (ESP32): the v1.3 with an MPU6886. Emulator-verified only.
 board-core2-v10 = ["chip-esp32"]
+# AiCoderS3 (ESP32-S3): compact, one key. Emulator-verified only.
+board-aicoders3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# MagiClick 2.5 (ESP32-S3): compact, three keys, 128 x 128. Emulator-verified only.
+board-magiclick-2p5 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-1.85C (ESP32-S3): round, quad SPI panel. Emulator-verified only.
+board-touch-lcd-1in85c = ["chip-esp32s3", "audiokit/ram-hot"]
+# Spotpear ESP32-S3 1.28" Box (ESP32-S3): round, GC9A01, touch on its own I2C bus.
+# Emulator-verified only.
+board-sp-box-1in28 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Seeed Studio SenseCAP Watcher (ESP32-S3): round, quad SPI panel, touch and a knob.
+# Emulator-verified only.
+board-sensecap-watcher = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
@@ -229,10 +241,12 @@ pcf85063a = { path = "../drivers/misc/pcf85063a" }
 buttons = { path = "../drivers/input/buttons" }
 lipo-gauge = { path = "../drivers/power/lipo-gauge" }
 dcs-spi = { path = "../drivers/display/dcs-spi" }
+dcs-qspi = { path = "../drivers/display/dcs-qspi" }
 ft6336u = { path = "../drivers/touch/ft6336u" }
 cst816 = { path = "../drivers/touch/cst816" }
 gt911 = { path = "../drivers/touch/gt911" }
 tt21100 = { path = "../drivers/touch/tt21100" }
+spd2010 = { path = "../drivers/touch/spd2010" }
 touchpoints = { path = "../drivers/touch/touchpoints" }
 axp192 = { path = "../drivers/power/axp192" }
 axp2101 = { path = "../drivers/power/axp2101" }
@@ -240,6 +254,7 @@ tca9554 = { path = "../drivers/misc/tca9554" }
 tca9555 = { path = "../drivers/misc/tca9555" }
 ch32v003-io = { path = "../drivers/misc/ch32v003-io" }
 es7210 = { path = "../drivers/audio/es7210" }
+es7243e = { path = "../drivers/audio/es7243e" }
 bm8563 = { path = "../drivers/misc/bm8563" }
 # Waveshare board: `nb` for the ADC
 nb = { version = "1", optional = true }

@@ -197,6 +197,24 @@ impl Switch for Remote {
     }
 }
 
+/// The level of an IO expander's input (a key), `None` when the expander did not answer.
+#[cfg(board_keys = "gpio-expander")]
+#[allow(unreachable_patterns)]
+pub(super) async fn input(at: At) -> Option<bool> {
+    let mut bus = bus().lock().await;
+    let i2c = Locked(&mut *bus);
+    match at {
+        #[cfg(board_lines_on = "tca9554")]
+        At::Tca9554(addr, pin) => tca9554::Tca9554::new(i2c, addr, tca9554::Variant::Tca9554)
+            .pin(pin)
+            .await
+            .ok(),
+        #[cfg(board_lines_on = "tca9555")]
+        At::Tca9555(addr, pin) => tca9555::Tca9555::new(i2c, addr).pin(pin).await.ok(),
+        _ => None,
+    }
+}
+
 /// A PMIC register write (`desc::PMIC_ADDR`), the bus held for it.
 #[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
 pub(super) async fn pmic_write(reg: u8, v: u8) -> bool {

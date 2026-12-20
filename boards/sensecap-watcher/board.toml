@@ -1,0 +1,170 @@
+# Seeed Studio SenseCAP Watcher (ESP32-S3R8, SPD2010 412 x 412 round on quad SPI with touch, a
+# scroll wheel, ES8311 + ES7243E, TCA9555). Format: docs/decisions/board-descriptor.md. Sources:
+# m5emu's `sensecap-watcher` (`m5emu --wiring`; from Seeed's BSP `sensecap-watcher.h` as
+# xiaozhi-esp32 `main/boards/sensecap-watcher/config.h` carries it), the QSPI data lines from
+# that `config.h`. Emulator-verified only. Not driven: the HX6538 and its camera, the LED, the
+# battery (its divider's switch is an expander output), the microSD.
+
+[board]
+vendor = "Seeed Studio"
+title = "Seeed Studio SenseCAP Watcher"
+m5emu = "sensecap-watcher"
+verified = "emulator"
+touch = [412, 412]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 32
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "touch", kind = "i2c", sda = 39, scl = 38 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "lcd", kind = "spi", sclk = 7, data = [9, 1, 14, 13] },
+  { id = "spi2", kind = "spi", sclk = 4, mosi = 5, miso = 6 },
+  # data out to the ES8311, in from the ES7243E
+  { id = "i2s", kind = "i2s", mclk = 10, bclk = 11, ws = 12, dout = 16, din = 15 },
+]
+# the wheel turns an encoder and presses a key on the expander's P0.3
+key = [
+  { id = "press", expander = "io", input = 3 },
+  { id = "wheel", encoder = [41, 42] },
+]
+input = [
+  { to = "io.p5", from = { from = "tp.int", pull = "high" } },
+  { to = "io.p6", from = "ai.sync" },
+  { to = "io.p4", from = "low" },
+  { to = "io.p0", from = "high" },
+  { to = "io.p1", from = "high" },
+  { to = "io.p2", from = "high" },
+]
+battery = { pin = 3, ratio = 0.24390244483947754 }
+
+[wiring.lines]
+speaker = "io.p12"                                      # the amplifier's enable
+lcd_supply = "io.p9"
+
+[[wiring.part]]
+id = "io"
+chip = "tca9555"
+bus = "i2c"
+address = 0x21
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 16
+
+[[wiring.part]]
+id = "adc"
+chip = "es7243e"
+bus = "i2c"
+address = 0x14
+i2s = "i2s"
+din = 15
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf8563"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "tp"
+chip = "spd2010"
+bus = "touch"
+address = 0x53
+
+# no reset line: a software reset
+[[wiring.part]]
+id = "lcd"
+chip = "spd2010"
+bus = "lcd"
+cs = 45
+supply = "lcd_supply"
+backlight = "gpio8"
+
+[[wiring.part]]
+id = "card"
+chip = "sdcard"
+bus = "spi2"
+cs = 46
+supply = "io.p8"
+
+[[wiring.part]]
+id = "ai"
+chip = "hx6538"
+bus = "spi2"
+cs = 21
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "sensecap-watcher"
+name = "Seeed Studio SenseCAP Watcher"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+lcd = { port = 2, mhz = 40 }
+spi2 = { port = 3 }
+i2c = { khz = 400 }
+touch = { port = 1, khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_supply", on = true },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [412, 412]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 206
+
+# the wheel's push (with the encoder: KeyClass::Knob)
+[station.input]
+touch = "tp"
+keys = ["press"]
+
+# the microphone on AIN1; no reference wired (calls take turns)
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions. The levels are not measured: the ES8311's DAC as on the
+# e-paper board, the ES7243E's PGA at its BSP's 30 dB.
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_settle_ms = 60
+
+[station.adc]
+mic_inputs = [1]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 0

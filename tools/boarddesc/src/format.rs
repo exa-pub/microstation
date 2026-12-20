@@ -87,7 +87,7 @@ pub struct WBus {
     pub rx: Option<u8>,
     pub clk: Option<u8>,
     pub cmd: Option<u8>,
-    /// sdmmc DAT0..3 (255: not wired).
+    /// sdmmc DAT0..3 (255: not wired); on an `spi` bus SIO0..3 of a quad (QSPI) panel.
     #[serde(default)]
     pub data: Vec<u8>,
 }
@@ -183,6 +183,11 @@ pub struct WKey {
     pub active: Option<Level>,
     pub touch_key: Option<u8>,
     pub hook: Option<String>,
+    /// A rotary encoder's contacts: [A (CLK), B (DT)], to ground.
+    pub encoder: Option<[u8; 2]>,
+    /// A key on an IO expander's input `input`.
+    pub expander: Option<String>,
+    pub input: Option<u8>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -212,8 +217,6 @@ pub struct StationFile {
     pub speaker_rates: Vec<u32>,
     /// `uart` (UART0 on the SoC's default pins) or `usb-serial-jtag`.
     pub console: Option<String>,
-    pub keys: Option<crate::KeyRoles>,
-    pub power_off_ms: Option<u32>,
     /// The UI profile, where the screen's and the input's class do not say it.
     pub ui: Option<String>,
     /// How the firmware runs each bus: its peripheral and clock.
@@ -245,6 +248,9 @@ pub struct PowerFile {
     #[serde(default)]
     pub keep_on: Vec<String>,
     pub latch: Option<String>,
+    /// The key whose hold for `off_ms` drops the latch.
+    pub off_key: Option<String>,
+    pub off_ms: Option<u32>,
     /// `pmic` (its gauge) or `adc` (the wiring's `battery`).
     pub battery: Option<String>,
     #[serde(default)]
@@ -274,6 +280,10 @@ pub struct ScreenFile {
     pub invert: bool,
     /// A backlight on a PMIC rail: the voltages the firmware dims it across (mV).
     pub backlight_mv: Option<[u16; 2]>,
+    /// A quad SPI panel's set-up table (`dcs_qspi::init`; default: the controller's).
+    pub table: Option<String>,
+    /// ... and the one taken where RDDID reads `id` (the glass's revision).
+    pub rddid: Option<crate::Rddid>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -283,6 +293,9 @@ pub struct InputFile {
     pub touch_size: Option<[u16; 2]>,
     #[serde(default)]
     pub touch_keys: Vec<String>,
+    /// The keys the UI reads, as A, B, C (default: every key on a SoC pin, in the wiring's
+    /// order). With a knob the one key is its push.
+    pub keys: Option<Vec<String>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -798,6 +811,8 @@ impl File {
                     mirror_y: s.mirror_y,
                     bgr: s.bgr,
                     invert: s.invert,
+                    table: s.table.clone(),
+                    rddid: s.rddid.clone(),
                 })
             }
         };
@@ -819,19 +834,44 @@ impl File {
                 touch_size: st.input.touch_size,
                 touch_keys: st.input.touch_keys.clone(),
                 keys: vec![],
+                knob: None,
             };
         } else if st.input.touch_size.is_some() || !st.input.touch_keys.is_empty() {
             return Err("station.input: touch keys without a touch panel".into());
         }
-        for k in &wiring.key {
-            if let Some(pin) = k.pin {
-                // (a key to ground gets the SoC's pull-up)
-                input.keys.push(Key {
-                    id: k.id.clone(),
-                    pin,
-                    high: k.active == Some(Level::High),
-                });
-            }
+        // the keys the UI reads: those named (on a SoC pin or an expander's input), else every
+        // key on a SoC pin; the knob
+        let keys: Vec<&WKey> = match &st.input.keys {
+            Some(ids) => ids
+                .iter()
+                .map(|id| {
+                    wiring
+                        .key
+                        .iter()
+                        .find(|k| &k.id == id && (k.pin.is_some() || k.expander.is_some()))
+                        .ok_or_else(|| format!("station.input.keys: no key {id:?} on a pin"))
+                })
+                .collect::<Result<_, _>>()?,
+            None => wiring.key.iter().filter(|k| k.pin.is_some()).collect(),
+        };
+        for k in keys {
+            let at = match (&k.expander, k.input) {
+                (Some(e), Some(i)) => Some(format!("{e}.p{i}")),
+                (None, None) => None,
+                _ => return Err(format!("wiring.key.{}: expander and input", k.id)),
+            };
+            // (a key to ground gets the SoC's pull-up)
+            input.keys.push(Key {
+                id: k.id.clone(),
+                pin: k.pin,
+                at,
+                high: k.active == Some(Level::High),
+            });
+        }
+        let mut knobs = wiring.key.iter().filter_map(|k| Some((k.id.clone(), k.encoder?)));
+        input.knob = knobs.next();
+        if knobs.next().is_some() {
+            return Err("wiring.key: one encoder (a second is not read)".into());
         }
         // ---- power
         let battery = match st.power.battery.as_deref() {
@@ -858,6 +898,8 @@ impl File {
             pmic: st.power.pmic.clone(),
             keep_on: st.power.keep_on.clone(),
             latch: st.power.latch.clone(),
+            off_key: st.power.off_key.clone(),
+            off_ms: st.power.off_ms,
             battery,
             up,
         };
@@ -882,8 +924,6 @@ impl File {
             name: station.name,
             mic_rates: station.mic_rates,
             speaker_rates: station.speaker_rates,
-            keys: station.keys,
-            power_off_ms: station.power_off_ms,
             ui: station.ui,
             codec: station.codec,
             adc: station.adc.map(|a| crate::AdcTuning {

@@ -24,14 +24,16 @@ import json, math, os, re, subprocess, sys, tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # one of each SoC, audio topology and display class (docs/decisions/ci-boards.md)
-REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3", "touch-lcd-1in83"]
+REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3", "touch-lcd-1in83",
+                   "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher"]
 # chips without the station's radio: the bring-up image (`station-bare`) only
 BARE_SOCS = {"esp32p4"}
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
 # (tools/boarddesc: dcs_table, touch_driver, line_host)
 DRIVER_CHIPS = {
     "dcs-spi": ["ili9341", "ili9342c", "st7789", "st7796", "st7735s", "gc9107", "gc9309na",
-                "nv3023", "nv3030b", "jd9853"],
+                "nv3023", "nv3030b", "jd9853", "gc9a01", "gc9d01n"],
+    "dcs-qspi": ["st77916", "co5300", "sh8601", "spd2010", "axs15231b", "st77922"],
     "ssd16xx": ["ssd1681"],
     "ft6336u": ["ft6336u", "ft6206", "ft6236", "ft5x06", "ft5336", "ft3168", "ft6146"],
     "cst816": ["cst816", "cst816s", "cst816t", "cst816d", "cst820"],

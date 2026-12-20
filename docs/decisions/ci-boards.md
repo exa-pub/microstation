@@ -13,7 +13,8 @@
     every board for shared code) and the representatives, with the m5emu smoke test;
   - push to main: every board; nightly: every board with the smoke test.
 - **Representatives:** one per SoC, audio topology and display class: Core2 v1.3 and v1.1,
-  e-paper, BOX-3, Touch-LCD-1.83. A new UI profile or SoC adds its pilot.
+  e-paper, BOX-3, Touch-LCD-1.83, MagiClick 2.5 (compact), Touch-LCD-1.85C (round, QSPI),
+  SenseCAP Watcher (knob). A new UI profile or SoC adds its pilot.
 - **Per board:** a production link (with the OTA slot check) and a bring-up link; the P4 only
   its bare bring-up image.
 

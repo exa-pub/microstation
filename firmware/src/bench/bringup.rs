@@ -948,7 +948,10 @@ pub async fn exec(line: &str) -> bool {
         }
         // Waveshare: `micgain PGA ADC [LOUD]`: the microphone's gains from the codec's next
         // start (LOUD: the digital gain for a loud source, the sound receiver's)
-        #[cfg(all(board_audio = "codec", not(board_adc = "es7210")))]
+        #[cfg(all(
+            board_audio = "codec",
+            not(any(board_adc = "es7210", board_adc = "es7243e"))
+        ))]
         "micgain" => {
             use assemble::audio::{MIC_ADC_DB, MIC_ADC_LOUD_DB, MIC_PGA_DB};
             if let (Some(pga), Some(adc)) = (dec(w.next()), dec(w.next())) {

@@ -116,6 +116,9 @@ pub struct Power {
     pub pmic: Option<String>,
     pub keep_on: Vec<String>,
     pub latch: Option<String>,
+    /// The key whose hold drops the latch, and for how long.
+    pub off_key: Option<String>,
+    pub off_ms: Option<u32>,
     pub battery: Option<Battery>,
     pub up: Vec<PowerStep>,
 }
@@ -170,6 +173,18 @@ pub struct Screen {
     pub bgr: bool,
     /// INVON: normally-black (IPS) glass.
     pub invert: bool,
+    /// A quad SPI panel's set-up table, and another for a glass RDDID tells.
+    pub table: Option<String>,
+    pub rddid: Option<Rddid>,
+}
+
+/// The set-up table of a glass that RDDID tells (the Waveshare ST77916 boards).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rddid {
+    /// RDDID's four bytes (the first a dummy).
+    pub id: [u8; 4],
+    pub table: String,
 }
 
 #[derive(Debug, Default)]
@@ -184,14 +199,18 @@ pub struct Input {
     pub touch_swap_xy: bool,
     pub touch_size: Option<[u16; 2]>,
     pub touch_keys: Vec<String>,
-    /// Keys on SoC pins.
+    /// The keys the UI reads (A, B, C; with a knob its push), on SoC pins.
     pub keys: Vec<Key>,
+    /// A rotary encoder: its key id and contacts (A, B).
+    pub knob: Option<(String, [u8; 2])>,
 }
 
 #[derive(Debug)]
 pub struct Key {
     pub id: String,
-    pub pin: u8,
+    /// A SoC pin, or an IO expander's input (`part.pN`, read by polling).
+    pub pin: Option<u8>,
+    pub at: Option<String>,
     /// Driven high while held (else: to ground, with the SoC's pull-up).
     pub high: bool,
 }
@@ -226,19 +245,10 @@ pub struct Station {
     pub name: String,
     pub mic_rates: Vec<u32>,
     pub speaker_rates: Vec<u32>,
-    pub keys: Option<KeyRoles>,
-    pub power_off_ms: Option<u32>,
     /// The UI profile, where the screen's and the input's class do not say it.
     pub ui: Option<String>,
     pub codec: Option<CodecTuning>,
     pub adc: Option<AdcTuning>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct KeyRoles {
-    pub nav: String,
-    pub power: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -267,7 +277,7 @@ pub struct AdcTuning {
 
 /// What a chip is for: the caps are derived from which kinds a board has.
 fn chip_kind(chip: &str) -> Option<&'static str> {
-    if dcs_table(chip).is_some() {
+    if dcs_table(chip).is_some() || qspi_chip(chip).is_some() {
         return Some("display");
     }
     if touch_driver(chip).is_some() {
@@ -281,7 +291,7 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         "bm8563" | "pcf8563" | "pcf85063a" => "rtc",
         "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" => "codec",
-        "es7210" => "adc",
+        "es7210" | "es7243e" => "adc",
         "ns4168" | "ns4150b" | "sc8002b" => "amp",
         "microphone" => "pdm-mic",
         "shtc3" => "env",
@@ -305,6 +315,22 @@ fn dcs_table(chip: &str) -> Option<&'static str> {
         "nv3023" => "NV3023",
         "nv3030b" => "NV3030B",
         "jd9853" => "JD9853",
+        "gc9a01" => "GC9A01",
+        "gc9d01n" => "GC9D01N",
+        _ => return None,
+    })
+}
+
+/// A MIPI-DCS controller on quad SPI: its interface rules in `dcs_qspi::chip` and its default
+/// set-up table in `dcs_qspi::init` (none: the board names one).
+fn qspi_chip(chip: &str) -> Option<(&'static str, Option<&'static str>)> {
+    Some(match chip {
+        "st77916" => ("ST77916", Some("ST77916")),
+        "co5300" => ("CO5300", Some("CO5300")),
+        "sh8601" => ("SH8601", Some("SH8601")),
+        "spd2010" => ("SPD2010", Some("SPD2010")),
+        "axs15231b" => ("AXS15231B", None),
+        "st77922" => ("ST77922", Some("ST77922")),
         _ => return None,
     })
 }
@@ -316,6 +342,7 @@ fn touch_driver(chip: &str) -> Option<&'static str> {
         "cst816" | "cst816s" | "cst816t" | "cst816d" | "cst820" => "cst816",
         "gt911" | "gt1151" => "gt911",
         "tt21100" => "tt21100",
+        "spd2010" => "spd2010",
         _ => return None,
     })
 }
@@ -354,18 +381,23 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
-    ("board_display", &["dcs-spi", "ssd1681"]),
+    ("board_display", &["dcs-spi", "dcs-qspi", "ssd1681"]),
     ("board_screen_cs", &["none"]),
     ("board_backlight", &["pmic-mv", "pwm", "expander-pwm", "line"]),
-    ("board_touch", &["ft6336u", "cst816", "gt911", "tt21100"]),
+    ("board_touch", &["ft6336u", "cst816", "gt911", "tt21100", "spd2010"]),
     ("board_touch_int", &["gpio"]),
-    ("board_keys", &["gpio"]),
+    // the touch chip on an I2C bus of its own
+    ("board_touch_bus", &["own"]),
+    ("board_keys", &["gpio", "gpio-expander"]),
+    // the input device: a touch panel, keys (and a knob), or both
+    ("board_input", &["touch", "keys", "both"]),
+    ("board_knob", &["gpio"]),
     ("board_pmic", &["axp192", "axp2101"]),
     ("board_lines_on", &["axp192", "axp2101", "tca9554", "tca9555", "ch32v003"]),
     ("board_rtc", &["bm8563", "pcf85063a"]),
     ("board_audio", &["pdm-i2s", "codec"]),
     ("board_codec", &["es8311"]),
-    ("board_adc", &["es7210"]),
+    ("board_adc", &["es7210", "es7243e"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
     // ("none": no screen the firmware drives; such a board builds only the bring-up image)
@@ -438,7 +470,13 @@ impl Board {
             }
         }
         for key in &self.input.keys {
-            out.push((key.pin, format!("key.{}", key.id), false));
+            if let Some(pin) = key.pin {
+                out.push((pin, format!("key.{}", key.id), false));
+            }
+        }
+        if let Some((id, [a, b])) = &self.input.knob {
+            out.push((*a, format!("key.{id}.a"), false));
+            out.push((*b, format!("key.{id}.b"), false));
         }
         if let Some(b) = &self.wiring.battery {
             out.push((b.pin, "battery".into(), false));
@@ -578,12 +616,23 @@ impl Board {
                 }
             }
         }
-        if let Some(k) = &self.station.keys {
-            for id in [&k.nav, &k.power] {
-                if !self.input.keys.iter().any(|key| &key.id == id) {
-                    return Err(format!("station.keys: no key {id:?}"));
+        match (&self.power.off_key, self.power.off_ms, &self.power.latch) {
+            (None, None, _) => {}
+            (Some(k), Some(_), Some(_)) => {
+                if !self.input.keys.iter().any(|key| &key.id == k) {
+                    return Err(format!("station.power.off_key: {k:?} is not a key the UI reads"));
                 }
             }
+            _ => return Err("station.power: off_key and off_ms drop a latch: all three".into()),
+        }
+        if self.input.keys.len() > 3 {
+            return Err("station.input.keys: at most three".into());
+        }
+        if self.input.knob.is_some() && self.input.keys.len() > 1 {
+            return Err("station.input.keys: with a knob, one key (its push)".into());
+        }
+        if self.input.keys.windows(2).any(|w| w[0].pin.is_none() && w[1].pin.is_some()) {
+            return Err("station.input.keys: the keys on SoC pins first, then an expander's".into());
         }
         // ---- the id names update packages: at most 16 of [a-z0-9_-] (fwupdate's `BoardId`)
         let id = &self.station.id;
@@ -593,10 +642,16 @@ impl Board {
         {
             return Err(format!("station.id {id:?}: at most 16 of a-z, 0-9, - and _"));
         }
-        // ---- the firmware finds the I2C bus by its name
+        // ---- the firmware finds the I2C bus by its name; a second one only for the touch chip
+        let touch_bus = self.touch_bus();
         for (name, bus) in &self.bus {
-            if bus.kind == "i2c" && name != "i2c" {
-                return Err(format!("bus.{name}: the I2C bus is named `i2c`"));
+            if bus.kind == "i2c" && name != "i2c" && Some(name) != touch_bus {
+                return Err(format!(
+                    "bus.{name}: the I2C bus is named `i2c` (a second only for the touch chip)"
+                ));
+            }
+            if bus.kind == "i2c" && name != "i2c" && self.part.values().filter(|p| p.bus.as_ref() == Some(name)).count() > 1 {
+                return Err(format!("bus.{name}: the touch chip's own bus holds only it"));
             }
         }
         // ---- an ADC's inputs, and the slots of a board-loopback reference among them
@@ -604,9 +659,14 @@ impl Board {
             if part.inputs.is_empty() {
                 continue;
             }
-            if part.chip != "es7210" || part.inputs.len() > 4 {
+            let most = match part.chip.as_str() {
+                "es7210" => 4,
+                "es7243e" => 2,
+                _ => 0,
+            };
+            if part.inputs.len() > most {
                 return Err(format!(
-                    "part.{name}: echo_inputs, station.adc.mic_inputs: MIC1..MIC4 of an es7210"
+                    "part.{name}: echo_inputs, station.adc.mic_inputs: MIC1..MIC4 of an es7210, AIN1..AIN2 of an es7243e"
                 ));
             }
             if self.audio.mic.as_ref() == Some(name) && self.audio.echo_ref.as_deref() == Some("board-loopback") {
@@ -642,6 +702,9 @@ impl Board {
     // What the station sees
 
     fn keys_class(&self) -> &'static str {
+        if self.input.knob.is_some() {
+            return "Knob";
+        }
         let touch = self.input.touch.is_some();
         match (self.input.touch_keys.len(), self.input.keys.len()) {
             (3, _) => "Abc",
@@ -790,6 +853,8 @@ impl Board {
                 "board_display",
                 if dcs_table(&chip).is_some() {
                     "dcs-spi".into()
+                } else if qspi_chip(&chip).is_some() {
+                    "dcs-qspi".into()
                 } else {
                     chip
                 },
@@ -809,8 +874,24 @@ impl Board {
             if self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)).is_some() {
                 out.push(("board_touch_int", "gpio".into()));
             }
-        } else if !self.input.keys.is_empty() {
-            out.push(("board_keys", "gpio".into()));
+            if self.touch_bus().is_some() {
+                out.push(("board_touch_bus", "own".into()));
+            }
+        }
+        // the keys the UI reads: without a touch panel, or with it a knob and its push
+        if (self.input.touch.is_none() && !self.input.keys.is_empty()) || self.input.knob.is_some() {
+            let expander = self.input.keys.iter().any(|k| k.pin.is_none());
+            out.push(("board_keys", if expander { "gpio-expander" } else { "gpio" }.into()));
+            if self.input.knob.is_some() {
+                out.push(("board_knob", "gpio".into()));
+            }
+        }
+        let keys = out.iter().any(|(k, _)| *k == "board_keys");
+        match (self.input.touch.is_some(), keys) {
+            (true, false) => out.push(("board_input", "touch".into())),
+            (false, true) => out.push(("board_input", "keys".into())),
+            (true, true) => out.push(("board_input", "both".into())),
+            (false, false) => {}
         }
         if let Some(p) = &self.power.pmic {
             out.push((
@@ -827,6 +908,15 @@ impl Board {
             .filter_map(|l| self.line_at(l))
             .filter_map(|(p, _)| line_host(&p.chip))
             .collect();
+        // (and the expanders keys are read on)
+        for k in &self.input.keys {
+            let part = k.at.as_ref().and_then(|a| self.part.get(a.split_once('.')?.0));
+            match part.and_then(|p| line_host(&p.chip)) {
+                Some(h) => hosts.push(h),
+                None if k.at.is_some() => return Err(format!("key {}: not on an IO expander the firmware reads", k.id)),
+                None => {}
+            }
+        }
         hosts.sort();
         hosts.dedup();
         for h in hosts {
@@ -877,6 +967,12 @@ impl Board {
             }
         }
         Ok(out)
+    }
+
+    /// The touch chip's I2C bus where it is not the board's `i2c`.
+    fn touch_bus(&self) -> Option<&String> {
+        let t = self.input.touch.as_ref()?;
+        self.part[t].bus.as_ref().filter(|b| *b != "i2c" && self.bus.get(*b).is_some_and(|b| b.kind == "i2c"))
     }
 
     /// A SoC pin a part's line reference resolves to.
@@ -1066,6 +1162,39 @@ impl Board {
                     if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
                     s.invert, part.reset.is_none());
             }
+            if let Some((ctl, default)) = qspi_chip(&part.chip) {
+                let table = s.table.as_deref().or(default).ok_or_else(|| {
+                    format!("station.screen.table: name the {} set-up table (dcs_qspi::init)", part.chip)
+                })?;
+                let mut madctl = Vec::new();
+                for (on, bit) in [
+                    (s.mirror_y, "MY"),
+                    (s.mirror_x, "MX"),
+                    (s.swap_xy, "MV"),
+                    (s.bgr, "BGR"),
+                ] {
+                    if on {
+                        madctl.push(format!("dcs_qspi::madctl::{bit}"));
+                    }
+                }
+                let rddid = match &s.rddid {
+                    Some(r) => format!("Some(({:?}, dcs_qspi::init::{}))", r.id, r.table),
+                    None => "None".into(),
+                };
+                let _ = writeln!(w, "/// The quad SPI panel: its controller, set-up table and glass.
+pub const PANEL_CHIP: dcs_qspi::Controller = dcs_qspi::chip::{ctl};
+pub const PANEL_TABLE: &[dcs_qspi::Cmd] = dcs_qspi::init::{table};
+/// The table of the glass whose RDDID reads these bytes.
+pub const PANEL_RDDID: Option<([u8; 4], &[dcs_qspi::Cmd])> = {rddid};
+pub const PANEL: dcs_qspi::Panel = dcs_qspi::Panel {{ width: {}, height: {}, x_offset: {}, y_offset: {}, madctl: {}, invert: {} }};
+/// No reset line: a software reset first.
+pub const PANEL_SOFT_RESET: bool = {};",
+                    s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
+                    if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
+                    s.invert, part.reset.is_none());
+            } else if s.table.is_some() || s.rddid.is_some() {
+                return Err("station.screen: table and rddid are a quad SPI panel's".into());
+            }
             if let Some(b) = &s.backlight {
                 let line = &self.line[b];
                 if line.pin.is_some() {
@@ -1106,6 +1235,17 @@ impl Board {
                 let _ = writeln!(w, "pub const {up}_HZ: u32 = {};", m * 1_000_000);
             }
         }
+        if let Some(m) = self
+            .screen
+            .as_ref()
+            .and_then(|s| self.part[&s.part].bus.as_ref())
+            .and_then(|b| self.bus[b].mhz)
+        {
+            let _ = writeln!(w, "/// The screen's bus clock.\npub const SCREEN_HZ: u32 = {};", m * 1_000_000);
+        }
+        if let Some(b) = self.touch_bus() {
+            let _ = writeln!(w, "/// The touch chip's own I2C bus.\npub const TOUCHBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
+        }
         // ---- parts, and the addresses of the parts by their role
         for (name, part) in &self.part {
             if let Some(a) = part.addr {
@@ -1136,9 +1276,6 @@ impl Board {
                 let addr = part.addr.ok_or("input.touch: a GT911 needs its address")?;
                 let _ = writeln!(w, "pub const TOUCH_VARIANT: gt911::Variant = gt911::Variant::{};\n/// INT's level while the reset ends: the address the chip takes.\npub const TOUCH_STRAP_HIGH: bool = {};", if part.chip == "gt911" { "Gt911" } else { "Gt1151" }, addr == 0x14);
             }
-        }
-        if let Some(ms) = self.station.power_off_ms {
-            let _ = writeln!(w, "pub const POWER_OFF_MS: u32 = {ms};");
         }
         // ---- power
         if let Some(Battery::Adc { divider, .. }) = &self.power.battery {
@@ -1327,14 +1464,28 @@ impl Board {
                 }
             }
         }
-        if let Some(k) = &self.station.keys {
-            for (role, id) in [("NAV", &k.nav), ("POWER", &k.power)] {
-                let key = self.input.keys.iter().find(|key| &key.id == id).unwrap();
-                if key.high {
-                    return Err(format!("input.keys: {id:?} is active high: the firmware reads keys as low = pressed"));
-                }
-                let _ = writeln!(w, "pub const KEY_{role}_PULL_UP: bool = true;");
+        // ---- the keys the UI reads (A, B, C; a knob's push is B), the power key
+        let keys = &self.input.keys;
+        if !keys.is_empty() || self.input.knob.is_some() {
+            let list = |f: &dyn Fn(usize, &Key) -> String| {
+                keys.iter().enumerate().map(|(i, k)| f(i, k)).collect::<Vec<_>>().join(", ")
+            };
+            let knob = self.input.knob.is_some();
+            let power = self.power.off_key.as_ref().and_then(|o| keys.iter().position(|k| &k.id == o));
+            let _ = writeln!(w, "\n/// The keys the UI reads: how many, pressed high (else low, with the SoC's pull-up), the key each is.\npub const KEYS: usize = {};\npub const KEY_HIGH: [bool; KEYS] = [{}];\npub const KEY_OF: [station::platform::Key; KEYS] = [{}];\n/// The key whose hold drops the battery latch, after this long.\npub const KEY_POWER: Option<usize> = {power:?};\npub const POWER_OFF_MS: u32 = {};\n/// The keys' pins.\nmacro_rules! key_pins {{\n    ($p:ident) => {{ [{}] }};\n}}\npub(crate) use key_pins;",
+                keys.len(),
+                list(&|_, k| k.high.to_string()),
+                list(&|i, _| format!("station::platform::Key::{}", if knob { "B" } else { ["A", "B", "C"][i] })),
+                self.power.off_ms.unwrap_or(0),
+                keys.iter().filter_map(|k| k.pin).map(|p| format!("esp_hal::gpio::AnyPin::from($p.GPIO{p})")).collect::<Vec<_>>().join(", "));
+            let mut on_parts = Vec::new();
+            for k in keys.iter().filter(|k| k.pin.is_none()) {
+                let at = k.at.as_ref().unwrap();
+                let line = Line { pin: None, at: Some(at.clone()), high: k.high, mv: None };
+                on_parts.push(self.remote_at(&format!("key {}", k.id), &line)?);
             }
+            let _ = writeln!(w, "/// The keys on SoC pins (the first), and those on an expander's inputs after them (polled).\npub const SOC_KEYS: usize = {};\npub const EXP_KEYS: [At; {}] = [{}];",
+                keys.iter().filter(|k| k.pin.is_some()).count(), on_parts.len(), on_parts.join(", "));
         }
         // ---- audio: the captured frame and the station's tuning
         if self.audio.codec.is_some() {
@@ -1395,19 +1546,13 @@ impl Board {
             }
         }
         for key in &self.input.keys {
-            pins.push((format!("key_{}", key.id), key.pin));
-        }
-        if let Some(k) = &self.station.keys {
-            for (role, id) in [("nav", &k.nav), ("power", &k.power)] {
-                let pin = self
-                    .input
-                    .keys
-                    .iter()
-                    .find(|key| &key.id == id)
-                    .map(|k| k.pin)
-                    .unwrap();
-                pins.push((format!("key_{role}"), pin));
+            if let Some(pin) = key.pin {
+                pins.push((format!("key_{}", key.id), pin));
             }
+        }
+        if let Some((_, [a, b])) = &self.input.knob {
+            pins.push(("knob_a".into(), *a));
+            pins.push(("knob_b".into(), *b));
         }
         if let Some(Battery::Adc { adc, .. }) = &self.power.battery {
             pins.push(("battery_adc".into(), *adc));
@@ -1429,6 +1574,11 @@ impl Board {
         if let Some(t) = &self.input.touch {
             if let Some(g) = self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)) {
                 pins.push(("touch_int".into(), g));
+            }
+        }
+        if let Some(b) = self.touch_bus() {
+            for (pin, gpio, _) in self.bus[b].pins() {
+                pins.push((format!("touchbus_{pin}"), gpio));
             }
         }
         if let Some(g) = self
@@ -1463,6 +1613,9 @@ impl Board {
         }
         if let Some(b) = audio_bus {
             named.push(("audio".into(), b, &self.bus[b]));
+        }
+        if let Some(b) = self.touch_bus() {
+            named.push(("touchbus".into(), b, &self.bus[b]));
         }
         for (alias, name, bus) in named {
             if let Some((p, dma)) = self.periph(name, bus) {
@@ -1524,6 +1677,9 @@ impl Board {
             "vibration",
             self.line.get_key_value("vibration").map(|(k, _)| k),
         ));
+        // the LED the keys blink, the battery latch
+        out.push(("led", self.line.get_key_value("led").map(|(k, _)| k)));
+        out.push(("latch", self.power.latch.as_ref()));
         Ok(out)
     }
 

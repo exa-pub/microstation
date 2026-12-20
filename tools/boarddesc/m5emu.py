@@ -22,7 +22,7 @@ BUS_KEYS = ["id", "kind", "sda", "scl", "sclk", "mosi", "miso", "mclk", "bclk", 
 PART_KEYS = ["id", "chip", "part", "variant", "hook", "bus", "address", "addresses", "cs", "dc", "busy", "int",
              "reset", "supply", "enable", "backlight", "i2s", "din", "dout", "after", "echo_of", "echo_inputs",
              "channel", "size", "mount"]
-KEY_KEYS = ["id", "pin", "active", "touch_key", "hook"]
+KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input"]
 LINE_KEYS = ["from", "active", "pull", "all"]
 PART_LINES = ["reset", "supply", "enable", "backlight"]
 CHIP_KEYS = ["soc", "package", "module", "flash_mb", "psram_mb", "psram"]
@@ -149,7 +149,6 @@ name = "{title}"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
 console = "usb-serial-jtag"                 # or "uart"
-# keys = {{ nav = "boot", power = "pwr" }}
 
 # [station.bus]
 # i2c = {{ khz = 400 }}
@@ -169,6 +168,7 @@ console = "usb-serial-jtag"                 # or "uart"
 
 # [station.input]
 # touch = "touch"
+# keys = ["boot"]                           # A, B, C (default: every key on a SoC pin)
 
 # [station.audio]
 # codec = "codec"

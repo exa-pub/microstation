@@ -8,8 +8,8 @@
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
 //! | lines, power-up | `lines` (`board_lines_on`: PMIC and expander lines; `board_pmic`) |
 //! | power | `power` (`board_backlight`, `board_pmic`), `power_adc` (`board_battery = "adc"`) |
-//! | screen | `display_dcs`, `display_ssd1681` (`board_display`) |
-//! | input | `input_touch` (`board_touch`), `input_keys` (`board_keys`) |
+//! | screen | `display_dcs`, `display_qspi`, `display_ssd1681` (`board_display`) |
+//! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`) |
 //! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`, `board_adc`) |
 //! | clock | `rtc` (`board_rtc`) |
 //! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
@@ -65,6 +65,9 @@ mod power;
 #[cfg(board_display = "dcs-spi")]
 #[path = "display_dcs.rs"]
 mod display;
+#[cfg(board_display = "dcs-qspi")]
+#[path = "display_qspi.rs"]
+mod display;
 #[cfg(board_display = "ssd1681")]
 #[path = "display_ssd1681.rs"]
 mod display;
@@ -72,16 +75,18 @@ mod display;
 pub use display::{LCD_FB_BYTES, LCD_XFERS};
 pub use display::{LCD_LOST, crash_screen};
 
-#[cfg(any(
-    board_touch = "ft6336u",
-    board_touch = "cst816",
-    board_touch = "gt911",
-    board_touch = "tt21100"
-))]
+#[cfg(any(board_input = "touch", board_input = "both"))]
 #[path = "input_touch.rs"]
-mod input;
-#[cfg(board_keys = "gpio")]
+mod touch;
+#[cfg(any(board_input = "keys", board_input = "both"))]
 #[path = "input_keys.rs"]
+mod keys;
+#[cfg(board_input = "touch")]
+use touch as input;
+#[cfg(board_input = "keys")]
+use keys as input;
+#[cfg(board_input = "both")]
+#[path = "input_both.rs"]
 mod input;
 
 #[cfg(board_audio = "pdm-i2s")]
@@ -240,7 +245,7 @@ pub async fn init() -> Board {
     // ---- the power-up sequence: PMIC rails, lines, resets (a GT911's INT picks its address
     // while its reset ends)
     #[cfg(all(board_touch = "gt911", board_touch_int = "gpio"))]
-    let touch_int = input::strap(desc::pin!(p, touch_int));
+    let touch_int = touch::strap(desc::pin!(p, touch_int));
     lines::power_up(&mut lines).await;
 
     // ---- screen
@@ -258,6 +263,20 @@ pub async fn init() -> Board {
         desc::pin!(p, screen_dc),
     )
     .await;
+    #[cfg(board_display = "dcs-qspi")]
+    let display = display::init(
+        desc::periph!(p, screen),
+        desc::periph!(p, screen dma),
+        desc::pin!(p, screen_sclk),
+        [
+            desc::pin!(p, screen_d0).into(),
+            desc::pin!(p, screen_d1).into(),
+            desc::pin!(p, screen_d2).into(),
+            desc::pin!(p, screen_d3).into(),
+        ],
+        desc::pin!(p, screen_cs),
+    )
+    .await;
     #[cfg(board_display = "ssd1681")]
     let display = display::init(
         desc::periph!(p, spi),
@@ -271,35 +290,50 @@ pub async fn init() -> Board {
     )
     .await;
 
-    // ---- input
+    // ---- input: the touch chip on the board's I2C bus or on its own
+    #[cfg(all(any(board_input = "touch", board_input = "both"), not(board_touch_bus = "own")))]
+    let touch_bus = bus;
+    #[cfg(board_touch_bus = "own")]
+    let touch_bus: &'static I2cBus = mk_static!(
+        I2cBus,
+        Mutex::new(
+            I2c::new(
+                desc::periph!(p, touchbus),
+                esp_hal::i2c::master::Config::default()
+                    .with_frequency(Rate::from_khz(desc::TOUCHBUS_KHZ))
+                    .with_software_timeout(esp_hal::i2c::master::SoftwareTimeout::Transaction(
+                        esp_hal::time::Duration::from_millis(50),
+                    )),
+            )
+            .unwrap()
+            .with_sda(desc::pin!(p, touchbus_sda))
+            .with_scl(desc::pin!(p, touchbus_scl))
+            .into_async()
+        )
+    );
     #[cfg(all(board_touch = "gt911", board_touch_int = "gpio"))]
-    let input = input::Touch::new(bus, touch_int);
+    let touch = touch::Touch::new(touch_bus, touch_int);
+    #[cfg(all(not(board_touch = "gt911"), board_touch_int = "gpio"))]
+    let touch = touch::Touch::new(touch_bus, esp_hal::gpio::Flex::new(desc::pin!(p, touch_int)));
     #[cfg(all(
-        any(
-            board_touch = "ft6336u",
-            board_touch = "cst816",
-            board_touch = "tt21100"
-        ),
-        board_touch_int = "gpio"
-    ))]
-    let input = input::Touch::new(bus, esp_hal::gpio::Flex::new(desc::pin!(p, touch_int)));
-    #[cfg(all(
-        any(
-            board_touch = "ft6336u",
-            board_touch = "cst816",
-            board_touch = "gt911",
-            board_touch = "tt21100"
-        ),
+        any(board_input = "touch", board_input = "both"),
         not(board_touch_int = "gpio")
     ))]
-    let input = input::Touch::new(bus);
-    #[cfg(board_keys = "gpio")]
-    let input = input::Buttons::new(
-        desc::pin!(p, key_nav),
-        desc::pin!(p, key_power),
-        lines.led,
-        lines.latch,
+    let touch = touch::Touch::new(touch_bus);
+    #[cfg(any(board_input = "keys", board_input = "both"))]
+    let keys = keys::Keys::new(
+        desc::key_pins!(p),
+        #[cfg(board_knob = "gpio")]
+        [desc::pin!(p, knob_a).into(), desc::pin!(p, knob_b).into()],
+        desc::role_line!(lines, led),
+        desc::role_line!(lines, latch),
     );
+    #[cfg(board_input = "touch")]
+    let input = touch;
+    #[cfg(board_input = "keys")]
+    let input = keys;
+    #[cfg(board_input = "both")]
+    let input = input::Both { touch, keys };
 
     // ---- audio
     let lock: &'static DuplexLock = mk_static!(DuplexLock, DuplexLock::new(CAPS.audio.full_duplex));

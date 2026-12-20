@@ -2,6 +2,6 @@
 name = "buttons"
 version = "0.1.0"
 edition = "2021"
-description = "Two push buttons: debounce, short and long presses, a power-off hold; a pure state machine, no_std"
+description = "Push buttons (debounce, short and long presses, a power-off hold) and a rotary encoder's detents; pure state machines, no_std"
 license = "MIT"
 
