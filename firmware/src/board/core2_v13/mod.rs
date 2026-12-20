@@ -245,9 +245,7 @@ pub async fn init() -> Board {
     let cs = Output::new(p.GPIO5, Level::High, OutputConfig::default());
     let dc = Output::new(p.GPIO15, Level::High, OutputConfig::default());
     let mut display = Lcd {
-        spi,
-        cs,
-        dc,
+        drv: ili9342c::Ili9342c::new(lcd::LcdSpi(spi), cs, dc),
         fb: FrameBuf::new(W, H),
     };
     display.init().await;

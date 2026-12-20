@@ -1,4 +1,6 @@
 //! BM8563: the battery-backed RTC.
+use bm8563::{Bm8563, DateTime};
+
 use super::{BM8563, I2cBus};
 
 /// The battery-backed RTC as a source and sink of Unix time.
@@ -7,33 +9,11 @@ pub struct Rtc {
     pub(super) bus: &'static I2cBus,
 }
 
-fn bcd(v: u8) -> u8 {
-    (v >> 4) * 10 + (v & 0x0f)
-}
-fn to_bcd(v: u8) -> u8 {
-    ((v / 10) << 4) | (v % 10)
-}
-
 impl Rtc {
     /// Unix time, if the clock has been set and has not lost power since.
     pub async fn read(&self) -> Option<u64> {
-        let mut b = [0u8; 7];
-        self.bus
-            .lock()
-            .await
-            .write_read_async(BM8563, &[0x02], &mut b)
-            .await
-            .ok()?;
-        if b[0] & 0x80 != 0 {
-            return None; // VL: the oscillator stopped, the time is not valid
-        }
-        let (s, mi, h, d) = (
-            bcd(b[0] & 0x7f),
-            bcd(b[1] & 0x7f),
-            bcd(b[2] & 0x3f),
-            bcd(b[3] & 0x3f),
-        );
-        let (mo, y) = (bcd(b[5] & 0x1f), 2000 + bcd(b[6]) as i64);
+        let t = Bm8563::new(&mut *self.bus.lock().await, BM8563).read().await.ok()??;
+        let (s, mi, h, d, mo, y) = (t.second, t.minute, t.hour, t.day, t.month, t.year as i64);
         if !(2024..2100).contains(&y)
             || !(1..=12).contains(&mo)
             || !(1..=31).contains(&d)
@@ -49,18 +29,16 @@ impl Rtc {
 
     pub async fn write(&self, unix: u64) {
         let c = station::time::civil_from_unix(unix, 0);
-        let y = (c.year - 2000).clamp(0, 99) as u8;
-        let frame = [
-            0x02,
-            to_bcd(c.second),
-            to_bcd(c.minute),
-            to_bcd(c.hour),
-            to_bcd(c.day),
-            (c.weekday + 1) % 7, // the chip counts from Sunday = 0
-            to_bcd(c.month),
-            to_bcd(y),
-        ];
-        if let Err(e) = self.bus.lock().await.write_async(BM8563, &frame).await {
+        let t = DateTime {
+            year: 2000 + (c.year - 2000).clamp(0, 99) as u16,
+            month: c.month,
+            day: c.day,
+            weekday: (c.weekday + 1) % 7, // the chip counts from Sunday = 0
+            hour: c.hour,
+            minute: c.minute,
+            second: c.second,
+        };
+        if let Err(e) = Bm8563::new(&mut *self.bus.lock().await, BM8563).write(&t).await {
             log::warn!("rtc: write: {e:?}");
         }
     }

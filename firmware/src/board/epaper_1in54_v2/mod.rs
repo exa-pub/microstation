@@ -12,7 +12,7 @@
 //!
 //! What each part does for the station:
 //!
-//! * [`panel`]: the [`Display`](station::platform::Display): `epaper_1in54_v2_bsp::Panel` behind the
+//! * [`panel`]: the [`Display`](station::platform::Display): `ssd1681::Panel` behind the
 //!   RGB565 framebuffer; `prefer_full` makes the next flush a full refresh. Crash screen.
 //! * [`keys`]: the buttons (BOOT = `Key::A`, PWR = `Key::B`), key edges stamped with the time
 //!   of the edge; the LED (a blink per key-down and for `Power::nudge`); the battery latch
@@ -24,13 +24,10 @@
 //!   PCF85063A as the RTC, the USB-Serial-JTAG console.
 use core::sync::atomic::AtomicU32;
 
-use epaper_1in54_v2_bsp::{
-    battery::Gauge,
-    blocking::SpiWithCs,
-    panel::{Panel as EpdPanel, PanelConfig},
-    pcf85063::Pcf85063,
-    pins,
-};
+use halbus::SpiWithCs;
+use lipo_gauge::Gauge;
+use pcf85063a::Pcf85063;
+use ssd1681::panel::{Panel as EpdPanel, PanelConfig};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use embassy_time::{Delay, Duration, Timer};
 use esp_hal::{
@@ -91,6 +88,11 @@ const HEAP_STATIC: usize = 112 * 1024;
 /// The bootloader's RAM that is free once the application runs (`dram2_seg` of esp-hal's
 /// linker script, 72 kB; a little stays for `.dram2_uninit` statics).
 const HEAP_RECLAIMED: usize = 64 * 1024;
+/// I2C addresses of the codec and the RTC.
+pub(crate) const ADDR_ES8311: u8 = 0x18;
+const ADDR_PCF85063A: u8 = 0x51;
+/// The battery's voltage divider on GPIO4: VBAT / 2.
+const BATTERY_DIVIDER: u32 = 2;
 /// Panel SPI clock (the controller's write limit is 20 MHz).
 const EPD_SPI_HZ: u32 = 10_000_000;
 
@@ -349,7 +351,7 @@ impl Power for BoardPower {
         }
         let r = self
             .gauge
-            .update(epaper_1in54_v2_bsp::battery::battery_mv(sum / 8))?;
+            .update(sum / 8 * BATTERY_DIVIDER)?;
         Some(Battery {
             percent: r.percent,
             charging: r.charging,
@@ -376,7 +378,7 @@ pub struct Rtc {
 impl Rtc {
     /// Unix time, if the clock has been set and its oscillator has not stopped since.
     pub async fn read(&self) -> Option<u64> {
-        Pcf85063::new(I2cDev(self.bus), pins::I2C_ADDR_PCF85063)
+        Pcf85063::new(I2cDev(self.bus), ADDR_PCF85063A)
             .read_unix()
             .await
             .ok()
@@ -384,7 +386,7 @@ impl Rtc {
     }
 
     pub async fn write(&self, unix: u64) {
-        let mut rtc = Pcf85063::new(I2cDev(self.bus), pins::I2C_ADDR_PCF85063);
+        let mut rtc = Pcf85063::new(I2cDev(self.bus), ADDR_PCF85063A);
         if let Err(e) = rtc.set_unix(unix).await {
             log::warn!("rtc: write: {e}");
         }

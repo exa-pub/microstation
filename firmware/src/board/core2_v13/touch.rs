@@ -1,5 +1,6 @@
 //! FT6336U: the touch panel, and the three zones below the screen.
 use embassy_time::{Duration, Instant, Timer};
+use ft6336u::Ft6336u;
 use esp_hal::gpio::Input;
 use station::platform::{InputEvent, Key, TouchPhase};
 
@@ -13,18 +14,8 @@ pub struct Touch {
 impl Touch {
     /// Number of touches and the first point (registers 0x02..0x06).
     async fn read(&mut self) -> Option<(u8, u16, u16)> {
-        let mut b = [0u8; 5];
-        self.bus
-            .lock()
-            .await
-            .write_read_async(FT6336U, &[0x02], &mut b)
-            .await
-            .ok()?;
-        Some((
-            b[0] & 0x0f,
-            ((b[1] as u16 & 0x0f) << 8) | b[2] as u16,
-            ((b[3] as u16 & 0x0f) << 8) | b[4] as u16,
-        ))
+        let t = Ft6336u::new(&mut *self.bus.lock().await, FT6336U).read().await.ok()?;
+        Some((t.count, t.x, t.y))
     }
 
     /// Turn the controller's reports into input events, forever.

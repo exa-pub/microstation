@@ -19,7 +19,7 @@ default = ["board-core2-v13"]
 board-core2-v13 = ["chip-esp32"]
 # Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
 # (ui/epaper; board code in src/board/epaper_1in54_v2/). Build: ./build.sh epaper-1in54-v2
-board-epaper-1in54-v2 = ["chip-esp32s3", "dep:epaper-1in54-v2-bsp", "dep:nb", "audiokit/ram-hot"]
+board-epaper-1in54-v2 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.
@@ -150,8 +150,18 @@ audiokit = { path = "../crates/audiokit", default-features = false }
 tracehook = { path = "../crates/tracehook", optional = true }
 # Bring-up only: the type of esp-alloc's hooks (`memtag`)
 enumset = { version = "1", optional = true }
-# Waveshare board: its drivers (panel, codec, RTC, sensor, power), and `nb` for the ADC
-epaper-1in54-v2-bsp = { path = "../boards/epaper-1in54-v2/bsp", optional = true }
+# the chips' drivers (drivers/), all of them: a board's constants pick what is linked
+halbus = { path = "../drivers/bus/halbus" }
+ssd1681 = { path = "../drivers/display/ssd1681" }
+es8311 = { path = "../drivers/audio/es8311" }
+pcf85063a = { path = "../drivers/misc/pcf85063a" }
+buttons = { path = "../drivers/input/buttons" }
+lipo-gauge = { path = "../drivers/power/lipo-gauge" }
+ili9342c = { path = "../drivers/display/ili9342c" }
+ft6336u = { path = "../drivers/touch/ft6336u" }
+axp192 = { path = "../drivers/power/axp192" }
+bm8563 = { path = "../drivers/misc/bm8563" }
+# Waveshare board: `nb` for the ADC
 nb = { version = "1", optional = true }
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"

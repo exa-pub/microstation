@@ -1,6 +1,6 @@
 //! BOOT and PWR, the LED, and the battery latch.
 //!
-//! * **Keys.** BOOT = `Key::A`, PWR = `Key::B` (`epaper_1in54_v2_bsp::buttons`: 20 ms debounce, a
+//! * **Keys.** BOOT = `Key::A`, PWR = `Key::B` (`buttons`: 20 ms debounce, a
 //!   key held since power-on is ignored until it is released). Every debounced edge goes to the
 //!   UI stamped with the time of the edge, not the time it is delivered: a refresh in progress
 //!   (0.6 s) cannot turn a click into a hold. The frontend recognises the presses.
@@ -18,10 +18,10 @@ use embassy_futures::select::{Either4, select4};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
 use esp_hal::gpio::{Input, Output};
-use epaper_1in54_v2_bsp::buttons::{self, ButtonConfig, Event};
+use buttons::{self, ButtonConfig, Event};
 use station::platform::{InputEvent, Key};
 
-/// PWR held this long drops the battery latch (the bsp's default; well above the UI's long
+/// PWR held this long drops the battery latch (the driver's default; well above the UI's long
 /// press of 600 ms).
 pub const POWER_OFF_MS: u32 = 3_000;
 /// After the latch was dropped and PWR released: still running this much later means USB.
@@ -87,7 +87,7 @@ impl Buttons {
                     }
                     Event::Up(k) => {
                         emit(InputEvent::Key { key: key(k), down: false }, at).await;
-                        if latch_dropped && k == state.key_of(buttons::Button::Pwr) {
+                        if latch_dropped && k == state.key_of(buttons::Button::Power) {
                             relatch = Some(now + STILL_ON_MS);
                         }
                     }

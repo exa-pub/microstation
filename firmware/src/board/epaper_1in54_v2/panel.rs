@@ -1,17 +1,17 @@
 //! The e-paper panel as the station's `Display`, and the crash screen.
 //!
-//! `epaper_1in54_v2_bsp::Panel` does the work: it converts the dirty area of the RGB565 framebuffer
+//! `ssd1681::Panel` does the work: it converts the dirty area of the RGB565 framebuffer
 //! to 1-bit rows, chooses between a partial and a full refresh (its refresh policy: the first
 //! picture, every 24th update and after 15 minutes of partial updates are full ones) and returns
 //! when the picture is on the glass, which is the contract of `Display::flush`. The frontend's
 //! `prefer_full` (the screen changed completely) makes the next flush a full refresh, which
 //! clears the ghosts of the previous screen. No housekeeping runs while nothing is flushed
-//! (none is needed with the policy's defaults; `boards/epaper-1in54-v2/bsp/README.md`).
+//! (none is needed with the policy's defaults).
 use core::sync::atomic::Ordering::Relaxed;
 
-use epaper_1in54_v2_bsp::{
+use halbus::{BlockingDelay, SpiWithCs, block_on};
+use ssd1681::{
     BeBytes,
-    blocking::{BlockingDelay, SpiWithCs, block_on},
     convert::{Mono, Rgb565Frame},
     panel::{Panel as EpdPanel, PanelConfig},
     policy::RefreshKind,
@@ -102,7 +102,7 @@ impl Display for Epd {
 // Crash screen
 
 /// An esp-hal blocking SPI bus as an async one whose futures are ready at once (for
-/// `epaper_1in54_v2_bsp::blocking::block_on` in the panic handler).
+/// `halbus::block_on` in the panic handler).
 struct BusNow<T>(T);
 
 impl<T: embedded_hal::spi::ErrorType> embedded_hal_async::spi::ErrorType for BusNow<T> {

@@ -37,10 +37,7 @@ use audiokit::{
     resample::Resampler,
     volume::{self, DELAY, VolumeLimiter},
 };
-use epaper_1in54_v2_bsp::{
-    es8311::{self, Es8311, SampleRate},
-    pins,
-};
+use es8311::{self, Es8311, SampleRate};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs},
     signal::Signal,
@@ -324,7 +321,7 @@ impl Engine {
     fn codec(&self) -> Es8311<I2cDev> {
         Es8311::new(
             self.i2c,
-            pins::I2C_ADDR_ES8311,
+            super::ADDR_ES8311,
             es8311::Config {
                 mic_pga_db: MIC_PGA_DB.load(Relaxed),
                 adc_gain_db: adc_gain_db(),

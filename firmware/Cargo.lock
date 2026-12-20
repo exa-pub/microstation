@@ -172,6 +172,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "axp192"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "az"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -263,6 +271,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bm8563"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -290,6 +306,10 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+
+[[package]]
+name = "buttons"
+version = "0.1.0"
 
 [[package]]
 name = "bytemuck"
@@ -1265,14 +1285,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "epaper-1in54-v2-bsp"
-version = "0.1.0"
-dependencies = [
- "embedded-hal 1.0.0",
- "embedded-hal-async",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1286,6 +1298,14 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "es8311"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -1889,6 +1909,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
+name = "ft6336u"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "fugit"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2056,6 +2084,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "halbus"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "hash32"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2191,6 +2227,14 @@ dependencies = [
  "same-file",
  "walkdir",
  "winapi-util",
+]
+
+[[package]]
+name = "ili9342c"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -2396,6 +2440,10 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "lipo-gauge"
+version = "0.1.0"
 
 [[package]]
 name = "litrs"
@@ -2652,6 +2700,14 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "pcf85063a"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
 
 [[package]]
 name = "pin-project-lite"
@@ -3262,6 +3318,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 
 [[package]]
+name = "ssd1681"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3310,6 +3374,9 @@ version = "0.7.0"
 dependencies = [
  "allocator-api2",
  "audiokit",
+ "axp192",
+ "bm8563",
+ "buttons",
  "callaudio",
  "chachapoly",
  "critical-section",
@@ -3326,7 +3393,7 @@ dependencies = [
  "embedded-storage",
  "embedded-storage-async",
  "enumset",
- "epaper-1in54-v2-bsp",
+ "es8311",
  "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
@@ -3335,21 +3402,27 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "esp-storage",
+ "ft6336u",
  "fwupdate",
  "grokclient",
  "grokvoice",
+ "halbus",
  "heapless 0.9.4",
+ "ili9342c",
  "libm",
+ "lipo-gauge",
  "log",
  "mbedtls-rs",
  "nb 1.1.0",
  "netrun",
  "nettcp",
+ "pcf85063a",
  "portable-atomic",
  "rand_core 0.10.1",
  "rtos-trace",
  "sequential-storage",
  "sonic",
+ "ssd1681",
  "static_cell",
  "station",
  "tinyrlibc",

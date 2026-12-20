@@ -1,9 +1,14 @@
 //! AXP192: power rails, LCD and touch reset, backlight, vibration, LED, battery, the speaker's
 //! enable.
+use axp192::{Axp192, Dcdc, ModifyError, Output};
 use embassy_time::{Duration, Timer};
+use esp_hal::{Async, i2c::master::I2c};
 use station::platform::{Battery, Power};
 
 use super::{AXP192, I2cBus};
+
+/// Bits of the output control register a change never clears: DCDC1 feeds the ESP32.
+const KEEP_ON: u8 = Output::Dcdc1 as u8;
 
 #[derive(Clone, Copy)]
 pub struct Axp {
@@ -11,32 +16,29 @@ pub struct Axp {
 }
 
 impl Axp {
+    /// The chip on the locked bus (one bus lock per call: the registers are shared between
+    /// tasks of both cores).
+    fn chip<'a>(bus: &'a mut I2c<'static, Async>) -> Axp192<&'a mut I2c<'static, Async>> {
+        Axp192::new(bus, AXP192).with_keep_on(KEEP_ON)
+    }
     async fn write(&self, reg: u8, v: u8) {
-        if let Err(e) = self.bus.lock().await.write_async(AXP192, &[reg, v]).await {
+        if let Err(e) = Self::chip(&mut *self.bus.lock().await).write(reg, v).await {
             log::warn!("axp192: write {reg:#04x}: {e:?}");
         }
     }
-    /// Change bits of a register. The bus is held from the read to the write (the register is
-    /// shared between tasks of both cores), and a failed read changes nothing: a zero taken
-    /// for the register's value would, in register 0x12, switch off DCDC1 -- the ESP32's own
-    /// supply -- with the next brightness change.
+    /// Change bits of a register: the bus is held from the read to the write, and a failed
+    /// read changes nothing (a zero taken for register 0x12 would switch off DCDC1, the
+    /// ESP32's own supply; the driver keeps that bit on whatever was read).
     async fn modify(&self, reg: u8, clear: u8, set: u8) {
-        let mut bus = self.bus.lock().await;
-        let mut b = [0u8];
-        let mut read = bus.write_read_async(AXP192, &[reg], &mut b).await;
-        if read.is_err() {
-            read = bus.write_read_async(AXP192, &[reg], &mut b).await;
-        }
-        if let Err(e) = read {
-            log::warn!("axp192: {reg:#04x} not changed, its read failed: {e:?}");
-            return;
-        }
-        let mut v = (b[0] & !clear) | set;
-        if reg == 0x12 {
-            v |= 0x01; // DCDC1 stays on whatever was read
-        }
-        if let Err(e) = bus.write_async(AXP192, &[reg, v]).await {
-            log::warn!("axp192: write {reg:#04x}: {e:?}");
+        Self::logged(reg, Self::chip(&mut *self.bus.lock().await).modify(reg, clear, set).await);
+    }
+    fn logged(reg: u8, r: Result<(), ModifyError<esp_hal::i2c::master::Error>>) {
+        match r {
+            Ok(()) => {}
+            Err(ModifyError::Read(e)) => {
+                log::warn!("axp192: {reg:#04x} not changed, its read failed: {e:?}")
+            }
+            Err(ModifyError::Write(e)) => log::warn!("axp192: write {reg:#04x}: {e:?}"),
         }
     }
 
@@ -80,45 +82,45 @@ impl Axp {
 
     /// NS4168 amplifier enable (AXP192 GPIO2).
     pub(super) async fn speaker(&self, on: bool) {
-        self.modify(0x94, 0x04, if on { 0x04 } else { 0 }).await;
+        Self::logged(0x94, Self::chip(&mut *self.bus.lock().await).set_gpio_level(2, on).await);
     }
+    /// The green LED on PWM1 (low = lit).
     async fn led(&self, on: bool) {
-        self.write(0x9a, if on { 0 } else { 0xff }).await;
+        let duty = if on { 0 } else { 0xff };
+        if let Err(e) = Self::chip(&mut *self.bus.lock().await).set_pwm1_duty(duty).await {
+            log::warn!("axp192: write 0x9a: {e:?}");
+        }
     }
 }
 
 impl Power for Axp {
     /// Backlight, 0..=100 (DCDC3 2.5 V..3.3 V).
     async fn set_backlight(&mut self, percent: u8) {
-        let mv = 2500 + 8 * percent.min(100) as u32;
-        self.write(0x27, ((mv - 700) / 25) as u8).await;
-        self.modify(0x12, 0x02, if percent > 0 { 0x02 } else { 0 })
-            .await;
+        let mv = 2500 + 8 * percent.min(100) as u16;
+        if let Err(e) = Self::chip(&mut *self.bus.lock().await).set_dcdc_mv(Dcdc::Dcdc3, mv).await {
+            log::warn!("axp192: write 0x27: {e:?}");
+        }
+        Self::logged(0x12, Self::chip(&mut *self.bus.lock().await).set_output(Output::Dcdc3, percent > 0).await);
     }
 
     async fn set_vibration(&mut self, on: bool) {
-        self.modify(0x12, 0x08, if on { 0x08 } else { 0 }).await;
+        Self::logged(0x12, Self::chip(&mut *self.bus.lock().await).set_output(Output::Ldo3, on).await);
     }
 
     async fn battery(&mut self) -> Option<Battery> {
-        let mut st = [0u8; 2];
-        let mut v = [0u8; 2];
-        {
+        let (st, mv) = {
             let mut bus = self.bus.lock().await;
-            bus.write_read_async(AXP192, &[0x00], &mut st).await.ok()?;
-            bus.write_read_async(AXP192, &[0x78], &mut v).await.ok()?;
-        }
-        // reg 0x01 bit 5: a battery is connected
-        if st[1] & 0x20 == 0 {
+            let mut chip = Self::chip(&mut *bus);
+            (chip.power_status().await.ok()?, chip.battery_mv().await.ok()? as u32)
+        };
+        if !st.battery {
             return None;
         }
-        let mv = (((v[0] as u32) << 4) | (v[1] as u32 & 0x0f)) * 11 / 10;
         // a single LiPo cell under light load: 3.3 V empty, 4.15 V full
         let percent = ((mv.saturating_sub(3300)) * 100 / (4150 - 3300)).min(100) as u8;
         Some(Battery {
             percent,
-            // reg 0x00: bit 7 ACIN present, bit 5 VBUS present
-            charging: st[0] & 0xa0 != 0,
+            charging: st.acin || st.vbus,
             millivolts: mv as u16,
         })
     }
