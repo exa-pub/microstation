@@ -70,6 +70,7 @@ pub const I2S_RATE: u32 = desc::CODEC_RATE;
 /// What the microphone delivers (the echo canceller's rate).
 pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
 /// The captured frame: its slots, the microphone's and the reference's (callaudio's `EchoRef`).
+#[cfg_attr(not(board_adc = "es7210"), allow(dead_code))]
 const SLOTS: usize = desc::ECHO_SLOTS.0 as usize;
 /// The receiver keeps only these two slots, in slot order: two samples a frame in the ring.
 const MIC_SLOT: usize = (desc::ECHO_SLOTS.1 > desc::ECHO_SLOTS.2) as usize;

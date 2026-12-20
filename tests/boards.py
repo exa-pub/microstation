@@ -12,7 +12,9 @@ The image is the bring-up build (`--features bringup`: its console records the m
 it lands in .target/boards/<id>.bin, built in one target directory per chip
 (.target/boards/fw-<chip>, or $CARGO_TARGET_DIR). One emulator run per board: m5emu boots once
 and forks a branch per check (`--branches`), headless, `--fast`, without network, with a fixed
-seed and clock. Needs m5emu ($M5EMU, default `.target/m5emu/target/release/m5emu`). Evidence:
+seed and clock. Needs m5emu ($M5EMU, default `.target/m5emu/target/release/m5emu`); on the S3
+its I2C model must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for
+esp-hal (proposed upstream; with a87b3f4 every S3 I2C transfer fails). Evidence:
 tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
 """
 import json, os, re, struct, subprocess, sys, time, tomllib, zlib
