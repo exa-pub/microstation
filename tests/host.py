@@ -33,6 +33,8 @@ CRATES = {
     "drivers/misc/ch32v003-io": [], "drivers/misc/pcf85063a": [], "drivers/misc/shtc3": [],
     "drivers/misc/tca9554": [], "drivers/power/axp192": [], "drivers/power/axp2101": [],
     "drivers/power/lipo-gauge": [], "drivers/touch/ft6336u": [], "drivers/testkit": [],
+    "drivers/audio/es7243e": [], "drivers/audio/es8388": [], "drivers/audio/es8389": [],
+    "drivers/misc/tca9555": [],
     "crates/chachapoly": ["--features", "mbedtls"], "crates/convo": [], "crates/fwupdate": [],
     "crates/grokclient": [], "crates/grokpb": [], "crates/grokvoice": [], "crates/nettcp": [],
     "crates/shell": [], "crates/sonic": ["--features", "sim"],
