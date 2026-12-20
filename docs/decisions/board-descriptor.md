@@ -3,54 +3,41 @@
 ## Decision
 
 - A board is a descriptor. `firmware/build.rs` reads the selected board's (`tools/boarddesc`)
-  and writes Rust: `BoardCaps`, addresses, pins and peripherals as macros (esp-hal's typed
-  peripherals), the power-up sequence, and cfg flags that pick one module per function in
-  `firmware/src/assemble`. Static dispatch; unused drivers are not linked.
-- What data cannot say lives in `boards/<id>/quirks.rs` (the Core2's GPIO0, shared by the
-  microphone's clock and the speaker's word select). Most boards should have none.
+  and writes Rust: `BoardCaps`, addresses, pins and peripherals as macros, the power-up
+  sequence, and cfg flags that pick one module per function in `firmware/src/assemble`.
+  Static dispatch; unused drivers are not linked.
+- What data cannot say lives in `boards/<id>/quirks.rs`. Most boards should have none.
 - The UI profile follows the screen's and the input's class, never the board's id.
-- Host tests get every board's `BoardCaps` from `stationsim::boards`, generated the same way.
 
-## Format
+## Two halves
 
-Two halves. The **wiring** says what the board is and nothing about MicroStation; it is
-the table we propose to m5emu, whose `device.toml` has the same `[chip]`:
+**The wiring** is m5emu's, whose catalog is the source of truth for the boards: `[chip]`
+and `[wiring]` have the schema of its `device.toml` (m5emu `docs/wiring.md`), the keys the
+firmware reads, same names, same line syntax. `[board]` adds the vendor, the m5emu id and
+the look's `touch` range.
 
-| Table | Holds |
-| --- | --- |
-| `[board]` | vendor, title, the m5emu device id |
-| `[chip]` | `soc`, `package`, `module`, `flash_mb`, `psram_mb`, `psram` |
-| `[bus.<id>]` | `kind` (i2c, spi, i2s, uart, sdmmc, usb-serial-jtag), `port`, pins, clock |
-| `[shared_pins]` | a GPIO used by several bus pins on purpose |
-| `[part.<id>]` | `chip` (m5emu's chip id), `bus`, `addr`, `cs`/`dc`, lines: `reset`, `int`, `busy`, `supply`, `enable`; an ADC's `inputs` (`mic`, `ref`, `none`) |
-| `[line]` | named lines: `pin` (a SoC GPIO) or `at = "part.pin"` (a PMIC rail or pin, an expander's `p<n>` or `pwm`), `active`, rail `mv` |
-| `[power]` | `pmic`, `keep_on`, `latch`, `battery`, `up`: register writes and modifies, lines on/off, delays, in order |
-| `[screen]` | `part`, `pixels`, `color`, `refresh`, `backlight`, `corner_radius`; a DCS panel's `offset`, `swap_xy`, `mirror_x`, `mirror_y`, `bgr`, `invert` |
-| `[input]` | `touch`, `touch_area` (the chip's range), `touch_mirror_x`/`_y`, `touch_swap_xy`, `touch_size`, `touch_keys`, `keys` |
-| `[audio]` | `codec`, `mic`, `speaker`, `duplex`, `echo_ref`; a board loopback's `tdm`, `mic_slot`, `ref_slot` |
-| `[console]` | the bus of the log and the debug console |
+- `tools/boarddesc/m5emu.py import` drafts a board from `m5emu --wiring`; `verify` compares
+  a board with m5emu's and runs in `tests/boards.py`. A conflict fails; what one side
+  lacks is a note.
+- Lines are compared by what they come to. A board may name a line m5emu writes in place,
+  or split a conjunction (`speaker = all of the supply and the enable`) into the lines the
+  firmware switches: the firmware switches named lines only.
+- A named line on a SoC pin is an output set up at power-up; one written in place on a part
+  is that part's driver's pin. Lines the firmware cannot switch (`pmic.on`, a hook's output)
+  are fine until something it uses names them.
 
-`echo_ref` is one of `codec-internal` (a codec's DAC fed back to its ADC), `board-loopback`
-(the speaker's signal wired to a microphone channel), `dsp`, `software-only`, `none`.
-
-The runtime:
-
-- Lines on parts go over I2C; only the PMICs and expanders a board uses are linked. An
-  expander is set up, outputs off, before its first line in `up`.
-- A SoC line starts at its first level in `up`; later steps run in order.
-- Backlight: a SoC pin is PWM, a PMIC rail with `mv` its voltage, an expander's `pwm` its
-  duty, any other line on/off.
-- A GT911's INT holds its `addr`'s level through `up`, whose reset straps the address.
-
-**MicroStation's choices** are in `[station]`: the id, the name, the audio rates its drivers
-are set up for, the key roles, tuning measured on the board (codec levels, settle times).
-The caps derive from both halves: a part of kind `rtc` gives `rtc: true`, three touch keys give
-`KeyClass::Abc`.
+**MicroStation's choices** are in `[station]`: the id, the name, the audio rates, the console,
+how each bus runs (`[station.bus]`: port, clock), the roles (`screen.part`, `input.touch`,
+`audio.codec`/`mic`/`speaker`, `power.pmic`), the power-up sequence, the panel set-up
+(mirroring, BGR, inversion, offset), the ES7210's slots and microphone inputs, key roles and
+tuning measured on the board. The caps derive from both halves: a part of kind `rtc` gives
+`rtc: true`, three touch keys `KeyClass::Abc`.
 
 ## Why
 
-- m5emu describes boards for its emulator; its pins and buses are in Rust today. One table
-  read by both (`tools/boardgen` later) avoids two hand-kept copies that drift.
+- One description, read by the emulator and the firmware, instead of two that drift. The
+  build does not need m5emu: the copy is checked, not generated, at build time.
+- Roles stay explicit: a board's wiring may hold parts the firmware does not drive yet.
 - Register-level power-up keeps the bytes on the bus exactly as measured; a semantic rail
   table would lose the order the vendor's sequence depends on.
 - Checks at build time: a pin used twice, a flash or input-only pin driven, an unknown name,

@@ -8,5 +8,5 @@ protocol), two-finger reports with their acknowledgement, sleep.
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`cst9217`, `cst9220`), `addr` (0x5A), `int`, `reset`;
-in `[input]` the transform (Waveshare AMOLED 1.75: mirrored in both axes, per its BSP).
+**`board.toml`:** `[[wiring.part]]` `chip` (`cst9217`, `cst9220`), `address` (0x5A), `int`, `reset`;
+the part's `mount` (Waveshare AMOLED 1.75: mirrored in both axes, per its BSP).

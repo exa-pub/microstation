@@ -8,6 +8,6 @@ its polling, the transform ([touchpoints](../touchpoints/README.md)), gesture pa
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`spd2010`), `addr` (0x53), `int` (TINT, low while a
+**`board.toml`:** `[[wiring.part]]` `chip` (`spd2010`), `address` (0x53), `int` (TINT, low while a
 packet or a start-up step waits: read on it), `reset` (the panel's, on some boards an
 expander line).

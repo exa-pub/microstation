@@ -9,8 +9,8 @@ input, mute, power-down. AIN1 is the left slot, AIN2 the right one.
 runtime.
 
 `board.toml`:
-- `[part.<id>] chip = "es7243e"`, `bus`, `addr` (0x10 by default; K10 0x11, SenseCAP Watcher
+- `[[wiring.part]]` `chip = "es7243e"`, `bus`, `address` (0x10 by default; K10 0x11, SenseCAP Watcher
   0x14), `supply` if switched; `inputs` (AIN1, AIN2: `mic`, `ref`, `none`).
 - The I2S bus's `mclk`.
-- `[audio] echo_ref = "software-only"` on the boards known (Box-Lite, K10, Watcher): none wires
+- `[station.audio] echo_ref = "software-only"` on the boards known (Box-Lite, K10, Watcher): none wires
   a reference into AIN2. `[station]`: PGA gains.

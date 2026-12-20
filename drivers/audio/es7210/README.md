@@ -11,6 +11,6 @@ the others, usually at a lower gain; which slot it arrives in is `slot()`.
 **Layer:** drivers (`drivers/audio`), over `embedded-hal-async`; used by the firmware's board
 runtime.
 
-`board.toml`: `[part.<id>] chip = "es7210"`, `bus`, `addr` (0x40..0x43 by AD1/AD0), `supply`
-if switched; `inputs` (what MIC1..MIC4 are wired to: mic, ref, none). The I2S bus's `mclk`.
-`[station]`: microphone and reference gains.
+`board.toml`: `[[wiring.part]]` `chip = "es7210"`, `bus`, `address` (0x40..0x43 by AD1/AD0),
+`supply` if switched, `echo_of` and `echo_inputs` (the inputs, from 1, that hear the codec's
+output). The I2S bus's `mclk`. `[station.adc]`: `mic_inputs`, microphone and reference gains.

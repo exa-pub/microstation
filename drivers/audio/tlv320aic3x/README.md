@@ -11,6 +11,6 @@ enable, the codecs' ADC paths (the microphones are the XMOS's).
 **Layer:** drivers (`drivers/audio`), over `embedded-hal-async`; used by the firmware's board
 runtime.
 
-**Descriptor:** `[part.<id>]` `chip = "tlv320aic3204"` or `"tlv320aic3104"`, `bus`, `addr`
+**Descriptor:** `[[wiring.part]]` `chip = "tlv320aic3204"` or `"tlv320aic3104"`, `bus`, `address`
 (0x18). AIC3204: `init` once the XMOS runs (its MCLK clocks the codec), `power_dacs` 2.5 s
 later. AIC3104: nothing before the XVF3800 has set it up (about 5 s after its boot).

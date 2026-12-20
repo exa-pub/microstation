@@ -10,7 +10,7 @@ values).
 runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "aw87559"`, `bus`, `addr` (0x58–0x5B by the AD pin; 0x5B on the Echo
+- `[[wiring.part]]`: `chip = "aw87559"`, `bus`, `address` (0x58–0x5B by the AD pin; 0x5B on the Echo
   Pyramid).
-- `[audio] speaker = "<id>"` after the codec (`speaker` lists the codec, then the amplifier).
+- `[station.audio] speaker = "<id>"` after the codec (`speaker` lists the codec, then the amplifier).
   `[station]`: the gain (the Echo Pyramid: 16.5 dB, as xiaozhi).

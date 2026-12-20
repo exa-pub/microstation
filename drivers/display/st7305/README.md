@@ -11,7 +11,7 @@ high), the TE line, the picture.
 **Layer:** drivers (`drivers/display`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:** the panel's part names the chip (`st7305`), its `cs`, `dc` and `reset` lines.
-`[screen]` gives the rest:
+`[station.screen]` gives the rest:
 
 | Field | Panel | Meaning |
 | --- | --- | --- |

@@ -10,8 +10,8 @@ the chip ID.
 runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "aw88298"`, `bus`, `addr` (0x34–0x37 by AD1/AD0; 0x36 on the CoreS3),
+- `[[wiring.part]]`: `chip = "aw88298"`, `bus`, `address` (0x34–0x37 by AD1/AD0; 0x36 on the CoreS3),
   `reset` (the CoreS3: AW9523B p2, active low), `supply` (the CoreS3: AXP2101 `aldo1`).
-- `[audio] speaker = "<id>"` on the I2S bus's `dout`. `[station]`: the volume.
+- `[station.audio] speaker = "<id>"` on the I2S bus's `dout`. `[station]`: the volume.
 - The board runtime powers the supply, releases the reset, waits 50 ms (esp_codec_dev's
   timing), then `init`; `power_down` before holding the reset again.

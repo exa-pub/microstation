@@ -9,7 +9,7 @@ engines, the logarithmic dimming curve.
 **Layer:** drivers (`drivers/led`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "lp5562"`, `bus`, `addr` (0x30–0x33; 0x30 on the AtomS3R).
-- `[line]`: a channel as `at = "<id>.r"`, `"<id>.g"`, `"<id>.b"` or `"<id>.w"`; its level is
-  the PWM duty (0..255). `[screen] backlight` names a channel line (the AtomS3R: `w`).
+- `[[wiring.part]]`: `chip = "lp5562"`, `bus`, `address` (0x30–0x33; 0x30 on the AtomS3R).
+- `[wiring.lines]`: a channel as `"<id>.r"`, `"<id>.g"`, `"<id>.b"` or `"<id>.w"`; its level is
+  the PWM duty (0..255). the panel part's `backlight` names a channel line (the AtomS3R: `w`).
 - `init` after the part's supply is up; it waits 500 µs after the enable, as the datasheet asks.

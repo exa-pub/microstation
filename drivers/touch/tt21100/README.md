@@ -7,4 +7,4 @@ the length-prefixed touch and button reports, power save.
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`tt21100`), `addr` (0x24), `int`, `reset`.
+**`board.toml`:** `[[wiring.part]]` `chip` (`tt21100`), `address` (0x24), `int`, `reset`.

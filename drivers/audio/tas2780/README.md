@@ -9,6 +9,6 @@ sense settings beyond the defaults, interrupt handling.
 **Layer:** drivers (`drivers/audio`), over `embedded-hal-async`; used by the firmware's board
 runtime.
 
-**Descriptor:** `[part.<id>]` `chip = "tas2780"`, `bus`, `addr` (0x38–0x3F; 0x3F on the
+**Descriptor:** `[[wiring.part]]` `chip = "tas2780"`, `bus`, `address` (0x38–0x3F; 0x3F on the
 Satellite1), optional `power_mode`, `amp_level`, `channel` (ESPHome's defaults 2, 8, mono).
 `init` after the XMOS runs its I2S clocks, `activate` to play.

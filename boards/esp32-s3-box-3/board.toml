@@ -1,14 +1,17 @@
+
+
 # Espressif ESP32-S3-BOX-3. Format: docs/decisions/board-descriptor.md.
 # Sources: esp-bsp `bsp/esp-box-3` (esp-box-3.h, esp-box-3.c), xiaozhi-esp32
 # `boards/esp-box-3`, m5emu's `devices/espressif/src/esp32_s3_box_3`. Emulator-verified only.
-
-# ============================================================================================
-# Wiring: what the board is
 
 [board]
 vendor = "Espressif"
 title = "Espressif ESP32-S3-BOX-3"
 m5emu = "esp32-s3-box-3"
+touch = [320, 240]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32s3"
@@ -18,116 +21,85 @@ flash_mb = 16
 psram_mb = 16
 psram = "octal"
 
-[bus.spi]
-kind = "spi"
-port = 2
-sck = 7
-mosi = 6
-mhz = 40
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 8, scl = 18 },
+  { id = "spi", kind = "spi", sclk = 7, mosi = 6 },
+  # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 17, ws = 45, dout = 15, din = 16 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "home", touch_key = 0 },
+  { id = "mute", hook = "mute" },
+]
+# the mute switch's flip-flop: its state to GPIO1, and the microphones' power
+input = [{ to = "gpio1", from = "mute.status_l" }]
 
-[bus.i2c]
-kind = "i2c"
-port = 0
-sda = 8
-scl = 18
-khz = 400
+[wiring.lines]
+backlight = "gpio47"
+lcd_reset = 48                                          # the LCD's and the touch panel's
+mic_power = { from = "mute.muted", active = "low" }
+mute = "mute.muted"
+power = "high"
+speaker = 46
 
-# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
-[bus.i2s]
-kind = "i2s"
-port = 0
-mode = "duplex"
-mclk = 2
-bclk = 17
-ws = 45
-dout = 15                                   # to the ES8311
-din = 16                                    # from the ES7210's SDOUT1 (TDM)
+[[wiring.part]]
+id = "imu"
+chip = "icm_42607_p"
+bus = "i2c"
+address = 0x68
 
-[bus.usb]
-kind = "usb-serial-jtag"
-dm = 19
-dp = 20
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 15
 
-[part.lcd]
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output (R52), the echo reference
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "mic_power"
+i2s = "i2s"
+din = 16
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "mute"
+hook = "mute"
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+part = "ns4150"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
 chip = "ili9342c"
 bus = "spi"
 cs = 5
 dc = 4
 reset = "lcd_reset"
+backlight = "backlight"
 
 # INT is low while the shared reset ends: address 0x5D
-[part.touch]
+[[wiring.part]]
+id = "touch"
 chip = "gt911"
 bus = "i2c"
-addr = 0x5d
-int = { pin = 3, active = "low" }
+address = 0x5d
+addresses = [0x5d, 0x14]
+int = 3
 reset = "lcd_reset"
-
-[part.codec]
-chip = "es8311"
-bus = "i2c"
-addr = 0x18
-i2s = "i2s"
-
-# MIC1, MIC2: the microphones; MIC3: the ES8311's output (R52), the echo reference
-[part.adc]
-chip = "es7210"
-bus = "i2c"
-addr = 0x40
-i2s = "i2s"
-inputs = ["mic", "mic", "ref", "none"]
-
-[part.amp]
-chip = "ns4150b"
-enable = "amp_enable"
-
-[part.imu]
-chip = "icm_42607_p"
-bus = "i2c"
-addr = 0x68
-
-[line]
-lcd_reset = { pin = 48, active = "high" }   # the LCD's and the touch panel's
-backlight = { pin = 47, active = "high" }
-amp_enable = { pin = 46, active = "high" }
-
-[power]
-up = [
-  { line = "amp_enable", on = false },
-  { line = "lcd_reset", on = true },
-  { delay_ms = 20 },
-  { line = "lcd_reset", on = false },
-  { delay_ms = 120 },
-]
-
-[screen]
-part = "lcd"
-pixels = [320, 240]
-color = "rgb565"
-refresh = "fast"
-backlight = "backlight"
-# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes)
-mirror_x = true
-mirror_y = true
-bgr = true
-invert = true
-
-[input]
-touch = "touch"
-keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
-
-[audio]
-codec = "codec"
-mic = "adc"
-speaker = "amp"
-duplex = "full"
-echo_ref = "board-loopback"
-tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
-mic_slot = 0
-ref_slot = 1
-
-[console]
-usb = "usb"
+size = [320, 240]
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -137,6 +109,44 @@ id = "esp32-s3-box-3"
 name = "Espressif ESP32-S3-BOX-3"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes)
+mirror_x = true
+mirror_y = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
 
 # One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
 # a board yet.
@@ -149,3 +159,4 @@ mic_settle_ms = 60
 mic_db = 30
 mic_loud_db = 12
 ref_db = 30
+mic_inputs = [1, 2]

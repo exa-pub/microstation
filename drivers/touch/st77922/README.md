@@ -8,5 +8,5 @@ its polling, the transform ([touchpoints](../touchpoints/README.md)).
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`st77922`), `addr` (0x55), `int`, `reset` (LCDWIKI
+**`board.toml`:** `[[wiring.part]]` `chip` (`st77922`), `address` (0x55), `int`, `reset` (LCDWIKI
 ES3C35P: GPIO 47 and 48).
