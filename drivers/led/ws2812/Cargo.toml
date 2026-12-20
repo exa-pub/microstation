@@ -1,0 +1,6 @@
+[package]
+name = "ws2812"
+version = "0.1.0"
+edition = "2021"
+description = "WS2812 and SK6812 addressable LEDs: colours to RMT pulse codes; no_std, no HAL"
+license = "MIT"

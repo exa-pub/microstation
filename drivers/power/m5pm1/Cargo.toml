@@ -1,0 +1,13 @@
+[package]
+name = "m5pm1"
+version = "0.1.0"
+edition = "2021"
+description = "M5Stack M5PM1 power-management MCU: rails, five GPIOs, battery and input voltages, the power key, power-off; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }
