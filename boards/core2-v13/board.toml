@@ -7,6 +7,8 @@ vendor = "M5Stack"
 title = "M5Stack Core2 v1.3"
 m5emu = "core2-v1.3"
 touch = [320, 280]
+# tested on the board: it gets release files
+verified = "hardware"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)

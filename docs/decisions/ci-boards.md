@@ -1,0 +1,37 @@
+# CI for many boards
+
+## Decision
+
+- **Release files only for boards verified on hardware** (`verified = "hardware"` in the
+  descriptor). Emulator-verified boards are built and tested, never published: a release
+  would carry hundreds of untested images, the manifest has no "experimental" mark, and a
+  candidate would wait for all of them.
+- **The candidate waits for the tests and the release boards only** (`ci.yml`, built from
+  the crates' sources). Every other board runs in `boards.yml`, beside it.
+- **Which boards run** (`tools/ci/plan.py`):
+  - pull request: the boards the change touches (their directory, a driver they use, or
+    every board for shared code) and the representatives, with the m5emu smoke test;
+  - push to main: every board; nightly: every board with the smoke test.
+- **Representatives:** one per SoC, audio topology and display class: Core2 v1.3 and v1.1,
+  e-paper, BOX-3, Touch-LCD-1.83. A new UI profile or SoC adds its pilot.
+- **Per board:** a production link (with the OTA slot check) and a bring-up link; the P4 only
+  its bare bring-up image.
+
+## Cached dependency build
+
+- The crates an image links do not depend on the board: its feature changes only
+  `station-fw`. One build per SoC and kind (production, bring-up) is cached,
+  `fwdeps-<soc>-<kind>-…`, saved by main and nightly, restored by every shard.
+- Checkout dates every file now, so cargo would rebuild every path crate. The cache stores
+  the blob list it was built from; files unchanged since get an old date, so cargo recompiles
+  only what changed. What cargo does not track (its configuration, the toolchain, MbedTLS's C
+  settings) is in the key's prefix: a change there starts from nothing.
+- No debug information in these builds: smaller caches, nothing is published from them.
+- A shard links four images at once (fat LTO is one thread), each in its own copy of the
+  build: cargo locks a target directory.
+
+## m5emu
+
+- Built in CI from the pinned commit of `tools/ci/m5emu.sh` with the patches beside it,
+  the mask ROMs built in; cached by the script's hash. The pin moves when a board needs a
+  newer m5emu.

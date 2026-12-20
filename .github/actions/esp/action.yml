@@ -1,0 +1,57 @@
+# The firmware toolchain at its pins: espup's `esp` Rust toolchain (GCC and LLVM for Xtensa;
+# the P4's RISC-V target builds with its LLVM and rust-lld) from the cache or installed, and
+# espflash. A promote refuses a candidate whose copy of this file differs (ci.yml, `version`).
+name: ESP toolchain
+description: The esp Rust toolchain and espflash, pinned
+inputs:
+  token:
+    description: A token for the GitHub API (espup lists its releases)
+    required: true
+outputs:
+  toolchain:
+    description: The esp toolchain's version (part of the cache keys of builds)
+    value: ${{ steps.pins.outputs.toolchain }}
+runs:
+  using: composite
+  steps:
+    - id: pins
+      shell: bash
+      run: |
+        {
+          echo "ESPUP_VERSION=v0.19.0"
+          echo "ESPUP_SHA256=f31411c64dffff4da0f0e23c432b9a5fda48942ff8695b8b21009ceb7007bcc0"
+          echo "ESP_TOOLCHAIN=1.97.0.0"
+          echo "ESPFLASH_VERSION=v4.7.0"
+          echo "ESPFLASH_SHA256=8ab3bafeb212ccb1d7a9c422936b9bc86f8b00fe2731053ed8ab875c8d2f0c4d"
+        } | tee -a "$GITHUB_ENV" | sed -n 's/^ESP_TOOLCHAIN=/toolchain=/p' >>"$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: esp
+      with:
+        path: |
+          ~/.rustup/toolchains/esp
+          ~/export-esp.sh
+        key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}
+
+    - name: espup
+      if: steps.esp.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        curl -fsSL -o "$RUNNER_TEMP/espup" \
+          "https://github.com/esp-rs/espup/releases/download/$ESPUP_VERSION/espup-x86_64-unknown-linux-gnu"
+        echo "$ESPUP_SHA256  $RUNNER_TEMP/espup" | sha256sum -c -
+        chmod +x "$RUNNER_TEMP/espup"
+        "$RUNNER_TEMP/espup" install --targets esp32,esp32s3 --toolchain-version "$ESP_TOOLCHAIN"
+
+    - name: espflash
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl -fsSL -o "$RUNNER_TEMP/espflash.zip" \
+          "https://github.com/esp-rs/espflash/releases/download/$ESPFLASH_VERSION/espflash-x86_64-unknown-linux-gnu.zip"
+        echo "$ESPFLASH_SHA256  $RUNNER_TEMP/espflash.zip" | sha256sum -c -
+        unzip -o -q "$RUNNER_TEMP/espflash.zip" -d "$HOME/.cargo/bin"
+        espflash --version

@@ -1,5 +1,6 @@
-# CI: version → host tests and the firmware of both boards in parallel → publish, once
-# everything has passed. Two release channels (docs/decisions/release-channels.md):
+# CI: version → host tests and the release files of the boards verified on hardware in parallel
+# → publish, once everything has passed. Every other board's images: boards.yml
+# (docs/decisions/ci-boards.md). Two release channels (docs/decisions/release-channels.md):
 #
 # * Push to main → a release candidate `vX.Y.Z-rc.N` (job `candidate`): tag, GitHub
 #   pre-release, and the manifests of the rolling pre-release `rc` (what stations with
@@ -43,12 +44,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # the firmware toolchain (espup installs the `esp` Rust toolchain, GCC and LLVM for Xtensa)
-  ESPUP_VERSION: v0.19.0
-  ESPUP_SHA256: f31411c64dffff4da0f0e23c432b9a5fda48942ff8695b8b21009ceb7007bcc0
-  ESP_TOOLCHAIN: 1.97.0.0
-  ESPFLASH_VERSION: v4.7.0
-  ESPFLASH_SHA256: 8ab3bafeb212ccb1d7a9c422936b9bc86f8b00fe2731053ed8ab875c8d2f0c4d
+  # (the firmware toolchain's pins: .github/actions/esp)
   WRANGLER_VERSION: 4.173.1
 
 jobs:
@@ -95,9 +91,8 @@ jobs:
             last="$(stable_tags | grep -vxF "$core" | tail -n1 || true)"
             [ -z "$last" ] || newer "$core" "$last" || fail "$core is not newer than the latest release $last"
             # the same build as the candidate: its toolchain pins are this workflow's
-            pins='^  (ESPUP_VERSION|ESPUP_SHA256|ESP_TOOLCHAIN|ESPFLASH_VERSION|ESPFLASH_SHA256):'
-            diff <(git show "$ref:.github/workflows/ci.yml" | grep -E "$pins") \
-              <(grep -E "$pins" .github/workflows/ci.yml) || fail "the toolchain pins changed since $rc: promote a later candidate"
+            git diff --quiet "$ref" HEAD -- .github/actions/esp/ \
+              || fail "the toolchain pins changed since $rc: promote a later candidate"
             version="$core" notes_from="$last"
             # `rc` gets the release unless a candidate of a later version is out
             newest="$(rc_tags | tail -n1)"
@@ -218,60 +213,50 @@ jobs:
           path: /home/runner/.cache/sccache
           key: sccache-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The production firmware of each board: full image (first install), application image,
-  # update package and its manifest (what stations read from the latest release or from `rc`),
-  # and the ELF for crash backtraces. Then the bring-up images of every board of its chip
-  # (`bringup`): they link and fit their slot.
-  firmware:
+  # The boards that get release files: those verified on hardware (`verified` in their
+  # descriptor), at the commit being built.
+  plan:
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - board: core2-v13
-            bringup: core2-v13 core2-v11 core2-v10
-          - board: epaper-1in54-v2
-            bringup: >-
-              epaper-1in54-v2 esp32-s3-box-3 touch-lcd-1in83 esp32-s3-box s3-box-3-tt21100
-              chd-box-2in8 chd-box-3in5 assistcore-2in0 spotpear-tv rymcu-bigsmart cam-lcd-1in83
-              cam-lcd-2in0 cam-lcd-3in5 touch-lcd-1in54 touch-lcd-3in5 xingzhi-metal es3c28p es3c40p
-    name: firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.version.outputs.ref }}
           persist-credentials: false
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: esp
+      - id: plan
+        run: |
+          set -euo pipefail
+          [ -f tools/ci/plan.py ] || { echo "::error::this commit predates tools/ci/plan.py: promote a later candidate"; exit 1; }
+          release="$(python3 tools/ci/plan.py release)"
+          [ "$release" != "[]" ] || { echo "::error::no board is verified on hardware"; exit 1; }
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+          echo "### Release files: \`$release\`" >>"$GITHUB_STEP_SUMMARY"
+
+  # The release files of each board verified on hardware: full image (first install), application
+  # image, update package and its manifest (what stations read from the latest release or from
+  # `rc`), and the ELF for crash backtraces. A build from nothing but the crates' sources.
+  release:
+    needs: [version, plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.plan.outputs.release) }}
+    name: release (${{ matrix.board }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/.rustup/toolchains/esp
-            ~/export-esp.sh
-          key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
 
-      - name: ESP toolchain
-        if: steps.esp.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }} # espup asks the GitHub API for the releases
-        run: |
-          set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/espup" \
-            "https://github.com/esp-rs/espup/releases/download/$ESPUP_VERSION/espup-x86_64-unknown-linux-gnu"
-          echo "$ESPUP_SHA256  $RUNNER_TEMP/espup" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/espup"
-          "$RUNNER_TEMP/espup" install --targets esp32,esp32s3 --toolchain-version "$ESP_TOOLCHAIN"
-
-      - name: espflash
-        run: |
-          set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/espflash.zip" \
-            "https://github.com/esp-rs/espflash/releases/download/$ESPFLASH_VERSION/espflash-x86_64-unknown-linux-gnu.zip"
-          echo "$ESPFLASH_SHA256  $RUNNER_TEMP/espflash.zip" | sha256sum -c -
-          unzip -o -q "$RUNNER_TEMP/espflash.zip" -d "$HOME/.cargo/bin"
-          espflash --version
+      - uses: ./.github/actions/esp
+        with:
+          token: ${{ github.token }}
 
       # (the crates only: the firmware's target directory is gigabytes of debug information, and a
       # repository's caches hold 10 GB in all)
@@ -301,21 +286,6 @@ jobs:
           fi
           (cd dist && ls -l && sha256sum -- *) | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The emulator suites run bring-up images (`--features bringup`), which only a link checks
-      # (irom_seg, the slot: build.sh fails on either). In the release build's target directory:
-      # only the crates the feature changes are compiled again, then one link per board.
-      - name: Bring-up images link
-        env:
-          BOARD: ${{ matrix.board }}
-          BRINGUP: ${{ matrix.bringup }}
-        run: |
-          set -euo pipefail
-          dir="$PWD/firmware/target"; [ "$BOARD" = core2-v13 ] || dir="$dir/$BOARD"
-          for id in $BRINGUP; do
-            CARGO_TARGET_DIR="$dir" PADDING=no OUT="$RUNNER_TEMP/$id-bringup.bin" \
-              firmware/build.sh "$id" --features bringup
-          done
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware-${{ matrix.board }}
@@ -324,7 +294,7 @@ jobs:
 
   # Push to main: the release candidate.
   candidate:
-    needs: [version, test, firmware]
+    needs: [version, test, release]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: release
     runs-on: ubuntu-latest
@@ -345,7 +315,7 @@ jobs:
       - name: Release assets
         run: |
           set -euo pipefail
-          # the full images, the update packages and manifests, both boards' ELFs in one archive
+          # the full images, the update packages and manifests, the boards' ELFs in one archive
           # (the application images stay out: the packages carry them)
           rm -f dist/*-app.bin
           (cd dist && zip -q -m "debug-symbols-${VERSION#v}.zip" -- *.elf && sha256sum -- * > checksums.txt)
@@ -390,7 +360,7 @@ jobs:
 
   # "Run workflow": a candidate becomes the release.
   promote:
-    needs: [version, test, firmware]
+    needs: [version, test, release]
     if: github.event_name == 'workflow_dispatch'
     environment: release
     runs-on: ubuntu-latest
@@ -416,7 +386,7 @@ jobs:
       - name: Release assets
         run: |
           set -euo pipefail
-          # the full images, the update packages and manifests, both boards' ELFs in one archive
+          # the full images, the update packages and manifests, the boards' ELFs in one archive
           # (the application images stay out: the packages carry them)
           rm -f dist/*-app.bin
           (cd dist && zip -q -m "debug-symbols-${VERSION#v}.zip" -- *.elf && sha256sum -- * > checksums.txt)

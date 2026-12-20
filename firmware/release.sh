@@ -1,6 +1,6 @@
 #!/bin/sh
 # The release files of one board; the CI publishes all but the application image, with the
-# ELFs of both boards in one zip (.github/workflows/ci.yml, docs/development.md):
+# ELFs of the released boards in one zip (.github/workflows/ci.yml, docs/development.md):
 #
 #   ./release.sh BOARD VERSION OUTDIR
 #
