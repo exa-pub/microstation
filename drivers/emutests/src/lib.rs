@@ -37,6 +37,8 @@ impl<T: I2cDevice> Dev for Handle<T> {
 #[derive(Default)]
 pub struct Bus {
     devs: Vec<(u8, Box<dyn Dev>)>,
+    /// Addresses that did not acknowledge, in order.
+    pub log: Vec<String>,
 }
 
 impl Bus {
@@ -57,6 +59,7 @@ impl embedded_hal_async::i2c::ErrorType for Bus {
 impl embedded_hal_async::i2c::I2c<SevenBitAddress> for Bus {
     async fn transaction(&mut self, addr: u8, ops: &mut [Operation<'_>]) -> Result<(), ErrorKind> {
         let Some((_, dev)) = self.devs.iter().find(|(a, _)| *a == addr) else {
+            self.log.push(format!("NACK {addr:#04x}"));
             return Err(ErrorKind::NoAcknowledge(NoAcknowledgeSource::Address));
         };
         // embedded-hal: adjacent operations of one kind are one phase; a change of direction
@@ -90,5 +93,38 @@ impl embedded_hal_async::i2c::I2c<SevenBitAddress> for Bus {
         }
         dev.stop();
         result
+    }
+}
+
+/// A delay that takes no time (the models have no power-up timing).
+pub struct NoDelay;
+impl embedded_hal_async::delay::DelayNs for NoDelay {
+    async fn delay_ns(&mut self, _ns: u32) {}
+}
+
+/// Drive a driver's future to completion (the models never make it wait).
+pub fn block_on<F: core::future::Future>(fut: F) -> F::Output {
+    let mut fut = core::pin::pin!(fut);
+    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+    loop {
+        if let core::task::Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
+            return v;
+        }
+    }
+}
+
+/// An output pin wired to a model: `f(level)` on every change (a reset line, a strap).
+pub struct Line<F: FnMut(bool)>(pub F);
+impl<F: FnMut(bool)> embedded_hal::digital::ErrorType for Line<F> {
+    type Error = core::convert::Infallible;
+}
+impl<F: FnMut(bool)> embedded_hal::digital::OutputPin for Line<F> {
+    fn set_low(&mut self) -> Result<(), Self::Error> {
+        (self.0)(false);
+        Ok(())
+    }
+    fn set_high(&mut self) -> Result<(), Self::Error> {
+        (self.0)(true);
+        Ok(())
     }
 }
