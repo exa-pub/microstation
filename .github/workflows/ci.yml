@@ -232,6 +232,7 @@ jobs:
             bringup: core2-v13 core2-v11
           - board: epaper-1in54-v2
             bringup: epaper-1in54-v2 esp32-s3-box-3 touch-lcd-1in83
+    name: firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
