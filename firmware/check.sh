@@ -17,13 +17,17 @@ export PATH="$HOME/.cargo/bin:$PATH"
 BOARDS=${*:-$(ls ../boards)}
 for id in $BOARDS; do
     soc=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "../boards/$id/board.toml")
+    target=xtensa-$soc-none-elf
+    # (the P4 builds its bring-up image, which has no bench console of its own)
+    [ "$soc" = esp32p4 ] && target=riscv32imafc-unknown-none-elf
     for extra in "" ",bringup"; do
+        [ "$soc" = esp32p4 ] && [ -n "$extra" ] && continue
         echo "== check: $id${extra:+, bring-up}"
         if [ "$id" = core2-v13 ]; then
             cargo check --release ${extra:+--features bringup}
         else
             CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-$soc} cargo check --release \
-                --no-default-features --features "board-$id$extra" --target "xtensa-$soc-none-elf"
+                --no-default-features --features "board-$id$extra" --target "$target"
         fi
     done
 done

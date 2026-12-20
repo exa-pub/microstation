@@ -30,7 +30,8 @@ class at compile time (`Platform::Frontend`). `station` speaks only the contract
 ## Boards
 
 Each board has one id, `BoardCaps.id`: the model and its hardware revision, `core2-v13`
-(M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2). A later
+(M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2);
+`p4-func-ev-v16` (ESP32-P4X-Function-EV-Board) builds only a bring-up image. A later
 revision that needs other code gets its own id. The id names everything of the board: the
 cargo feature `board-<id>`, the directory `boards/<id>/`, the build argument, the update
 packages and release files, and what apps see. People read the board's name (`BoardCaps.name`).

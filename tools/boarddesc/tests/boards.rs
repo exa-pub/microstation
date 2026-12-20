@@ -27,6 +27,7 @@ fn every_board_reads_and_writes_out() {
             "core2-v13",
             "epaper-1in54-v2",
             "esp32-s3-box-3",
+            "p4-func-ev-v16",
             "touch-lcd-1in83"
         ]
     );
@@ -87,6 +88,17 @@ fn caps_and_choices_follow_the_wiring() {
     ));
     assert!(fw.contains("($p:ident, i2s dma) => { $p.DMA_CH0 }"));
     assert!(fw.contains("($p:ident, key_power) => { $p.GPIO18 }"));
+}
+
+#[test]
+fn a_board_without_a_screen_has_no_ui_profile() {
+    let p4 = board("p4-func-ev-v16");
+    assert_eq!(p4.ui_profile().unwrap(), "none");
+    let c = p4.caps("p");
+    for want in ["chip: \"ESP32-P4\"", "width: 0", "psram_bytes: 33554432", "mic: false"] {
+        assert!(c.contains(want), "p4: {want}\n{c}");
+    }
+    assert!(p4.firmware().unwrap().contains("($p:ident, uart) => { $p.UART0 }"));
 }
 
 fn paper_with(from: &str, to: &str) -> Result<Board, String> {

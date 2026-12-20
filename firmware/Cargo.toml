@@ -10,6 +10,17 @@ name = "station-fw"
 path = "src/main.rs"
 test = false
 bench = false
+required-features = ["radio"]
+
+# The bring-up image of a chip without the station's radio (the ESP32-P4: its WiFi is an
+# ESP32-C6 behind ESP-Hosted, not written yet): the SoC, both cores, the settings store and the
+# station's core without screen and network (src/bare/). Never shipped.
+[[bin]]
+name = "station-bare"
+path = "src/bare/main.rs"
+test = false
+bench = false
+required-features = ["bare"]
 
 [features]
 default = ["board-core2-v13"]
@@ -26,20 +37,36 @@ board-core2-v11 = ["chip-esp32"]
 board-esp32-s3-box-3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Waveshare ESP32-S3-Touch-LCD-1.83 (ESP32-S3). Emulator-verified only.
 board-touch-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
+# (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
+board-p4-func-ev-v16 = ["chip-esp32p4"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.
 chip-esp32 = [
     "esp-hal/esp32", "esp-rtos/esp32", "esp-radio/esp32", "esp-alloc/esp32",
     "esp-bootloader-esp-idf/esp32", "esp-println/esp32", "esp-println/uart", "esp-backtrace/esp32", "esp-storage/esp32",
+    "radio",
 ]
 # ESP32-S3: the log on the USB-Serial-JTAG port. The station's own receive path (esp-radio
 # `wifi::ownrx`) is the ESP32 MAC's: the S3 takes the WiFi library's, `blob-rx`.
 chip-esp32s3 = [
     "esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3", "esp-alloc/esp32s3",
     "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-println/jtag-serial", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
-    "blob-rx",
+    "blob-rx", "radio",
 ]
+# ESP32-P4: no radio of its own; the log on UART0; esp-backtrace's panic handler. The bring-up
+# image (`bare`).
+chip-esp32p4 = [
+    "esp-hal/esp32p4", "esp-rtos/esp32p4", "esp-alloc/esp32p4",
+    "esp-bootloader-esp-idf/esp32p4", "esp-println/esp32p4", "esp-println/uart", "esp-backtrace/esp32p4",
+    "esp-backtrace/panic-handler", "esp-storage/esp32p4",
+    "bare",
+]
+# The station's binary (`station-fw`): the radio driver, our network on it, MbedTLS.
+radio = ["dep:esp-radio", "dep:netrun", "dep:mbedtls-rs", "esp-rtos/esp-radio"]
+# The bring-up binary of a chip without that radio (`station-bare`).
+bare = []
 
 # A sampling profiler on the console (`prof`, `prof dump`; src/prof.rs, prof.py). For the
 # emulator: a build with it crashes within the hour on real boards (docs/development.md). Never
@@ -51,16 +78,16 @@ prof = []
 console-probe = []
 # The WiFi library's own receive path (its copy of every frame) instead of the station's
 # (esp-radio `wifi::ownrx`, docs/decisions/wifi-rx-ring.md): for A/B measurements and as a fallback.
-blob-rx = ["esp-radio/blob-rx"]
+blob-rx = ["esp-radio?/blob-rx"]
 # The bench tooling: the bring-up commands on the debug console (src/bench/) and the
 # instruments the production paths feed (src/probe/): synthetic input, screenshots, microphone /
 # speaker / I2C / PSRAM / flash tests, WiFi credentials, the measuring instruments (the reader's
 # counters: netrun/stats). Never in an image that ships.
 bringup = [
-    "console-probe", "station/bringup", "netrun/stats",
+    "console-probe", "station/bringup", "netrun?/stats",
     "dep:libm", "dep:sonic", "dep:rtos-trace", "esp-rtos/rtos-trace",
     # the timeline trace (src/probe/trace.rs): the trace points in the crates and the radio driver
-    "dep:tracehook", "tracehook/on", "esp-radio/station-trace",
+    "dep:tracehook", "tracehook/on", "esp-radio?/station-trace",
     # `memtag` (src/mem.rs): every heap block with its owner, through esp-alloc's hooks
     "esp-alloc/alloc-hooks", "dep:enumset",
 ]
@@ -85,8 +112,8 @@ ui-epaper = { path = "../ui/epaper" }
 fwupdate = { path = "../crates/fwupdate" }
 
 esp-hal = { version = "~1.2.3", features = ["unstable", "log-04"] }
-esp-rtos = { version = "0.4.0", features = ["esp-radio", "esp-alloc", "embassy", "log-04"] }
-esp-radio = { version = "1.0.0-beta.1", features = ["wifi", "esp-alloc", "unstable", "log-04"] }
+esp-rtos = { version = "0.4.0", features = ["esp-alloc", "embassy", "log-04"] }
+esp-radio = { version = "1.0.0-beta.1", features = ["wifi", "esp-alloc", "unstable", "log-04"], optional = true }
 # no `compat` (malloc & co are in src/mem.rs) and no `global-allocator` (src/mem.rs routes by size)
 esp-alloc = { version = "0.11.0", default-features = false, features = ["internal-heap-stats"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["log-04"] }
@@ -128,7 +155,7 @@ portable-atomic = "1"
 # certificates, P-256 / P-384 / X25519, AES-GCM and ChaCha20-Poly1305, TLS 1.2 and 1.3, SNI,
 # ALPN, with certificate date checking (src/net/tlsclock.rs). About 150 KB less flash code
 # than the library that ships inside mbedtls-rs-sys.
-mbedtls-rs = { version = "0.4.0", default-features = false, features = [
+mbedtls-rs = { version = "0.4.0", default-features = false, optional = true, features = [
     "log", "embassy-time",
     "hook-wall-clock",                                  # certificate dates are checked
     "use-gcc",
@@ -143,7 +170,7 @@ mbedtls-rs = { version = "0.4.0", default-features = false, features = [
 chachapoly = { path = "../crates/chachapoly", features = ["mbedtls"] }
 # the network task's loop and our TCP on the radio, at the default level (netrun/src/lib.rs
 # says why)
-netrun = { path = "netrun" }
+netrun = { path = "netrun", optional = true }
 tinyrlibc = { version = "0.5", default-features = false, features = ["memchr"] }
 rand_core = "0.10.1"
 libm = { version = "0.2", optional = true }

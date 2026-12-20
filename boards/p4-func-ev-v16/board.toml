@@ -1,0 +1,41 @@
+# Espressif ESP32-P4X-Function-EV-Board (board v1.6, P4 silicon v3.x). Format:
+# docs/decisions/board-descriptor.md. Sources: Espressif's P4X user guide and m5emu's
+# `devices/espressif/src/esp32_p4_function_ev_board`.
+#
+# A bring-up board: the firmware has no MIPI-DSI screen, no GT911, no ES8311 path on the P4 and
+# no WiFi through the ESP32-C6 yet, so only what the bring-up image uses is described here.
+# It builds the bring-up image (firmware/README.md), not a station that ships.
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Espressif"
+title = "ESP32-P4X-Function-EV-Board v1.6"
+m5emu = "esp32-p4x-function-ev-board"
+
+[chip]
+soc = "esp32p4"
+package = "ESP32-P4X"
+flash_mb = 16
+psram_mb = 32
+psram = "hex"
+
+# the USB-to-UART port (UART0)
+[bus.uart]
+kind = "uart"
+port = 0
+tx = 37
+rx = 38
+
+[console]
+uart = "uart"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "p4-func-ev-v16"
+name = "ESP32-P4X-Function-EV-Board"
+mic_rates = []
+speaker_rates = []

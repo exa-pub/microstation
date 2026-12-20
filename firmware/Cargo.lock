@@ -1630,6 +1630,7 @@ dependencies = [
  "document-features",
  "esp-metadata-generated",
  "esp32 0.41.0",
+ "esp32p4",
  "esp32s3 0.36.0",
 ]
 
@@ -1675,6 +1676,7 @@ dependencies = [
  "esp-rom-sys",
  "esp-sync",
  "esp32 0.41.0",
+ "esp32p4",
  "esp32s3 0.36.0",
 ]
 
