@@ -1,0 +1,155 @@
+# Waveshare ESP32-S3-CAM-OVxxxx with the 1.83" LCD module: a 240 × 284 ST7789 (IPS, rounded
+# corners), a CST816S; on the board an ES8311 with an NS4150B, an ES7210 with a microphone, a
+# CH32V003 (Waveshare's expander firmware) for the resets, the amplifier and the backlight's
+# PWM. Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/waveshare/esp32-s3-cam` (config.h, esp32-s3-cam-xxxx.cc),
+# Waveshare's BSP `ESP32-S3-CAM-OVxxxx` (the backlight's PWM not inverted), the schematic Rev1.1
+# (the AEC divider into MIC3), m5emu's `devices/waveshare/src/esp32_s3_cam`. Emulator-verified
+# only. Not used: the camera, the microSD slot, the PWR key (GPIO15), the CH32V003's battery
+# latch (P5) and LED (P6).
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-CAM with the 1.83\" LCD"
+m5emu = "esp32-s3-cam-lcd-1.83"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 5
+mosi = 1
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 8
+scl = 7
+khz = 400
+
+# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 10
+bclk = 11
+ws = 12
+dout = 14                                   # to the ES8311
+din = 13                                    # from the ES7210's SDOUT1 (TDM)
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+[part.io]
+chip = "ch32v003"
+bus = "i2c"
+addr = 0x24
+
+[part.lcd]
+chip = "st7789"
+bus = "spi"
+cs = 6
+dc = 3
+reset = "lcd_reset"
+
+[part.touch]
+chip = "cst816s"
+bus = "i2c"
+addr = 0x15
+int = { pin = 9, active = "low" }
+reset = "touch_reset"
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+
+# MIC1: the microphone; MIC3: the ES8311's OUTP through the AEC divider
+[part.adc]
+chip = "es7210"
+bus = "i2c"
+addr = 0x40
+i2s = "i2s"
+inputs = ["mic", "none", "ref", "none"]
+
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+
+[line]
+touch_reset = { at = "io.p0", active = "low" }
+lcd_reset = { at = "io.p1", active = "low" }
+amp_enable = { at = "io.p4", active = "high" }
+backlight = { at = "io.pwm", active = "high" }
+
+[power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },                           # reset pulses: LCD and touch
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[screen]
+part = "lcd"
+pixels = [240, 284]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+corner_radius = 40
+invert = true
+
+[input]
+touch = "touch"
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "cam-lcd-1in83"
+name = "Waveshare ESP32-S3-CAM with the 1.83\" LCD"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30

@@ -1,0 +1,166 @@
+# Waveshare ESP32-S3-Touch-LCD-3.5: a 320 × 480 ST7796 (IPS) on SPI without a chip select, an
+# FT6336, an AXP2101, a TCA9554 (the panel's reset, the amplifier), an ES8311 with an NS4150B, a
+# PCF85063A, a QMI8658. Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/waveshare/esp32-s3-touch-lcd-3.5` (config.h, the `.cc`: the
+# AXP2101's rails, the TCA9554's EXIO0/EXIO1 pulse, EXIO7), Waveshare's wiki and factory image
+# (portrait, MADCTL 48h), m5emu's `devices/waveshare/src/esp32_s3_touch_lcd_3_5`.
+# Emulator-verified only. Not used: the camera of the -C kit (its rails BLDO1, BLDO2), the
+# microSD slot.
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-3.5"
+m5emu = "esp32-s3-touch-lcd-3.5"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 5
+mosi = 1
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 8
+scl = 7
+khz = 400
+
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 12
+bclk = 13
+ws = 15
+dout = 16                                   # to the codec's DSDIN
+din = 14                                    # from the codec's ASDOUT
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+[part.pmic]
+chip = "axp2101"
+bus = "i2c"
+addr = 0x34
+
+[part.io]
+chip = "tca9554"
+bus = "i2c"
+addr = 0x20
+
+# the only device on its bus: chip select tied active
+[part.lcd]
+chip = "st7796"
+bus = "spi"
+dc = 3
+reset = "lcd_reset"
+
+# polled: no interrupt line
+[part.touch]
+chip = "ft6336u"
+bus = "i2c"
+addr = 0x38
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+
+[part.rtc]
+chip = "pcf85063a"
+bus = "i2c"
+addr = 0x51
+
+[part.imu]
+chip = "qmi8658"
+bus = "i2c"
+addr = 0x6b
+
+[line]
+exio0 = { at = "io.p0", active = "low" }    # pulsed with the panel's reset (use not documented)
+lcd_reset = { at = "io.p1", active = "low" }
+amp_enable = { at = "io.p7", active = "high" }
+backlight = { pin = 6, active = "high" }
+aldo1 = { at = "pmic.aldo1" }
+
+# DCDC1 is the 3.3 V of the SoC and every chip; the battery's ADC, gauge and detection on
+[power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { line = "aldo1", on = true },
+  { line = "amp_enable", on = false },
+  { line = "exio0", on = true },                               # reset pulse, as xiaozhi's
+  { line = "lcd_reset", on = true },
+  { delay_ms = 100 },
+  { line = "exio0", on = false },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# Portrait, as Waveshare's own image shows it: IPS glass, BGR, mirrored in X.
+[screen]
+part = "lcd"
+pixels = [320, 480]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+mirror_x = true
+bgr = true
+invert = true
+
+[input]
+touch = "touch"
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-3in5"
+name = "Waveshare ESP32-S3-Touch-LCD-3.5"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

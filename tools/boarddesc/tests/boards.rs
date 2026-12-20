@@ -24,6 +24,9 @@ fn every_board_reads_and_writes_out() {
         ids,
         [
             "assistcore-2in0",
+            "cam-lcd-1in83",
+            "cam-lcd-2in0",
+            "cam-lcd-3in5",
             "chd-box-2in8",
             "chd-box-3in5",
             "core2-v11",
@@ -34,7 +37,9 @@ fn every_board_reads_and_writes_out() {
             "rymcu-bigsmart",
             "s3-box-3-tt21100",
             "spotpear-tv",
-            "touch-lcd-1in83"
+            "touch-lcd-1in54",
+            "touch-lcd-1in83",
+            "touch-lcd-3in5"
         ]
     );
     for (id, b) in &all {
@@ -208,4 +213,28 @@ fn lines_on_an_expander() {
     assert!(e.contains("p0..p7"), "{e}");
 }
 
+#[test]
+fn a_panel_without_a_chip_select() {
+    // the Waveshare 3.5" ties it active; the RYMCU BigSmart's expander line holds it
+    for id in ["touch-lcd-3in5", "rymcu-bigsmart"] {
+        let b = board(id);
+        assert!(b.cfgs().unwrap().contains(&("board_screen_cs", "none".into())), "{id}");
+        assert!(!b.firmware().unwrap().contains("screen_cs)"), "{id}");
+    }
+    assert!(!board("esp32-s3-box-3").cfgs().unwrap().iter().any(|(k, _)| *k == "board_screen_cs"));
+    // only a panel alone on its bus
+    let t = text("rymcu-bigsmart").replacen(
+        "[part.codec]",
+        "[part.sd]\nchip = \"sdcard\"\nbus = \"spi\"\ncs = 47\n\n[part.codec]",
+        1,
+    );
+    let e = Board::parse(&t).err().unwrap();
+    assert!(e.contains("no chip select, but \"sd\" shares its bus"), "{e}");
+}
 
+#[test]
+fn an_adc_battery_has_no_backlight_yet() {
+    let t = text("touch-lcd-1in54").replacen("[power]\n", "[power]\nbattery = { adc = 1, divider = 3 }\n", 1);
+    let e = Board::parse(&t).err().unwrap();
+    assert!(e.contains("an ADC battery with a backlight"), "{e}");
+}
