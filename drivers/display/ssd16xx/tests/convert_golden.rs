@@ -6,11 +6,9 @@
 
 mod common;
 
-use ssd1681::convert::{
-    luma, pack_row, pack_window, Mono, Rotation, Window, FRAME_BYTES, ROW_BYTES,
-};
-use ssd1681::Words;
 use common::{read_png_rgb, test_card, write_png_gray};
+use ssd16xx::convert::{luma, pack_row, pack_window, Mono, Rotation, Window};
+use ssd16xx::Words;
 
 fn golden_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
@@ -18,8 +16,8 @@ fn golden_dir() -> std::path::PathBuf {
 
 fn convert(px: &[u16], rotation: Rotation, mono: Mono) -> Vec<u8> {
     let view = Words::new(px, 200, 200).unwrap();
-    let mut bits = vec![0u8; FRAME_BYTES];
-    pack_window(&view, rotation, mono, Window::FULL, &mut bits);
+    let mut bits = vec![0u8; common::FRAME_BYTES];
+    pack_window(&view, rotation, mono, common::FULL, &mut bits);
     bits
 }
 
@@ -172,7 +170,7 @@ fn a_window_converted_alone_equals_the_cut_out_of_the_frame() {
                 pack_window(&view, rotation, mono, w, &mut part);
                 for (r, row) in part.chunks(w.row_bytes()).enumerate() {
                     let y = w.y0 as usize + r;
-                    let from = y * ROW_BYTES + w.xb0 as usize;
+                    let from = y * common::ROW_BYTES + w.xb0 as usize;
                     assert_eq!(
                         row,
                         &whole[from..from + w.row_bytes()],

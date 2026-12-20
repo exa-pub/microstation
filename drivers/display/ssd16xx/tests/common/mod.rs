@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-use ssd1681::epd::lut::{frames, LUT_FULL, LUT_PARTIAL};
+use ssd16xx::epd::lut::{frames, LUT_FULL, LUT_PARTIAL};
 
 pub use halbus::block_on;
 
@@ -146,6 +146,12 @@ pub struct Update {
 pub const W: usize = 200;
 pub const H: usize = 200;
 pub const RB: usize = 25;
+/// The 1.54" glass, its whole window and its frame size.
+pub const G: ssd16xx::Glass = ssd16xx::SSD1681_200X200.glass;
+pub const FULL: ssd16xx::Window = ssd16xx::Window::full(G);
+pub const FRAME_BYTES: usize = RB * H;
+pub const ROW_BYTES: usize = RB;
+pub const CFG: ssd16xx::PanelConfig = ssd16xx::PanelConfig::new(&ssd16xx::SSD1681_200X200);
 
 pub struct SimState {
     pub clock_ns: u64,
@@ -780,24 +786,14 @@ impl Frame {
         }
     }
 
-    pub fn view(&self) -> ssd1681::Words<'_> {
-        ssd1681::Words::new(&self.0, W as u16, H as u16).unwrap()
+    pub fn view(&self) -> ssd16xx::Words<'_> {
+        ssd16xx::Words::new(&self.0, W as u16, H as u16).unwrap()
     }
 
     /// The 1-bit picture this frame should give on the glass.
-    pub fn expected(
-        &self,
-        rotation: ssd1681::Rotation,
-        mono: ssd1681::Mono,
-    ) -> Vec<u8> {
+    pub fn expected(&self, rotation: ssd16xx::Rotation, mono: ssd16xx::Mono) -> Vec<u8> {
         let mut out = vec![0u8; RB * H];
-        ssd1681::convert::pack_window(
-            &self.view(),
-            rotation,
-            mono,
-            ssd1681::Window::FULL,
-            &mut out,
-        );
+        ssd16xx::convert::pack_window(&self.view(), rotation, mono, FULL, &mut out);
         out
     }
 }

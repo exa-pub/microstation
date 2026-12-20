@@ -50,3 +50,6 @@ xmos = { path = "../audio/xmos" }
 tlv320aic3x = { path = "../audio/tlv320aic3x" }
 pcm5122 = { path = "../audio/pcm5122" }
 tas2780 = { path = "../audio/tas2780" }
+ssd1306 = { path = "../display/ssd1306" }
+st7305 = { path = "../display/st7305" }
+ssd16xx = { path = "../display/ssd16xx" }

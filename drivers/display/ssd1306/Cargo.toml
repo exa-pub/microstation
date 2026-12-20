@@ -1,0 +1,13 @@
+[package]
+name = "ssd1306"
+version = "0.1.0"
+edition = "2021"
+description = "SSD1306 and SH1106 monochrome OLED controllers over I2C: set-up built at compile time, page writes from a 1-bit framebuffer, contrast, mirroring and a quarter turn; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

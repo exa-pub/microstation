@@ -1,20 +1,22 @@
-//! The e-paper panel: a 1.54" 200×200 black/white module with an **SSD1681** controller.
+//! The SSD16xx controllers: one driver ([`ssd16xx`]) and what differs between the parts
+//! ([`spec`]). The command bytes, the update-control values and the timing below are the
+//! SSD1681's (the other parts share the commands the driver sends).
 //!
-//! How the controller was identified (the board documentation does not name it):
+//! How the SSD1681 of the 1.54" board was identified (the board documentation does not name
+//! it):
 //!
 //! * the board's "ePaper_1.54 Datasheet" (`1.54inch_e-paper_V2_Datasheet.pdf`, linked from the
 //!   board's resources page) says "DRIVE IC: SSD1681" in the mechanical drawing (p. 5, note 2) and
 //!   documents the command set used here (pp. 19–24);
 //! * the vendor's driver for this board (`port_display.cpp`) is Waveshare's `EPD_1in54_V2.c`
 //!   ("1.54inch e-paper V2") with the same sequences and the same two waveform tables.
-//!
-//! Modules: [`cmd`] (command bytes), [`lut`] (waveform tables), [`ssd1681`] (the driver: reset,
-//! init, RAM windows, refresh, sleep, BUSY handling) and [`timing`] (what the waits should take).
 
 pub mod lut;
-pub mod ssd1681;
+pub mod spec;
+pub mod ssd16xx;
 
-pub use ssd1681::{Error, Ram, Ssd1681, Stage, Timeouts};
+pub use spec::{Cmd, OldPicture, Seq, Spec, SSD1681_200X200};
+pub use ssd16xx::{Error, Ram, Ssd16xx, Stage, Timeouts};
 
 /// Command bytes of the SSD1681 (panel datasheet §5, pp. 20–24).
 pub mod cmd {

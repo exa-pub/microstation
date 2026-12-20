@@ -2,7 +2,7 @@
 //!
 //! [`Panel`] puts the pieces together: [`crate::convert`] turns the dirty area into 1-bit rows,
 //! [`crate::policy`] chooses between a partial and a full refresh and paces them, and
-//! [`crate::epd::Ssd1681`] talks to the controller. [`Panel::flush`] returns when the picture is
+//! [`crate::epd::Ssd16xx`] talks to the controller. [`Panel::flush`] returns when the picture is
 //! on the glass, which is the contract of `station::platform::Display::flush`.
 //!
 //! ## What a refresh consists of
@@ -19,7 +19,8 @@
 //! ## The "old" plane ([`OldRam`])
 //!
 //! A partial update drives only pixels whose value differs between the two RAM planes, so the
-//! "old" plane has to hold what is on the glass. The vendor enables the controller's *RAM
+//! "old" plane has to hold what is on the glass. How a part keeps it is its
+//! [`crate::epd::OldPicture`]; on the SSD1681 the configuration chooses. The vendor enables the controller's *RAM
 //! ping-pong* and rewrites the whole frame every time. With windows the ping-pong needs care:
 //! if the controller exchanges the planes, the plane written next is one update behind
 //! everywhere the last update touched. [`OldRam::PingPong`] therefore writes the union of the
@@ -27,17 +28,20 @@
 //! or copies one to the other. [`OldRam::Explicit`] is the fallback that does not rely on the
 //! option at all: ping-pong off, and the window is written to the "old" plane after each update
 //! (what GxEPD2 does on this controller). `tests/panel_sim.rs` checks both against a simulated
-//! controller under both readings of the ping-pong.
+//! controller under both readings of the ping-pong. A part that keeps the reference itself (the
+//! SSD1608 class) takes the ping-pong strategy without the option byte; the SSD1677 takes the
+//! explicit one.
 
 use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal_async::delay::DelayNs;
 use embedded_hal_async::spi::SpiDevice;
 
-use crate::convert::{pack_row, window_of, Mono, Rgb565Frame, Rotation, Window, HEIGHT, WIDTH};
-use crate::epd::{Error, Ram, Ssd1681, Stage, Timeouts};
+use crate::convert::{pack_row, window_of, Mono, Rgb565Frame, Rotation, Window};
+use crate::epd::{Error, OldPicture, Ram, Spec, Ssd16xx, Stage, Timeouts};
 use crate::policy::{Decision, IdleAction, PolicyConfig, RefreshKind, RefreshPolicy};
 
-/// How the "old" RAM plane is kept equal to the glass (see the module documentation).
+/// How the "old" RAM plane is kept equal to the glass (see the module documentation); a part
+/// without the choice ([`OldPicture`]) takes its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OldRam {
     /// The vendor's display option (ping-pong on); each partial update writes the union of the
@@ -62,8 +66,10 @@ pub enum PartialPower {
 }
 
 /// Panel configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelConfig {
+    /// The part and its glass.
+    pub spec: &'static Spec,
     /// How the logical picture sits on the glass.
     pub rotation: Rotation,
     /// Black/white decision.
@@ -78,12 +84,37 @@ pub struct PanelConfig {
     pub timeouts: Timeouts,
 }
 
+impl PanelConfig {
+    /// The defaults for `spec`: rotation R0, dithered (Bayer 4×4), the vendor's ping-pong and
+    /// booster sequence, [`PolicyConfig::DEFAULT`], [`Timeouts::DEFAULT`].
+    pub const fn new(spec: &'static Spec) -> Self {
+        Self {
+            spec,
+            rotation: Rotation::R0,
+            mono: Mono::Bayer4,
+            old_ram: OldRam::PingPong,
+            partial_power: PartialPower::CyclePerUpdate,
+            policy: PolicyConfig::DEFAULT,
+            timeouts: Timeouts::DEFAULT,
+        }
+    }
+
+    /// The strategy for the old plane: the configured one where the part has the choice.
+    fn ping_pong(&self) -> bool {
+        match self.spec.old_picture {
+            OldPicture::Selectable => self.old_ram == OldRam::PingPong,
+            OldPicture::Kept => true,
+            OldPicture::Written => false,
+        }
+    }
+}
+
 /// Panel failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelError<E> {
     /// The controller or its bus failed; the next refresh starts from a reset.
     Epd(Error<E>),
-    /// The frame is not 200×200.
+    /// The frame is not the glass's size (turned by the rotation).
     FrameSize,
 }
 
@@ -97,7 +128,7 @@ impl<E: core::fmt::Debug> core::fmt::Display for PanelError<E> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             PanelError::Epd(e) => write!(f, "{e}"),
-            PanelError::FrameSize => f.write_str("frame is not 200x200"),
+            PanelError::FrameSize => f.write_str("frame does not fit the glass"),
         }
     }
 }
@@ -140,7 +171,7 @@ enum Mode {
 
 /// The e-paper panel behind an RGB565 frame.
 pub struct Panel<SPI, DC, RST, BUSY, D> {
-    epd: Ssd1681<SPI, DC, RST, BUSY, D>,
+    epd: Ssd16xx<SPI, DC, RST, BUSY, D>,
     cfg: PanelConfig,
     policy: RefreshPolicy,
     mode: Mode,
@@ -162,7 +193,7 @@ where
     /// must be on.
     pub fn new(spi: SPI, dc: DC, rst: RST, busy: BUSY, delay: D, cfg: PanelConfig) -> Self {
         Self {
-            epd: Ssd1681::new(spi, dc, rst, busy, delay, cfg.timeouts),
+            epd: Ssd16xx::new(spi, dc, rst, busy, delay, cfg.spec, cfg.timeouts),
             policy: RefreshPolicy::new(cfg.policy),
             cfg,
             mode: Mode::Lost,
@@ -194,7 +225,7 @@ where
     }
 
     /// The low-level driver, for diagnostics.
-    pub fn epd(&mut self) -> &mut Ssd1681<SPI, DC, RST, BUSY, D> {
+    pub fn epd(&mut self) -> &mut Ssd16xx<SPI, DC, RST, BUSY, D> {
         &mut self.epd
     }
 
@@ -208,8 +239,8 @@ where
         self.epd.release()
     }
 
-    fn check<F: Rgb565Frame>(frame: &F) -> Res<(), SPI> {
-        if frame.width() == WIDTH && frame.height() == HEIGHT {
+    fn check<F: Rgb565Frame>(&self, frame: &F) -> Res<(), SPI> {
+        if (frame.width(), frame.height()) == self.cfg.spec.glass.logical(self.cfg.rotation) {
             Ok(())
         } else {
             Err(PanelError::FrameSize)
@@ -233,8 +264,8 @@ where
         F: Rgb565Frame,
         I: IntoIterator<Item = (i32, i32, i32, i32)>,
     {
-        Self::check(frame)?;
-        let Some(window) = window_of(dirty, self.cfg.rotation) else {
+        self.check(frame)?;
+        let Some(window) = window_of(dirty, self.cfg.rotation, self.cfg.spec.glass) else {
             return Ok(FlushReport::NOTHING);
         };
         match self.policy.decide(now_ms, false, false) {
@@ -255,20 +286,25 @@ where
         frame: &F,
         now_ms: u64,
     ) -> Res<FlushReport, SPI> {
-        Self::check(frame)?;
+        self.check(frame)?;
         self.full(frame, now_ms).await
     }
 
     async fn full<F: Rgb565Frame>(&mut self, frame: &F, now_ms: u64) -> Res<FlushReport, SPI> {
         let t0 = self.epd.waited_ms();
         let (rot, mono) = (self.cfg.rotation, self.cfg.mono);
+        let full = Window::full(self.cfg.spec.glass);
+        // (a part that keeps the reference itself has no old plane to write)
+        let planes = if self.cfg.spec.old_picture == OldPicture::Kept {
+            &[Ram::New][..]
+        } else {
+            &[Ram::New, Ram::Old][..]
+        };
         let r: Result<u32, Error<SPI::Error>> = async {
             self.epd.init_full().await?;
-            for ram in [Ram::New, Ram::Old] {
+            for &ram in planes {
                 self.epd
-                    .write_ram(ram, Window::FULL, |py, out| {
-                        pack_row(frame, rot, mono, py, 0, out)
-                    })
+                    .write_ram(ram, full, |py, out| pack_row(frame, rot, mono, py, 0, out))
                     .await?;
             }
             self.epd.update_full().await
@@ -283,7 +319,7 @@ where
                     .note_refresh(RefreshKind::Full, now_ms + total_ms as u64, false);
                 self.last = FlushReport {
                     kind: Some(RefreshKind::Full),
-                    window: Some(Window::FULL),
+                    window: Some(full),
                     total_ms,
                     busy_ms,
                 };
@@ -304,7 +340,7 @@ where
         t0: u64,
     ) -> Res<FlushReport, SPI> {
         let (rot, mono) = (self.cfg.rotation, self.cfg.mono);
-        let ping_pong = self.cfg.old_ram == OldRam::PingPong;
+        let ping_pong = self.cfg.ping_pong();
         let stay_on = self.cfg.partial_power == PartialPower::StayOn;
         let write = match (ping_pong, self.prev) {
             (true, Some(prev)) => window.union(prev),

@@ -1,10 +1,10 @@
 //! RGB565 logical framebuffer → the panel's 1-bit RAM format, one row at a time.
 //!
 //! The station keeps an RGB565 framebuffer as the single source of truth (ARCHITECTURE §2, §5b);
-//! the panel wants 1 bit per pixel, MSB first, 25 bytes per row, **1 = white, 0 = black**
-//! (panel datasheet p. 22, command 0x24; vendor `port_display.cpp`:314–322). Nothing here keeps a
-//! second frame: [`pack_row`] produces one row of a window straight from the source, the driver
-//! sends it and forgets it.
+//! the panel wants 1 bit per pixel, MSB first, a [`Glass`] row after the other, **1 = white,
+//! 0 = black** (SSD1681 datasheet p. 22, command 0x24). Nothing here keeps a second frame:
+//! [`pack_row`] produces one row of a window straight from the source, the driver sends it and
+//! forgets it.
 //!
 //! * Quantisation: [`Mono::Threshold`] reproduces `uikit::Color::to_mono` exactly (same RGB565 →
 //!   RGB888 expansion, same `(2R + 5G + B) / 8 >= 128` rule), so the paper theme's pure black and
@@ -14,16 +14,48 @@
 //! * The dither pattern is anchored to **panel** coordinates: a window converted on its own gives
 //!   the same bits as the same area cut out of a full-frame conversion, which is what partial
 //!   updates need.
-//! * [`Rotation`] maps logical to panel coordinates (the panel is square, all four work).
+//! * [`Rotation`] maps logical to panel coordinates; a quarter turn swaps the picture's sides.
 
-/// Panel width in pixels (gate lines × source lines are both 200).
-pub const WIDTH: u16 = 200;
-/// Panel height in pixels.
-pub const HEIGHT: u16 = 200;
-/// Bytes per panel row.
-pub const ROW_BYTES: usize = (WIDTH as usize) / 8;
-/// Bytes of one whole 1-bit frame.
-pub const FRAME_BYTES: usize = ROW_BYTES * HEIGHT as usize;
+/// The glass as the controller's RAM addresses it: `width` pixels a row (the source lines, a
+/// multiple of 8), `height` rows (the gate lines). "Panel coordinates" are this grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glass {
+    /// Pixels a row.
+    pub width: u16,
+    /// Rows.
+    pub height: u16,
+}
+
+impl Glass {
+    /// Bytes a row.
+    pub const fn row_bytes(self) -> usize {
+        self.width as usize / 8
+    }
+
+    /// Bytes of a whole 1-bit frame.
+    pub const fn frame_bytes(self) -> usize {
+        self.row_bytes() * self.height as usize
+    }
+
+    /// The logical picture's width and height under `rotation`.
+    pub const fn logical(self, rotation: Rotation) -> (u16, u16) {
+        match rotation {
+            Rotation::R0 | Rotation::R180 => (self.width, self.height),
+            Rotation::R90 | Rotation::R270 => (self.height, self.width),
+        }
+    }
+
+    /// The glass behind a logical picture of `width` × `height` under `rotation`.
+    pub const fn of_logical(width: u16, height: u16, rotation: Rotation) -> Glass {
+        match rotation {
+            Rotation::R0 | Rotation::R180 => Glass { width, height },
+            Rotation::R90 | Rotation::R270 => Glass {
+                width: height,
+                height: width,
+            },
+        }
+    }
+}
 
 /// A read-only RGB565 picture, `width() × height()` pixels.
 pub trait Rgb565Frame {
@@ -217,12 +249,11 @@ impl Mono {
 
 /// How the logical picture sits on the glass.
 ///
-/// `R0` is the orientation of the vendor's firmware (logical (x, y) → panel RAM column x, row y;
-/// `port_display.cpp`:314), which is how the board is meant to be held: its factory UI is drawn
-/// with it. `R90` turns the picture a quarter turn clockwise on the glass, and so on.
+/// `R0` is the controller's RAM order (logical (x, y) → RAM column x, row y). `R90` turns the
+/// picture a quarter turn clockwise on the glass, and so on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rotation {
-    /// As the vendor draws.
+    /// The RAM order.
     #[default]
     R0,
     /// A quarter turn clockwise.
@@ -236,30 +267,30 @@ pub enum Rotation {
 impl Rotation {
     /// Logical coordinates of the pixel shown at panel position (`px`, `py`).
     #[inline]
-    pub const fn to_logical(self, px: u16, py: u16) -> (u16, u16) {
+    pub const fn to_logical(self, g: Glass, px: u16, py: u16) -> (u16, u16) {
         match self {
             Rotation::R0 => (px, py),
-            Rotation::R90 => (py, WIDTH - 1 - px),
-            Rotation::R180 => (WIDTH - 1 - px, HEIGHT - 1 - py),
-            Rotation::R270 => (HEIGHT - 1 - py, px),
+            Rotation::R90 => (py, g.width - 1 - px),
+            Rotation::R180 => (g.width - 1 - px, g.height - 1 - py),
+            Rotation::R270 => (g.height - 1 - py, px),
         }
     }
 
     /// Panel position at which logical pixel (`x`, `y`) is shown.
     #[inline]
-    pub const fn to_panel(self, x: u16, y: u16) -> (u16, u16) {
+    pub const fn to_panel(self, g: Glass, x: u16, y: u16) -> (u16, u16) {
         match self {
             Rotation::R0 => (x, y),
-            Rotation::R90 => (WIDTH - 1 - y, x),
-            Rotation::R180 => (WIDTH - 1 - x, HEIGHT - 1 - y),
-            Rotation::R270 => (y, HEIGHT - 1 - x),
+            Rotation::R90 => (g.width - 1 - y, x),
+            Rotation::R180 => (g.width - 1 - x, g.height - 1 - y),
+            Rotation::R270 => (y, g.height - 1 - x),
         }
     }
 
     /// The panel-space rectangle covered by a logical rectangle (non-empty, inside the screen).
-    pub fn rect_to_panel(self, r: Rect) -> Rect {
-        let (ax, ay) = self.to_panel(r.x, r.y);
-        let (bx, by) = self.to_panel(r.x + r.w - 1, r.y + r.h - 1);
+    pub fn rect_to_panel(self, g: Glass, r: Rect) -> Rect {
+        let (ax, ay) = self.to_panel(g, r.x, r.y);
+        let (bx, by) = self.to_panel(g, r.x + r.w - 1, r.y + r.h - 1);
         let (x0, x1) = (ax.min(bx), ax.max(bx));
         let (y0, y1) = (ay.min(by), ay.max(by));
         Rect {
@@ -285,21 +316,13 @@ pub struct Rect {
 }
 
 impl Rect {
-    /// The whole screen.
-    pub const FULL: Rect = Rect {
-        x: 0,
-        y: 0,
-        w: WIDTH,
-        h: HEIGHT,
-    };
-
-    /// Clip a signed rectangle (the shape of `uikit::Rect`: `x`, `y`, `w`, `h` as `i32`) to the
-    /// screen. `None` when nothing of it is visible.
-    pub fn clipped(x: i32, y: i32, w: i32, h: i32) -> Option<Rect> {
+    /// Clip a signed rectangle (the shape of `uikit::Rect`: `x`, `y`, `w`, `h` as `i32`) to a
+    /// screen of `width` × `height`. `None` when nothing of it is visible.
+    pub fn clipped(x: i32, y: i32, w: i32, h: i32, width: u16, height: u16) -> Option<Rect> {
         let x0 = x.max(0);
         let y0 = y.max(0);
-        let x1 = x.saturating_add(w).min(WIDTH as i32);
-        let y1 = y.saturating_add(h).min(HEIGHT as i32);
+        let x1 = x.saturating_add(w).min(width as i32);
+        let y1 = y.saturating_add(h).min(height as i32);
         (x1 > x0 && y1 > y0).then(|| Rect {
             x: x0 as u16,
             y: y0 as u16,
@@ -318,33 +341,35 @@ impl Rect {
 /// `y0..=y1`. This is the unit of the controller's RAM window (commands 0x44 / 0x45).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
-    /// First byte column (0..=24).
-    pub xb0: u8,
+    /// First byte column.
+    pub xb0: u16,
     /// Last byte column, inclusive.
-    pub xb1: u8,
-    /// First row (0..=199).
-    pub y0: u8,
+    pub xb1: u16,
+    /// First row.
+    pub y0: u16,
     /// Last row, inclusive.
-    pub y1: u8,
+    pub y1: u16,
 }
 
 impl Window {
-    /// The whole panel.
-    pub const FULL: Window = Window {
-        xb0: 0,
-        xb1: (ROW_BYTES - 1) as u8,
-        y0: 0,
-        y1: (HEIGHT - 1) as u8,
-    };
+    /// The whole glass.
+    pub const fn full(g: Glass) -> Window {
+        Window {
+            xb0: 0,
+            xb1: g.width / 8 - 1,
+            y0: 0,
+            y1: g.height - 1,
+        }
+    }
 
     /// The smallest byte-aligned window containing a panel-space rectangle.
     pub fn covering(r: Rect) -> Window {
-        debug_assert!(r.w > 0 && r.h > 0 && r.x + r.w <= WIDTH && r.y + r.h <= HEIGHT);
+        debug_assert!(r.w > 0 && r.h > 0);
         Window {
-            xb0: (r.x / 8) as u8,
-            xb1: ((r.x + r.w - 1) / 8) as u8,
-            y0: r.y as u8,
-            y1: (r.y + r.h - 1) as u8,
+            xb0: r.x / 8,
+            xb1: (r.x + r.w - 1) / 8,
+            y0: r.y,
+            y1: r.y + r.h - 1,
         }
     }
 
@@ -379,17 +404,18 @@ impl Window {
     }
 }
 
-/// The byte-aligned panel window that covers a set of **logical** dirty rectangles (given as
-/// `(x, y, w, h)` in `i32`, as `uikit::Rect` has them) under a rotation. `None` when nothing
+/// The byte-aligned window of glass `g` that covers a set of **logical** dirty rectangles (given
+/// as `(x, y, w, h)` in `i32`, as `uikit::Rect` has them) under a rotation. `None` when nothing
 /// visible is dirty.
-pub fn window_of<I>(dirty: I, rotation: Rotation) -> Option<Window>
+pub fn window_of<I>(dirty: I, rotation: Rotation, g: Glass) -> Option<Window>
 where
     I: IntoIterator<Item = (i32, i32, i32, i32)>,
 {
+    let (lw, lh) = g.logical(rotation);
     let mut out: Option<Window> = None;
     for (x, y, w, h) in dirty {
-        if let Some(r) = Rect::clipped(x, y, w, h) {
-            let win = Window::covering(rotation.rect_to_panel(r));
+        if let Some(r) = Rect::clipped(x, y, w, h, lw, lh) {
+            let win = Window::covering(rotation.rect_to_panel(g, r));
             out = Some(match out {
                 Some(o) => o.union(win),
                 None => win,
@@ -402,8 +428,8 @@ where
 /// Convert panel row `py`, byte columns `xb0 .. xb0 + out.len()`, into `out` (MSB = leftmost
 /// pixel, 1 = white).
 ///
-/// `frame` must be [`WIDTH`]×[`HEIGHT`] (checked by the callers in this crate; a smaller frame
-/// would index out of bounds).
+/// The glass is the frame turned back by `rotation` (the frame's size is checked by the callers
+/// in this crate).
 #[inline]
 pub fn pack_row<F: Rgb565Frame>(
     frame: &F,
@@ -413,12 +439,13 @@ pub fn pack_row<F: Rgb565Frame>(
     xb0: usize,
     out: &mut [u8],
 ) {
+    let g = Glass::of_logical(frame.width(), frame.height(), rotation);
     for (i, byte) in out.iter_mut().enumerate() {
         let px0 = ((xb0 + i) * 8) as u16;
         let mut b = 0u8;
         for bit in 0..8u16 {
             let px = px0 + bit;
-            let (x, y) = rotation.to_logical(px, py);
+            let (x, y) = rotation.to_logical(g, px, py);
             if mono.is_white(luma(frame.pixel(x, y)), px, py) {
                 b |= 0x80 >> bit;
             }
@@ -505,19 +532,41 @@ mod tests {
         }
     }
 
+    const G: Glass = Glass {
+        width: 200,
+        height: 200,
+    };
+    /// A glass that is not square: the 2.9" 128 × 296.
+    const TALL: Glass = Glass {
+        width: 128,
+        height: 296,
+    };
+
     #[test]
     fn rotations_are_bijections_and_inverse_to_each_other() {
-        for rot in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
-            for &(x, y) in &[(0u16, 0u16), (199, 0), (0, 199), (199, 199), (17, 133)] {
-                let (px, py) = rot.to_panel(x, y);
-                assert!(px < WIDTH && py < HEIGHT);
-                assert_eq!(rot.to_logical(px, py), (x, y), "{rot:?}");
+        for g in [G, TALL] {
+            for rot in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+                let (lw, lh) = g.logical(rot);
+                for &(x, y) in &[
+                    (0u16, 0u16),
+                    (lw - 1, 0),
+                    (0, lh - 1),
+                    (lw - 1, lh - 1),
+                    (17, 33),
+                ] {
+                    let (px, py) = rot.to_panel(g, x, y);
+                    assert!(px < g.width && py < g.height);
+                    assert_eq!(rot.to_logical(g, px, py), (x, y), "{rot:?}");
+                }
+                assert_eq!(Glass::of_logical(lw, lh, rot), g);
             }
         }
         // a quarter turn clockwise moves the logical origin to the top right corner
-        assert_eq!(Rotation::R90.to_panel(0, 0), (199, 0));
-        assert_eq!(Rotation::R180.to_panel(0, 0), (199, 199));
-        assert_eq!(Rotation::R270.to_panel(0, 0), (0, 199));
+        assert_eq!(Rotation::R90.to_panel(G, 0, 0), (199, 0));
+        assert_eq!(Rotation::R180.to_panel(G, 0, 0), (199, 199));
+        assert_eq!(Rotation::R270.to_panel(G, 0, 0), (0, 199));
+        assert_eq!(Rotation::R270.to_panel(TALL, 0, 0), (0, 295));
+        assert_eq!(TALL.logical(Rotation::R90), (296, 128));
     }
 
     #[test]
@@ -528,22 +577,22 @@ mod tests {
             w: 30,
             h: 5,
         };
-        assert_eq!(Rotation::R0.rect_to_panel(r), r);
-        let p = Rotation::R90.rect_to_panel(r);
+        assert_eq!(Rotation::R0.rect_to_panel(G, r), r);
+        let p = Rotation::R90.rect_to_panel(G, r);
         assert_eq!((p.x, p.y, p.w, p.h), (175, 10, 5, 30));
-        let p = Rotation::R180.rect_to_panel(r);
+        let p = Rotation::R180.rect_to_panel(G, r);
         assert_eq!((p.x, p.y, p.w, p.h), (160, 175, 30, 5));
-        let p = Rotation::R270.rect_to_panel(r);
+        let p = Rotation::R270.rect_to_panel(G, r);
         assert_eq!((p.x, p.y, p.w, p.h), (20, 160, 5, 30));
     }
 
     #[test]
     fn clipping_and_window_alignment() {
-        assert_eq!(Rect::clipped(-5, -5, 3, 3), None);
-        assert_eq!(Rect::clipped(300, 0, 10, 10), None);
-        assert_eq!(Rect::clipped(0, 0, 0, 10), None);
+        assert_eq!(Rect::clipped(-5, -5, 3, 3, 200, 200), None);
+        assert_eq!(Rect::clipped(300, 0, 10, 10, 200, 200), None);
+        assert_eq!(Rect::clipped(0, 0, 0, 10, 200, 200), None);
         assert_eq!(
-            Rect::clipped(-5, 190, 20, 50),
+            Rect::clipped(-5, 190, 20, 50, 200, 200),
             Some(Rect {
                 x: 0,
                 y: 190,
@@ -559,17 +608,22 @@ mod tests {
         });
         assert_eq!((w.xb0, w.xb1, w.y0, w.y1), (1, 2, 3, 4));
         assert_eq!(w.bytes(), 4);
-        assert_eq!(Window::FULL.bytes(), FRAME_BYTES);
+        assert_eq!(Window::full(G).bytes(), G.frame_bytes());
+        assert_eq!(Window::full(TALL).bytes(), 16 * 296);
         assert_eq!(
-            window_of([(0, 0, 0, 0), (-10, -10, 5, 5)], Rotation::R0),
+            window_of([(0, 0, 0, 0), (-10, -10, 5, 5)], Rotation::R0, G),
             None
         );
-        let w = window_of([(0, 0, 1, 1), (199, 199, 1, 1)], Rotation::R0).unwrap();
-        assert_eq!(w, Window::FULL);
+        let w = window_of([(0, 0, 1, 1), (199, 199, 1, 1)], Rotation::R0, G).unwrap();
+        assert_eq!(w, Window::full(G));
         assert_eq!(
-            window_of([(i32::MAX - 1, 0, i32::MAX, 5)], Rotation::R0),
+            window_of([(i32::MAX - 1, 0, i32::MAX, 5)], Rotation::R0, G),
             None
         );
+        // under R90 a landscape picture's bottom right pixel is the tall glass's last row, first
+        // byte; the rectangle is clipped to the logical size
+        let w = window_of([(295, 127, 10, 10)], Rotation::R90, TALL).unwrap();
+        assert_eq!((w.xb0, w.xb1, w.y0, w.y1), (0, 0, 295, 295));
     }
 
     #[test]
