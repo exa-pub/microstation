@@ -9,17 +9,20 @@ From the bottom up; a crate depends only on crates in rows above its own.
 
 | Layer | Crates |
 | --- | --- |
-| Chip and board | `firmware` (esp-hal backend, board modules), `firmware/netrun`, `epaper-1in54-v2-bsp`, `firmware/vendor` |
+| SoC | `firmware/vendor` (esp-hal, the radio), `firmware/netrun` |
+| Chip drivers | `drivers/<function>/<chip>`: one crate per chip family, over `embedded-hal`, no board knowledge |
 | Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
 | UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`) |
-| Board UIs | `ui/touch-rect`, `ui/epaper` |
+| UI profiles | `ui/touch-rect`, `ui/epaper`: screens for a class of screen and input |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |
-| Product core | `station`: the tasks, the flows, the `platform` traits; wires the rows above but the board UIs |
-| Host only | `stationsim`: the station with a mock platform and both board UIs, in virtual time |
+| Product core | `station`: the tasks, the flows, the `platform` traits, the `BoardCaps` type; wires the rows above but the UI profiles |
+| Boards | `boards/<id>/board.toml` (data), `quirks.rs` where data cannot say it |
+| Board runtime | `firmware` (`src/assemble`: the board built from its descriptor; the binary) |
+| Host only | `stationsim` (the station with a mock platform, every board's caps and both UI profiles, in virtual time), `tools/boarddesc` (reads descriptors) |
 
-The contract and the toolkit are shared; each board assembles its own UI from them in
-`boards/<id>/ui`, and its board module names it (`Platform::Frontend`). `station` speaks only
-the contract; `stationsim` alone runs both boards' UIs.
+The contract and the toolkit are shared; a UI profile assembles screens from them for one
+class of screen and input. The firmware picks the profile from the board's screen and input
+class at compile time (`Platform::Frontend`). `station` speaks only the contract.
 
 `firmware` sits at both ends: it implements `station::platform` on the hardware and starts
 `station`'s tasks. Host tools (`tools/`) and the SDK (`sdk/`) are outside the image.
@@ -29,16 +32,21 @@ the contract; `stationsim` alone runs both boards' UIs.
 Each board has one id, `BoardCaps.id`: the model and its hardware revision, `core2-v13`
 (M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2). A later
 revision that needs other code gets its own id. The id names everything of the board: the
-cargo feature `board-<id>`, the firmware module `firmware/src/board/<id>` (with `_`), the
-portable crates in `boards/<id>/` (`<id>-ui`, `<id>-bsp`), the build argument, the update
+cargo feature `board-<id>`, the directory `boards/<id>/`, the build argument, the update
 packages and release files, and what apps see. People read the board's name (`BoardCaps.name`).
+
+A board is data: its descriptor ([format](decisions/board-descriptor.md)) becomes Rust
+constants and cfg flags at build time, and `firmware/src/assemble` builds buses, drivers and
+the power-up from them with static dispatch. One image per board.
 
 ## Principles
 
-- **Portable by default.** `crates/*` and `boards/*/ui` are `#![no_std]` + `alloc`, async
+- **Portable by default.** `crates/*` and `ui/*` are `#![no_std]` + `alloc`, async
   without `Send` bounds, with no esp dependency. A crate defines the traits it needs; `station` adapts between them.
 - **No board checks in shared code.** Everything a board differs in is a `BoardCaps` field
   (screen, input, audio duplex and rates, memory, peripherals).
+- **Drivers know no board.** Pins, addresses and levels come from the caller; a driver works
+  over `embedded-hal` traits and is tested on the host against mock buses.
 - **Frontends are pure state machines.** No I/O, no timers. The backend sends `Go(Route)` and
   `Model` updates; the frontend answers with `Action`s (`uimodel`).
 - **Two cores, three tasks.** The PRO core runs the radio, the network and the app task
