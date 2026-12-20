@@ -1,4 +1,5 @@
-# Drivers against m5emu's chip models; not run by tests/host.py (see README.md).
+# Driver crates against m5emu's chip models, on the host. Needs m5emu cloned at .target/m5emu
+# (README); not part of tests/host.py.
 [package]
 name = "emutests"
 version = "0.0.0"
@@ -18,3 +19,10 @@ chips = { path = "../../.target/m5emu/crates/chips" }
 testkit = { path = "../testkit" }
 es7210 = { path = "../audio/es7210" }
 es8311 = { path = "../audio/es8311" }
+axp2101 = { path = "../power/axp2101" }
+tca9554 = { path = "../misc/tca9554" }
+ch32v003-io = { path = "../misc/ch32v003-io" }
+cst816 = { path = "../touch/cst816" }
+gt911 = { path = "../touch/gt911" }
+tt21100 = { path = "../touch/tt21100" }
+ft6336u = { path = "../touch/ft6336u" }
