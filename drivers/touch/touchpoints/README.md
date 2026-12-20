@@ -10,6 +10,6 @@ esp_lcd_touch's order, so a vendor BSP's flags carry over.
 **Layer:** drivers (`drivers/touch`), no dependencies; used by the touch drivers and the board
 runtime.
 
-**`board.toml`, `[input]`:** `touch_area` (the chip's range, its axes), `touch_mirror_x`,
-`touch_mirror_y`, `touch_swap_xy`, and `touch_size` when the chip's range scales to another
-(a GT911 configured for 1024 × 600 on an 800 × 480 panel).
+**`board.toml`:** the touch part's `size` (the chip's range, its axes; else `[board] touch`)
+and `mount` (`swap_xy`, `mirror_x`, `mirror_y`), m5emu's; `[station.input] touch_size` when
+the chip's range scales to another (a GT911 configured for 1024 × 600 on an 800 × 480 panel).

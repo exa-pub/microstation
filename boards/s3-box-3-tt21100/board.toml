@@ -3,13 +3,13 @@
 # Sources: esp-bsp `bsp/esp-box-3` (esp-box-3.h, esp-box-3.c), xiaozhi-esp32
 # `boards/esp-box-3`, m5emu's `devices/espressif/src/esp32_s3_box_3`. Emulator-verified only.
 
-# ============================================================================================
-# Wiring: what the board is
-
 [board]
 vendor = "Espressif"
 title = "Espressif ESP32-S3-BOX-3 (TT21100)"
 m5emu = "esp32-s3-box-3-tt21100"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32s3"
@@ -19,116 +19,69 @@ flash_mb = 16
 psram_mb = 16
 psram = "octal"
 
-[bus.spi]
-kind = "spi"
-port = 2
-sck = 7
-mosi = 6
-mhz = 40
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 7, mosi = 6 },
+  { id = "i2c", kind = "i2c", sda = 8, scl = 18 },
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 17, ws = 45, dout = 15, din = 16 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
 
-[bus.i2c]
-kind = "i2c"
-port = 0
-sda = 8
-scl = 18
-khz = 400
+[wiring.lines]
+lcd_reset = 48  # the LCD's and the touch panel's
+backlight = 47
+amp_enable = 46
 
-# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
-[bus.i2s]
-kind = "i2s"
-port = 0
-mode = "duplex"
-mclk = 2
-bclk = 17
-ws = 45
-dout = 15                                   # to the ES8311
-din = 16                                    # from the ES7210's SDOUT1 (TDM)
-
-[bus.usb]
-kind = "usb-serial-jtag"
-dm = 19
-dp = 20
-
-[part.lcd]
+[[wiring.part]]
+id = "lcd"
 chip = "ili9342c"
 bus = "spi"
 cs = 5
 dc = 4
 reset = "lcd_reset"
+backlight = "backlight"
 
-[part.touch]
+[[wiring.part]]
+id = "touch"
 chip = "tt21100"
 bus = "i2c"
-addr = 0x24
-int = { pin = 3, active = "low" }
+address = 0x24
+int = 3
 reset = "lcd_reset"
+mount = { mirror_x = true }
 
-[part.codec]
+[[wiring.part]]
+id = "codec"
 chip = "es8311"
 bus = "i2c"
-addr = 0x18
+address = 0x18
 i2s = "i2s"
+dout = 15
 
 # MIC1, MIC2: the microphones; MIC3: the ES8311's output (R52), the echo reference
-[part.adc]
+[[wiring.part]]
+id = "adc"
 chip = "es7210"
 bus = "i2c"
-addr = 0x40
+address = 0x40
 i2s = "i2s"
-inputs = ["mic", "mic", "ref", "none"]
+din = 16
+echo_of = "codec"
+echo_inputs = [3]
 
-[part.amp]
+[[wiring.part]]
+id = "amp"
 chip = "ns4150b"
 enable = "amp_enable"
+after = "codec"
 
-[part.imu]
+[[wiring.part]]
+id = "imu"
 chip = "icm_42607_p"
 bus = "i2c"
-addr = 0x68
-
-[line]
-lcd_reset = { pin = 48, active = "high" }   # the LCD's and the touch panel's
-backlight = { pin = 47, active = "high" }
-amp_enable = { pin = 46, active = "high" }
-
-[power]
-up = [
-  { line = "amp_enable", on = false },
-  { line = "lcd_reset", on = true },
-  { delay_ms = 20 },
-  { line = "lcd_reset", on = false },
-  { delay_ms = 120 },
-]
-
-[screen]
-part = "lcd"
-pixels = [320, 240]
-color = "rgb565"
-refresh = "fast"
-backlight = "backlight"
-# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes)
-mirror_x = true
-mirror_y = true
-bgr = true
-invert = true
-
-[input]
-touch = "touch"
-touch_mirror_x = true                       # its x runs against the picture's (esp-box-3.c)
-keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
-
-[audio]
-codec = "codec"
-mic = "adc"
-speaker = "amp"
-duplex = "full"
-echo_ref = "board-loopback"
-tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
-mic_slot = 0
-ref_slot = 1
-
-[console]
-usb = "usb"
+address = 0x68
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -138,6 +91,44 @@ id = "s3-box-3-tt21100"
 name = "Espressif ESP32-S3-BOX-3 (TT21100)"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes)
+mirror_x = true
+mirror_y = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
 
 # One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
 # a board yet.
@@ -150,3 +141,4 @@ mic_settle_ms = 60
 mic_db = 30
 mic_loud_db = 12
 ref_db = 30
+mic_inputs = [1, 2]

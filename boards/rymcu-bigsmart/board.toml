@@ -8,13 +8,14 @@
 # (GPIO10), the microSD slot, the battery's ADC (GPIO11), the WS2812B (GPIO43). xiaozhi drives
 # the panel in SPI mode 2 (here mode 0).
 
-# ============================================================================================
-# Wiring: what the board is
-
 [board]
 vendor = "RYMCU"
 title = "RYMCU BigSmart"
 m5emu = "rymcu-bigsmart"
+touch = [320, 240]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32s3"
@@ -24,118 +25,75 @@ flash_mb = 16
 psram_mb = 8
 psram = "octal"
 
-[bus.spi]
-kind = "spi"
-port = 2
-sck = 41
-mosi = 40
-mhz = 40
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 41, mosi = 40 },
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  { id = "i2s", kind = "i2s", mclk = 38, bclk = 14, ws = 13, dout = 45, din = 12 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
 
-[bus.i2c]
-kind = "i2c"
-port = 0
-sda = 1
-scl = 2
-khz = 400
+[wiring.lines]
+lcd_cs = { from = "io.p0", active = "low" }
+amp_enable = "io.p1"
+backlight = { from = "gpio42", active = "low" }
 
-# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
-[bus.i2s]
-kind = "i2s"
-port = 0
-mode = "duplex"
-mclk = 38
-bclk = 14
-ws = 13
-dout = 45                                   # to the ES8311
-din = 12                                    # from the ES7210's SDOUT1 (TDM)
-
-[bus.usb]
-kind = "usb-serial-jtag"
-dm = 19
-dp = 20
-
-[part.io]
+[[wiring.part]]
+id = "io"
 chip = "pca9557"
 bus = "i2c"
-addr = 0x19
+address = 0x19
 
 # the chip select is the PCA9557's P0, held active (the panel is alone on its bus)
-[part.lcd]
+[[wiring.part]]
+id = "lcd"
 chip = "st7789"
 bus = "spi"
 dc = 39
+backlight = "backlight"
 
 # polled: no interrupt or reset line; it comes up at 0x5D
-[part.touch]
+# the chip's axes are the glass's portrait ones (xiaozhi: swapped, X mirrored)
+[[wiring.part]]
+id = "touch"
 chip = "gt911"
 bus = "i2c"
-addr = 0x5d
+address = 0x5d
+size = [240, 320]
+mount = { swap_xy = true, mirror_x = true }
 
-[part.codec]
+[[wiring.part]]
+id = "codec"
 chip = "es8311"
 bus = "i2c"
-addr = 0x18
+address = 0x18
 i2s = "i2s"
+dout = 45
 
 # MIC1, MIC2: the microphones; MIC3: the ES8311's OUTP through R34 (0 Ω)
-[part.adc]
+[[wiring.part]]
+id = "adc"
 chip = "es7210"
 bus = "i2c"
-addr = 0x41
+address = 0x41
 i2s = "i2s"
-inputs = ["mic", "mic", "ref", "none"]
+din = 12
+echo_of = "codec"
+echo_inputs = [3]
 
-[part.amp]
+[[wiring.part]]
+id = "amp"
 chip = "ns4150b"
 enable = "amp_enable"
+after = "codec"
 
-[part.imu]
+[[wiring.part]]
+id = "imu"
 chip = "qmi8658"
 bus = "i2c"
-addr = 0x6a
-
-[line]
-lcd_cs = { at = "io.p0", active = "low" }
-amp_enable = { at = "io.p1", active = "high" }
-backlight = { pin = 42, active = "low" }
-
-[power]
-up = [
-  { line = "amp_enable", on = false },
-  { line = "lcd_cs", on = true },
-]
-
-# the 240 × 320 glass mounted landscape (xiaozhi: X and Y exchanged, X mirrored)
-[screen]
-part = "lcd"
-pixels = [320, 240]
-color = "rgb565"
-refresh = "fast"
-backlight = "backlight"
-swap_xy = true
-mirror_x = true
-invert = true
-
-# the touch panel's axes are the glass's portrait ones (xiaozhi: swapped, X mirrored)
-[input]
-touch = "touch"
-touch_area = [240, 320]
-touch_mirror_x = true
-touch_swap_xy = true
-keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
-
-[audio]
-codec = "codec"
-mic = "adc"
-speaker = "amp"
-duplex = "full"
-echo_ref = "board-loopback"
-tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
-mic_slot = 0
-ref_slot = 1
-
-[console]
-usb = "usb"
+address = 0x6a
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -145,6 +103,40 @@ id = "rymcu-bigsmart"
 name = "RYMCU BigSmart"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_cs", on = true },
+]
+
+# the 240 × 320 glass mounted landscape (xiaozhi: X and Y exchanged, X mirrored)
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_x = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
 
 # One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
 # a board yet (the ESP32-S3-BOX-3's).
@@ -157,3 +149,4 @@ mic_settle_ms = 60
 mic_db = 30
 mic_loud_db = 12
 ref_db = 30
+mic_inputs = [1, 2]

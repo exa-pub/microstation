@@ -9,9 +9,9 @@ parameters MicroStation sets: what each output slot carries (AEC on or off), the
 
 **Layer:** drivers (`drivers/audio`), over `embedded-hal`; used by the firmware's board runtime.
 
-**Descriptor:** `[part.<id>]` `chip = "xu316"` or `"xvf3800"`, `bus` (I2C, or SPI on the
-Satellite1), `addr` (0x42, 0x2C), `reset` (active high), `firmware` (`ffva`, `sat1`, `xvf`).
-`[audio] echo_ref = "dsp"`: the DSP cancels the echo with the playback it forwards; the
+**Descriptor:** `[[wiring.part]]` `chip = "xu316"` or `"xvf3800"`, `bus` (I2C, or SPI on the
+Satellite1), `address` (0x42, 0x2C), `reset` (active high), `firmware` (`ffva`, `sat1`, `xvf`).
+`[station.audio] echo_ref = "dsp"`: the DSP cancels the echo with the playback it forwards; the
 host adds no reference. I2S rates are the firmware's: resample at the stream edge.
 
 ## I2S per board

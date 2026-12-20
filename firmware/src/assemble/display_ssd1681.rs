@@ -222,7 +222,7 @@ pub fn crash_screen(title: &str, text: &str) {
         return;
     };
     let spi = spi
-        .with_sck(desc::pin!(p, spi_sck))
+        .with_sck(desc::pin!(p, spi_sclk))
         .with_mosi(desc::pin!(p, spi_mosi));
     let out = OutputConfig::default();
     let cs = Output::new(desc::pin!(p, epd_cs), Level::High, out);

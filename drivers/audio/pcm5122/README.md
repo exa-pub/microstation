@@ -8,5 +8,5 @@ standby, the power state.
 **Layer:** drivers (`drivers/audio`), over `embedded-hal-async`; used by the firmware's board
 runtime.
 
-**Descriptor:** `[part.<id>]` `chip = "pcm5122"`, `bus`, `addr` (0x4C–0x4F; 0x4D on the
+**Descriptor:** `[[wiring.part]]` `chip = "pcm5122"`, `bus`, `address` (0x4C–0x4F; 0x4D on the
 Satellite1), `xsmt` (a line, if wired: low through `init`, high after).

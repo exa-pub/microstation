@@ -7,13 +7,13 @@
 # Emulator-verified only. Not used: the camera of the -C kit (its rails BLDO1, BLDO2), the
 # microSD slot.
 
-# ============================================================================================
-# Wiring: what the board is
-
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-Touch-LCD-3.5"
 m5emu = "esp32-s3-touch-lcd-3.5"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32s3"
@@ -22,87 +22,94 @@ flash_mb = 16
 psram_mb = 8
 psram = "octal"
 
-[bus.spi]
-kind = "spi"
-port = 2
-sck = 5
-mosi = 1
-mhz = 40
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 5, mosi = 1 },
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  { id = "i2s", kind = "i2s", mclk = 12, bclk = 13, ws = 15, dout = 16, din = 14 },  # dout: to the codec's DSDIN; din: from the codec's ASDOUT
+]
+key = [
+  { id = "boot", pin = 0 },
+]
 
-[bus.i2c]
-kind = "i2c"
-port = 0
-sda = 8
-scl = 7
-khz = 400
+[wiring.lines]
+exio0 = { from = "io.p0", active = "low" }  # pulsed with the panel's reset (use not documented)
+lcd_reset = { from = "io.p1", active = "low" }
+amp_enable = "io.p7"
+backlight = 6
+aldo1 = "pmic.aldo1"
 
-[bus.i2s]
-kind = "i2s"
-port = 0
-mode = "duplex"
-mclk = 12
-bclk = 13
-ws = 15
-dout = 16                                   # to the codec's DSDIN
-din = 14                                    # from the codec's ASDOUT
-
-[bus.usb]
-kind = "usb-serial-jtag"
-dm = 19
-dp = 20
-
-[part.pmic]
+[[wiring.part]]
+id = "pmic"
 chip = "axp2101"
 bus = "i2c"
-addr = 0x34
+address = 0x34
 
-[part.io]
+[[wiring.part]]
+id = "io"
 chip = "tca9554"
 bus = "i2c"
-addr = 0x20
+address = 0x20
 
 # the only device on its bus: chip select tied active
-[part.lcd]
+[[wiring.part]]
+id = "lcd"
 chip = "st7796"
 bus = "spi"
 dc = 3
 reset = "lcd_reset"
+backlight = "backlight"
 
 # polled: no interrupt line
-[part.touch]
+[[wiring.part]]
+id = "touch"
 chip = "ft6336u"
 bus = "i2c"
-addr = 0x38
+address = 0x38
 
-[part.codec]
+[[wiring.part]]
+id = "codec"
 chip = "es8311"
 bus = "i2c"
-addr = 0x18
+address = 0x18
 i2s = "i2s"
+din = 14
+dout = 16
 
-[part.amp]
+[[wiring.part]]
+id = "amp"
 chip = "ns4150b"
 enable = "amp_enable"
+after = "codec"
 
-[part.rtc]
+[[wiring.part]]
+id = "rtc"
 chip = "pcf85063a"
 bus = "i2c"
-addr = 0x51
+address = 0x51
 
-[part.imu]
+[[wiring.part]]
+id = "imu"
 chip = "qmi8658"
 bus = "i2c"
-addr = 0x6b
+address = 0x6b
 
-[line]
-exio0 = { at = "io.p0", active = "low" }    # pulsed with the panel's reset (use not documented)
-lcd_reset = { at = "io.p1", active = "low" }
-amp_enable = { at = "io.p7", active = "high" }
-backlight = { pin = 6, active = "high" }
-aldo1 = { at = "pmic.aldo1" }
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-3in5"
+name = "Waveshare ESP32-S3-Touch-LCD-3.5"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
 
 # DCDC1 is the 3.3 V of the SoC and every chip; the battery's ADC, gauge and detection on
-[power]
+[station.power]
 pmic = "pmic"
 keep_on = ["dcdc1"]
 battery = "pmic"
@@ -122,38 +129,24 @@ up = [
 ]
 
 # Portrait, as Waveshare's own image shows it: IPS glass, BGR, mirrored in X.
-[screen]
+[station.screen]
 part = "lcd"
 pixels = [320, 480]
 color = "rgb565"
 refresh = "fast"
-backlight = "backlight"
 mirror_x = true
 bgr = true
 invert = true
 
-[input]
+[station.input]
 touch = "touch"
-keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
 
-[audio]
+[station.audio]
 codec = "codec"
 mic = "codec"
 speaker = "amp"
 duplex = "full"
 echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
-
-[console]
-usb = "usb"
-
-# ============================================================================================
-# MicroStation: its choices for this board
-
-[station]
-id = "touch-lcd-3in5"
-name = "Waveshare ESP32-S3-Touch-LCD-3.5"
-mic_rates = [16000]
-speaker_rates = [16000, 24000]
 
 # The codec runs both directions at one rate; streams are resampled at the edge. Levels not
 # measured on a board yet (the e-paper board's).

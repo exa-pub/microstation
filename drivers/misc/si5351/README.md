@@ -10,9 +10,9 @@ frequency plans.
 **Layer:** drivers (`drivers/misc`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "si5351"`, `bus`, `addr = 0x60`, `xtal_hz` (27 MHz on the Echo
+- `[[wiring.part]]`: `chip = "si5351"`, `bus`, `address = 0x60`, `xtal_hz` (27 MHz on the Echo
   Pyramid, as xiaozhi's board code has it), `load_pf` (6, 8 or 10).
-- The I2S bus's `mclk` as `at = "<id>.clk<n>"` (n = 0..2; the Echo Pyramid's codecs: clk1).
+- The I2S bus's `mclk` as `"<id>.clk<n>"` (n = 0..2; the Echo Pyramid's codecs: clk1).
   The board runtime calls `init`, then `set_mclk` at the audio rate before the codecs' `init`.
 
 Why on a board: the AtomS3R's connector to the Echo Pyramid has no MCLK line, so the Pyramid

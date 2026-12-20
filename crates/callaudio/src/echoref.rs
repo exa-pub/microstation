@@ -1,7 +1,7 @@
 //! Where a full-duplex board's echo reference comes from, when it arrives with the microphone
 //! in the captured frame, and how the two are taken out of it.
 //!
-//! A board names its kind (`board.toml`, `[audio] echo_ref`) and, for a loopback, the slots:
+//! A board names its kind (`board.toml`, `[station.audio] echo_ref`) and, for a loopback, the slots:
 //! nothing here knows a board or a chip.
 
 /// The echo reference of a board whose ADC hands it over next to the microphone, sample-aligned

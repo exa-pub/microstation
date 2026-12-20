@@ -12,7 +12,7 @@ brings the dirty part of a frame to the glass. What differs between SSD16xx part
 
 **Descriptor:** the panel's part names the chip (`ssd1681`, `ssd1677`, `ssd1608`, `ssd2683`), its
 `cs`, `dc`, `reset` and `busy` lines (BUSY is high while busy on the SSD16xx, low on the
-SSD2683) and its supply. `[screen]` gives the rest:
+SSD2683) and its supply. `[station.screen]` gives the rest:
 
 | Field | Config | Meaning |
 | --- | --- | --- |

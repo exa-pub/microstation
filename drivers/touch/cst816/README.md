@@ -9,6 +9,6 @@ key areas beyond the glass.
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`cst816`, `cst820`), `addr` (0x15), `int`, `reset`;
-in `[input]` whether to disable auto-sleep, and the points where a panel reports its key areas
+**`board.toml`:** `[[wiring.part]]` `chip` (`cst816`, `cst820`), `address` (0x15), `int`, `reset`;
+in `[station.input]` whether to disable auto-sleep, and the points where a panel reports its key areas
 (Xingzhi Metal: (20, 600), (40, 600), (60, 600)).

@@ -27,7 +27,7 @@ later chunks are data only. Xiaozhi reads RDDID at a low clock before the fast o
 ## Descriptor (`board.toml`)
 
 The part: `chip`, `table` (an `init` name), `cs`, `clk`, `d0..d3`, optional `reset` (none:
-`soft_reset`), for an AMOLED the brightness. `[screen]` as for dcs-spi: `pixels`, `offset`
+`soft_reset`), for an AMOLED the brightness. `[station.screen]` as for dcs-spi: `pixels`, `offset`
 (xiaozhi's `set_gap`), `swap_xy`, `mirror_x/y`, `bgr`, `invert`.
 
 - Waveshare ST77916 boards pick `table` by RDDID: 00 02 7F 7F `ST77916_V2`; 00 7F 7F 7F

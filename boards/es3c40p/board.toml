@@ -5,13 +5,13 @@
 # schematic (in m5emu's README), m5emu's `devices/lcdwiki/src/es3c40p`. Emulator-verified only.
 # Not used: the WS2812B (GPIO42), the microSD slot (SDIO).
 
-# ============================================================================================
-# Wiring: what the board is
-
 [board]
 vendor = "LCDWIKI"
 title = "LCDWIKI ES3C40P 4.0\" ESP32-S3 Display"
 m5emu = "es3c40p"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32s3"
@@ -20,97 +20,52 @@ flash_mb = 16
 psram_mb = 8
 psram = "octal"
 
-[bus.spi]
-kind = "spi"
-port = 2
-sck = 12
-mosi = 11
-mhz = 40
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 12, mosi = 11 },
+  { id = "i2c", kind = "i2c", sda = 16, scl = 15 },
+  { id = "i2s", kind = "i2s", mclk = 4, bclk = 5, ws = 7, dout = 8, din = 6 },  # dout: to the codec's DSDIN; din: from the codec's ASDOUT
+]
+key = [
+  { id = "boot", pin = 0 },
+]
 
-[bus.i2c]
-kind = "i2c"
-port = 0
-sda = 16
-scl = 15
-khz = 400
-
-[bus.i2s]
-kind = "i2s"
-port = 0
-mode = "duplex"
-mclk = 4
-bclk = 5
-ws = 7
-dout = 8                                    # to the codec's DSDIN
-din = 6                                     # from the codec's ASDOUT
-
-[bus.usb]
-kind = "usb-serial-jtag"
-dm = 19
-dp = 20
+[wiring.lines]
+backlight = 45
+amp_enable = { from = "gpio1", active = "low" }  # the SC8002B's SHUTDOWN
+touch_reset = { from = "gpio18", active = "low" }
 
 # no reset line
-[part.lcd]
+[[wiring.part]]
+id = "lcd"
 chip = "st7796"
 bus = "spi"
 cs = 10
 dc = 46
+backlight = "backlight"
 
-[part.touch]
+[[wiring.part]]
+id = "touch"
 chip = "ft6336u"
 bus = "i2c"
-addr = 0x38
-int = { pin = 17, active = "low" }
+address = 0x38
+int = 17
 reset = "touch_reset"
 
-[part.codec]
+[[wiring.part]]
+id = "codec"
 chip = "es8311"
 bus = "i2c"
-addr = 0x18
+address = 0x18
 i2s = "i2s"
+din = 6
+dout = 8
 
-[part.amp]
+[[wiring.part]]
+id = "amp"
 chip = "sc8002b"
 enable = "amp_enable"
-
-[line]
-backlight = { pin = 45, active = "high" }
-amp_enable = { pin = 1, active = "low" }    # the SC8002B's SHUTDOWN
-touch_reset = { pin = 18, active = "low" }
-
-[power]
-up = [
-  { line = "amp_enable", on = false },
-  { line = "touch_reset", on = true },
-  { delay_ms = 20 },
-  { line = "touch_reset", on = false },
-  { delay_ms = 120 },
-]
-
-[screen]
-part = "lcd"
-pixels = [320, 480]
-color = "rgb565"
-refresh = "fast"
-backlight = "backlight"
-# IPS glass, BGR, mirrored in X (xiaozhi)
-mirror_x = true
-bgr = true
-invert = true
-
-[input]
-touch = "touch"
-keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
-
-[audio]
-codec = "codec"
-mic = "codec"
-speaker = "amp"
-duplex = "full"
-echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
-
-[console]
-usb = "usb"
+after = "codec"
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -120,6 +75,40 @@ id = "es3c40p"
 name = "LCDWIKI ES3C40P 4.0\" ESP32-S3 Display"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 480]
+color = "rgb565"
+refresh = "fast"
+# IPS glass, BGR, mirrored in X (xiaozhi)
+mirror_x = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
 
 # The codec runs both directions at one rate; streams are resampled at the edge. Levels not
 # measured on a board yet (the e-paper board's).

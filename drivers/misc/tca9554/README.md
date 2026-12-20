@@ -10,7 +10,7 @@ XL9555, XL9535: another crate).
 **Layer:** drivers (`drivers/misc`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "tca9554"` or `"pca9557"`, `bus`, `addr` (TCA9554 0x20–0x27,
+- `[[wiring.part]]`: `chip = "tca9554"` or `"pca9557"`, `bus`, `address` (TCA9554 0x20–0x27,
   TCA9554A 0x38–0x3F, PCA9557 0x18–0x1F), `int` (TCA9554 only).
-- `[line]`: a pin as `at = "<id>.p<n>"` (n = 0..7) with `active`. The board runtime calls
+- `[wiring.lines]`: a pin as `"<id>.p<n>"` (n = 0..7) with `active`. The board runtime calls
   `init` with every output line at its off level, then `set_pin`; `pin` reads an input.

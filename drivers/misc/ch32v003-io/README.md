@@ -10,7 +10,7 @@ driver does, since reading them back is not documented.
 **Layer:** drivers (`drivers/misc`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "ch32v003"` (or `"ch32v006"`), `bus`, `addr = 0x24`.
-- `[line]`: a pin as `at = "<id>.p<n>"` (n = 0..7, Waveshare's EXIOn) with `active`; the PWM
-  as `at = "<id>.pwm"` (the backlight, `[screen] backlight`). The board runtime calls `init`
+- `[[wiring.part]]`: `chip = "ch32v003"` (or `"ch32v006"`), `bus`, `address = 0x24`.
+- `[wiring.lines]`: a pin as `"<id>.p<n>"` (n = 0..7, Waveshare's EXIOn) with `active`; the PWM
+  as `"<id>.pwm"` (the backlight, the panel part's `backlight`). The board runtime calls `init`
   with every output line at its off level, then `set_pin`; `pin` reads an input.

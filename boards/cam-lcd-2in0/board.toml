@@ -8,13 +8,13 @@
 # only. Not used: the camera, the microSD slot, the PWR key (GPIO15), the CH32V003's battery
 # latch (P5) and LED (P6).
 
-# ============================================================================================
-# Wiring: what the board is
-
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-CAM with the 2\" LCD"
 m5emu = "esp32-s3-cam-lcd-2"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32s3"
@@ -23,80 +23,86 @@ flash_mb = 16
 psram_mb = 8
 psram = "octal"
 
-[bus.spi]
-kind = "spi"
-port = 2
-sck = 5
-mosi = 1
-mhz = 40
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 5, mosi = 1 },
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  { id = "i2s", kind = "i2s", mclk = 10, bclk = 11, ws = 12, dout = 14, din = 13 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
 
-[bus.i2c]
-kind = "i2c"
-port = 0
-sda = 8
-scl = 7
-khz = 400
+[wiring.lines]
+touch_reset = { from = "io.p0", active = "low" }
+lcd_reset = { from = "io.p1", active = "low" }
+amp_enable = "io.p4"
+backlight = "io.pwm"
 
-# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
-[bus.i2s]
-kind = "i2s"
-port = 0
-mode = "duplex"
-mclk = 10
-bclk = 11
-ws = 12
-dout = 14                                   # to the ES8311
-din = 13                                    # from the ES7210's SDOUT1 (TDM)
-
-[bus.usb]
-kind = "usb-serial-jtag"
-dm = 19
-dp = 20
-
-[part.io]
+[[wiring.part]]
+id = "io"
 chip = "ch32v003"
 bus = "i2c"
-addr = 0x24
+address = 0x24
 
-[part.lcd]
+[[wiring.part]]
+id = "lcd"
 chip = "st7789"
 bus = "spi"
 cs = 6
 dc = 3
 reset = "lcd_reset"
+backlight = "backlight"
 
-[part.touch]
-chip = "cst816s"
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
 bus = "i2c"
-addr = 0x15
-int = { pin = 9, active = "low" }
+address = 0x15
+int = 9
 reset = "touch_reset"
 
-[part.codec]
+[[wiring.part]]
+id = "codec"
 chip = "es8311"
 bus = "i2c"
-addr = 0x18
+address = 0x18
 i2s = "i2s"
+dout = 14
 
 # MIC1: the microphone; MIC3: the ES8311's OUTP through the AEC divider
-[part.adc]
+[[wiring.part]]
+id = "adc"
 chip = "es7210"
 bus = "i2c"
-addr = 0x40
+address = 0x40
 i2s = "i2s"
-inputs = ["mic", "none", "ref", "none"]
+din = 13
+echo_of = "codec"
+echo_inputs = [3]
 
-[part.amp]
+[[wiring.part]]
+id = "amp"
 chip = "ns4150b"
 enable = "amp_enable"
+after = "codec"
 
-[line]
-touch_reset = { at = "io.p0", active = "low" }
-lcd_reset = { at = "io.p1", active = "low" }
-amp_enable = { at = "io.p4", active = "high" }
-backlight = { at = "io.pwm", active = "high" }
+# ============================================================================================
+# MicroStation: its choices for this board
 
-[power]
+[station]
+id = "cam-lcd-2in0"
+name = "Waveshare ESP32-S3-CAM with the 2\" LCD"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
 up = [
   { line = "amp_enable", on = false },
   { line = "lcd_reset", on = true },                           # reset pulses: LCD and touch
@@ -107,19 +113,17 @@ up = [
   { delay_ms = 120 },
 ]
 
-[screen]
+[station.screen]
 part = "lcd"
 pixels = [240, 320]
 color = "rgb565"
 refresh = "fast"
-backlight = "backlight"
 invert = true
 
-[input]
+[station.input]
 touch = "touch"
-keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
 
-[audio]
+[station.audio]
 codec = "codec"
 mic = "adc"
 speaker = "amp"
@@ -128,18 +132,6 @@ echo_ref = "board-loopback"
 tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
 mic_slot = 0
 ref_slot = 1
-
-[console]
-usb = "usb"
-
-# ============================================================================================
-# MicroStation: its choices for this board
-
-[station]
-id = "cam-lcd-2in0"
-name = "Waveshare ESP32-S3-CAM with the 2\" LCD"
-mic_rates = [16000]
-speaker_rates = [16000, 24000]
 
 # One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
 # a board yet (the ESP32-S3-BOX-3's).
@@ -152,3 +144,4 @@ mic_settle_ms = 60
 mic_db = 30
 mic_loud_db = 12
 ref_db = 30
+mic_inputs = [1]
