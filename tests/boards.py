@@ -117,7 +117,8 @@ def run(id, image):
          "stdout": "console.log", "stderr": "report.txt"},
     ]
     # Select on the first screen where the UI reads keys (no touch, or a knob): one key pressed
-    # twice, else key B (a knob's push); a knob's detent (next) in a branch of its own
+    # twice, else key B (a knob's push; on e-paper twice, its own model); a knob's detent (next)
+    # in a branch of its own
     wkeys = b.get("wiring", {}).get("key", [])
     order = st.get("input", {}).get("keys")
     keys = [next(k for k in wkeys if k["id"] == i) for i in order] if order else [k for k in wkeys if "pin" in k]
@@ -128,25 +129,30 @@ def run(id, image):
         return [f"{at} board {down}", f"{at + ms / 1000} board {down.replace('true', 'false')}"]
 
     steps = []
+    # (an e-paper's refresh takes 2.2 s)
+    shot = KEY_SHOT + 2 if screen and screen.get("refresh") == "slow" else KEY_SHOT
     if screen and (knob or not touch):
         if len(keys) == 1 and not knob:
             steps = tap(keys[0], KEY_AT, 80) + tap(keys[0], KEY_AT + 0.2, 80)
         elif keys:
-            steps = tap(keys[min(1, len(keys) - 1)], KEY_AT, 150)
+            b_key = keys[min(1, len(keys) - 1)]
+            steps = tap(b_key, KEY_AT, 150)
+            if screen.get("refresh") == "slow":
+                steps = tap(b_key, KEY_AT, 80) + tap(b_key, KEY_AT + 0.2, 80)
     turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
     press = None
     if steps or turn:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")
-            return {"name": name, "seconds": KEY_SHOT, "script": f"{name}.txt", "screenshot": f"{name}.png",
+            return {"name": name, "seconds": shot, "script": f"{name}.txt", "screenshot": f"{name}.png",
                     "stdout": f"{name}.out", "stderr": f"{name}.err"}
         # (in the order they fork from the trunk: at their first action, or their end)
         if turn:
             branches.insert(2, branch("turn", turn))
         if steps:
             branches.insert(2, branch("key", steps))
-        branches.append({"name": "idle", "seconds": KEY_SHOT, "screenshot": "idle.png", "stdout": "idle.out",
+        branches.append({"name": "idle", "seconds": shot, "screenshot": "idle.png", "stdout": "idle.out",
                          "stderr": "idle.err"})
         press = ("the keys" if steps else "") + (" and " if steps and turn else "") + ("the knob" if turn else "")
     with open(os.path.join(d, "branches.jsonl"), "w") as f:
