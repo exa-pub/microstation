@@ -1,0 +1,20 @@
+# Drivers against m5emu's chip models; not run by tests/host.py (see README.md).
+[package]
+name = "emutests"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+esp-periph = { path = "../../.target/m5emu/crates/core/esp-periph" }
+
+[dev-dependencies]
+chips = { path = "../../.target/m5emu/crates/chips" }
+testkit = { path = "../testkit" }
+es7210 = { path = "../audio/es7210" }
+es8311 = { path = "../audio/es8311" }

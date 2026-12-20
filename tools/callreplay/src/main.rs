@@ -1,6 +1,6 @@
 //! `callreplay run CAPTURE [OUT_DIR]`: the report of a capture (`OUT_DIR`: also the wire
 //! frames, the decisions and the report as files, to diff two runs).
-//! `callreplay synth NAME FILE`: write a synthetic capture (`bot_only`, `barge`, `half`).
+//! `callreplay synth NAME FILE`: write a synthetic capture (`bot_only`, `barge`, `half`, `loopback`).
 
 use std::process::exit;
 

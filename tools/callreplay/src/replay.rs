@@ -223,7 +223,13 @@ pub fn run(cap: &Capture) -> Outcome {
     for rec in &cap.recs {
         clock::set(u64::from(rec.t_us()));
         match rec {
-            Rec::Audio { mic, reference, .. } => run.audio(mic, reference),
+            Rec::Audio { frames, .. } => {
+                // (the board's engine takes the microphone and the reference out of its frames)
+                let n = frames.len() / usize::from(h.echo_ref.slots().slots());
+                let (mut mic, mut reference) = (vec![0i16; n], vec![0i16; n]);
+                h.echo_ref.split(frames, &mut mic, &mut reference);
+                run.audio(&mic, &reference)
+            }
             Rec::Ev {
                 kind, x, a, b, c, ..
             } => run.event(*kind, *x, *a, *b, *c),
