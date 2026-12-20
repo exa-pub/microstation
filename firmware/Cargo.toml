@@ -18,7 +18,7 @@ default = ["board-core2-v13"]
 # M5Stack Core2 v1.3 (ESP32). Build for --target xtensa-esp32-none-elf (the default target).
 board-core2-v13 = ["chip-esp32"]
 # Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
-# (ui/epaper; board code in src/board/epaper_1in54_v2/). Build: ./build.sh epaper-1in54-v2
+# (boards/epaper-1in54-v2/board.toml, built by src/assemble). Build: ./build.sh epaper-1in54-v2
 board-epaper-1in54-v2 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
@@ -58,6 +58,10 @@ bringup = [
     # `memtag` (src/mem.rs): every heap block with its owner, through esp-alloc's hooks
     "esp-alloc/alloc-hooks", "dep:enumset",
 ]
+
+[build-dependencies]
+# the board's descriptor (boards/<id>/board.toml) as constants and cfg flags
+boarddesc = { path = "../tools/boarddesc" }
 
 [dependencies]
 station = { path = "../crates/station" }

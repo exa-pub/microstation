@@ -1,6 +1,6 @@
 //! The heartbeat in the log: stack high-water marks, the panel's flushes, flash operations,
 //! and the radio's and our TCP's counters.
-use crate::{CORE1_STACK, RADIO_RX_QUEUE, board, net, platform, stack};
+use crate::{CORE1_STACK, RADIO_RX_QUEUE, assemble, net, platform, stack};
 
 /// One heartbeat's report (`main`'s housekeeping loop). `stack_lo..stack_hi`: the main stack;
 /// `core1_lo`: the bottom of the APP core's.
@@ -11,14 +11,14 @@ pub fn heartbeat(stack_lo: usize, stack_hi: usize, core1_lo: usize) {
         stack_hi - stack_lo,
         stack::used(core1_lo, core1_lo + CORE1_STACK, 1024),
         CORE1_STACK,
-        board::FLUSH_COUNT.load(core::sync::atomic::Ordering::Relaxed),
-        board::FLUSH_US_TOTAL.load(core::sync::atomic::Ordering::Relaxed)
-            / board::FLUSH_COUNT
+        assemble::FLUSH_COUNT.load(core::sync::atomic::Ordering::Relaxed),
+        assemble::FLUSH_US_TOTAL.load(core::sync::atomic::Ordering::Relaxed)
+            / assemble::FLUSH_COUNT
                 .load(core::sync::atomic::Ordering::Relaxed)
                 .max(1),
-        board::FLUSH_US_MAX.load(core::sync::atomic::Ordering::Relaxed),
-        board::FLUSH_US_FULL.load(core::sync::atomic::Ordering::Relaxed),
-        board::LCD_LOST.load(core::sync::atomic::Ordering::Relaxed),
+        assemble::FLUSH_US_MAX.load(core::sync::atomic::Ordering::Relaxed),
+        assemble::FLUSH_US_FULL.load(core::sync::atomic::Ordering::Relaxed),
+        assemble::LCD_LOST.load(core::sync::atomic::Ordering::Relaxed),
         platform::flash::FLASH_OPS.load(core::sync::atomic::Ordering::Relaxed),
         platform::clock::now_unix(),
     );

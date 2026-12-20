@@ -69,7 +69,7 @@ use station::{
 };
 
 use crate::{
-    SHARED, board,
+    SHARED, assemble,
     fb::screen::CrossCoreScreen,
     platform::{flash::SafeFlash, input::EVENTS},
     probe::{clip, dump_b64, lcd},
@@ -77,8 +77,8 @@ use crate::{
 
 /// What `main` hands over once.
 pub struct Ctx {
-    pub i2c: &'static board::I2cBus,
-    pub rtc: board::Rtc,
+    pub i2c: &'static assemble::I2cBus,
+    pub rtc: assemble::Rtc,
     pub stacks: (usize, usize, usize, usize),
 }
 
@@ -570,7 +570,7 @@ pub async fn exec(line: &str) -> bool {
         "callcap" => match w.next() {
             Some("on") => {
                 let secs = dec(w.next()).unwrap_or(30).clamp(1, 120) as usize;
-                let caps = &board::CAPS;
+                let caps = &assemble::CAPS;
                 let call = crate::probe::callcap::Call {
                     mic_rate: 16_000,
                     speaker_rate: 24_000,
@@ -915,7 +915,7 @@ pub async fn exec(line: &str) -> bool {
         // high-pass, the session's barge-in detector, fakegrok's server detector), how much
         // of the start of the sound reached the uplink, and with `dump` the microphone, the
         // reference and the uplink as `#D` lines
-        #[cfg(feature = "board-epaper-1in54-v2")]
+        #[cfg(board_audio = "codec")]
         "duplex" => {
             let secs = dec(w.next()).unwrap_or(8).clamp(1, 20);
             let vol = dec(w.next()).unwrap_or(100).min(100) as u8;
@@ -932,15 +932,15 @@ pub async fn exec(line: &str) -> bool {
             duplex(secs, vol, user.map(|db| (db, kind)), dump).await;
         }
         // Waveshare: `aecbench [BLOCKS] [psram]`: the echo canceller's cost per 8 ms block
-        #[cfg(feature = "board-epaper-1in54-v2")]
+        #[cfg(board_audio = "codec")]
         "aecbench" => {
             let n = dec(w.next()).unwrap_or(1000).clamp(10, 10_000);
             aecbench(n, w.next() == Some("psram"));
         }
         // Waveshare: `dac ATT`: the codec's DAC attenuation in half dB, from its next start
-        #[cfg(feature = "board-epaper-1in54-v2")]
+        #[cfg(board_audio = "codec")]
         "dac" => {
-            use board::audio::DAC_ATT_HALF_DB;
+            use assemble::audio::DAC_ATT_HALF_DB;
             if let Some(att) = dec(w.next()) {
                 DAC_ATT_HALF_DB.store(att.min(120) as u8, Relaxed);
             }
@@ -948,9 +948,9 @@ pub async fn exec(line: &str) -> bool {
         }
         // Waveshare: `micgain PGA ADC [LOUD]`: the microphone's gains from the codec's next
         // start (LOUD: the digital gain for a loud source, the sound receiver's)
-        #[cfg(feature = "board-epaper-1in54-v2")]
+        #[cfg(board_audio = "codec")]
         "micgain" => {
-            use board::audio::{MIC_ADC_DB, MIC_ADC_LOUD_DB, MIC_PGA_DB};
+            use assemble::audio::{MIC_ADC_DB, MIC_ADC_LOUD_DB, MIC_PGA_DB};
             if let (Some(pga), Some(adc)) = (dec(w.next()), dec(w.next())) {
                 MIC_PGA_DB.store(pga.min(30) as u8, Relaxed);
                 MIC_ADC_DB.store(adc.min(42) as u8, Relaxed);
@@ -1113,7 +1113,7 @@ pub async fn exec(line: &str) -> bool {
         // Waveshare: `sonicself VOLUME URL PASSWORD [SEED|rec]`: the page's sound for URL through
         // this board's own speaker (24 kHz) while its sound receiver listens (`wifisonic`,
         // `sonicrx`): the acoustic path of a phone held to the board
-        #[cfg(feature = "board-epaper-1in54-v2")]
+        #[cfg(board_audio = "codec")]
         "sonicself" => {
             let (Some(vol), Some(url), Some(pw)) = (dec(w.next()), w.next(), w.next()) else {
                 log::warn!("bringup: sonicself VOLUME URL PASSWORD [SEED]");
@@ -1137,7 +1137,7 @@ pub async fn exec(line: &str) -> bool {
             let modem = link_modem(url);
             let m = match sonic::encode_for_url(url, pw.as_bytes(), eph)
                 .ok()
-                .and_then(|f| modem.modulator(f.as_bytes(), board::audio::I2S_RATE).ok())
+                .and_then(|f| modem.modulator(f.as_bytes(), assemble::audio::I2S_RATE).ok())
             {
                 Some(m) => m,
                 None => {
@@ -1153,7 +1153,7 @@ pub async fn exec(line: &str) -> bool {
             if rec && !station::audio::tap::arm(m.total_samples() * 2 / 3 + 16_000) {
                 log::warn!("bringup: sonicself: no memory for the recording");
             }
-            let n = board::audio::bringup_play(
+            let n = assemble::audio::bringup_play(
                 m.map(|f| (f * 32767.0) as i16),
                 vol.min(100) as u8,
             )
@@ -1393,8 +1393,8 @@ pub async fn exec(line: &str) -> bool {
                 hi - lo,
                 crate::stack::used(lo1, hi1, 1024),
                 hi1 - lo1,
-                board::FLUSH_COUNT.load(Relaxed),
-                board::LCD_LOST.load(Relaxed)
+                assemble::FLUSH_COUNT.load(Relaxed),
+                assemble::LCD_LOST.load(Relaxed)
             );
         }
         "colors" => {
@@ -1445,7 +1445,7 @@ pub async fn exec(line: &str) -> bool {
 
 /// Make the UI task render (and so call the display driver): a touch in the status bar.
 async fn poke_ui() {
-    let before = board::FLUSH_COUNT.load(Relaxed);
+    let before = assemble::FLUSH_COUNT.load(Relaxed);
     for phase in [TouchPhase::Down, TouchPhase::Up] {
         EVENTS
             .send((
@@ -1464,7 +1464,7 @@ async fn poke_ui() {
         log::info!(
             "bringup: the panel request waits for the UI's next repaint (flushes {} -> {})",
             before,
-            board::FLUSH_COUNT.load(Relaxed)
+            assemble::FLUSH_COUNT.load(Relaxed)
         );
     }
 }
@@ -1478,8 +1478,8 @@ async fn rec(secs: u32) {
         log::warn!("bringup: rec: the sound receiver is not running (tap a secured network first)");
         return;
     }
-    let (over0, t0) = (board::micdbg::OVERRUNS.load(Relaxed), Instant::now());
-    board::micdbg::GAP_MAX_MS.store(0, Relaxed);
+    let (over0, t0) = (assemble::micdbg::OVERRUNS.load(Relaxed), Instant::now());
+    assemble::micdbg::GAP_MAX_MS.store(0, Relaxed);
     if !tap::arm(want) {
         log::warn!("bringup: rec: no memory for {secs} s");
         return;
@@ -1501,19 +1501,19 @@ async fn rec(secs: u32) {
         pcm.len(),
         t0.elapsed().as_millis(),
         libm::sqrtf((sq / pcm.len().max(1) as u64) as f32) as i32,
-        board::micdbg::OVERRUNS.load(Relaxed) - over0,
-        board::micdbg::GAP_MAX_MS.load(Relaxed),
+        assemble::micdbg::OVERRUNS.load(Relaxed) - over0,
+        assemble::micdbg::GAP_MAX_MS.load(Relaxed),
     );
     dump_b64("#P", pcm.iter().flat_map(|s| s.to_le_bytes())).await;
 }
 
 async fn shot() {
-    let scr = CrossCoreScreen::new(board::W, board::H);
+    let scr = CrossCoreScreen::new(assemble::W, assemble::H);
     scr.freeze();
     let mut out = HexOut::new("#S");
-    let mut row = [0u16; board::W];
+    let mut row = [0u16; assemble::W];
     let mut cur: Option<(u16, u8)> = None;
-    for y in 0..board::H {
+    for y in 0..assemble::H {
         scr.read(0, y as u16, &mut row);
         for &p in &row {
             cur = match cur {
@@ -1536,7 +1536,7 @@ async fn shot() {
 async fn mic(ms: u32, dump: usize) {
     let sh = &SHARED;
     while sh.pcm_in.try_receive().is_ok() {}
-    board::micdbg::reset();
+    assemble::micdbg::reset();
     let want = (ms as usize) * 16;
     let mut keep: Vec<i16> = Vec::new();
     let _ = keep.try_reserve_exact(dump.min(want));
@@ -1593,7 +1593,7 @@ async fn mic(ms: u32, dump: usize) {
         rms as i32,
         (20.0 * libm::log10f((rms.max(1.0)) / 32768.0)) as i32,
     );
-    let d = board::micdbg::get();
+    let d = assemble::micdbg::get();
     log::info!(
         "bringup: mic raw (in front of the DC blocker): {} words in {} reads (largest {} bytes), min {} max {} mean {}, head {:02x?}",
         d.n,
@@ -1631,7 +1631,7 @@ async fn hear(secs: u32, stall_ms: u32, uplink: bool) {
         return;
     }
     while sh.pcm_in.try_receive().is_ok() {}
-    let over0 = board::micdbg::OVERRUNS.load(Relaxed);
+    let over0 = assemble::micdbg::OVERRUNS.load(Relaxed);
     sh.audio_cmd.send(AudioCmd::RecStart { rate: 16000 }).await;
     let t0 = Instant::now();
     log::info!("bringup: hear: recording {secs} s NOW");
@@ -1667,21 +1667,21 @@ async fn hear(secs: u32, stall_ms: u32, uplink: bool) {
         pcm.len(),
         wall.as_millis(),
         (wall.as_millis() as i64 - pcm.len() as i64 / 16).max(0),
-        board::micdbg::OVERRUNS.load(Relaxed) - over0,
+        assemble::micdbg::OVERRUNS.load(Relaxed) - over0,
         stall_ms
     );
     dump_b64("#P", pcm.iter().flat_map(|s| s.to_le_bytes())).await;
 }
 
 /// RMS and peak of a recording.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn level(pcm: &[i16]) -> (f32, i32) {
     let sq: f64 = pcm.iter().map(|&s| (s as f64) * (s as f64)).sum();
     let peak = pcm.iter().map(|&s| (s as i32).abs()).max().unwrap_or(0);
     (libm::sqrt(sq / pcm.len().max(1) as f64) as f32, peak)
 }
 
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn dbfs(rms: f32) -> f32 {
     20.0 * libm::log10f(rms.max(0.5) / 32768.0)
 }
@@ -1690,7 +1690,7 @@ fn dbfs(rms: f32) -> f32 {
 /// and fakegrok's model of the server's voice detector, over `out` (16 kHz): returns (times in
 /// ms at which the session's barge-in detector found speech, the same for the server model,
 /// the uplink after the level control).
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn call_chain(out: &[i16]) -> (Vec<u32>, Vec<u32>, Vec<i16>) {
     use audiokit::{
         filter::DcBlocker,
@@ -1732,13 +1732,13 @@ fn call_chain(out: &[i16]) -> (Vec<u32>, Vec<u32>, Vec<i16>) {
     (local, server, up)
 }
 
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn o_span_up(span: core::ops::Range<usize>, d: usize, n: usize) -> core::ops::Range<usize> {
     (span.start + d).min(n)..(span.end + d).min(n)
 }
 
 /// What `duplex` adds to the microphone.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sound {
     Tone,
@@ -1747,13 +1747,13 @@ enum Sound {
 }
 
 /// A person dictating (16 kHz), for `duplex ... rec`.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 static DICTATION: &[u8] = include_bytes!("../../../tools/grokctl/assets/dictation-16k.wav");
 
 /// `duplex`: see the command.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 async fn duplex(secs: u32, vol: u8, user: Option<(u32, Sound)>, dump: bool) {
-    use board::audio::tap;
+    use assemble::audio::tap;
     use callaudio::echo::pregate;
     let sh = &SHARED;
     let clip = clip::BUF.lock(|b| b.borrow().0.clone());
@@ -1999,7 +1999,7 @@ async fn duplex(secs: u32, vol: u8, user: Option<(u32, Sound)>, dump: bool) {
 }
 
 /// RMS of samples as floats.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn rms_f(x: &[f32]) -> f32 {
     libm::sqrtf(x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32)
 }
@@ -2007,7 +2007,7 @@ fn rms_f(x: &[f32]) -> f32 {
 /// The session's barge-in detector (`audiokit::barge`) over the call's uplink `up` (as
 /// `call_chain` makes it), armed while the bot speaks (from 2 s to `bot` samples): when it
 /// suspected and when it confirmed the caller (a cut), ms.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn barge_chain(up: &[i16], bot: usize) -> (Vec<u32>, Vec<u32>) {
     use audiokit::barge::{BargeEvent, BargeIn};
     let mut det = BargeIn::new(16_000);
@@ -2028,7 +2028,7 @@ fn barge_chain(up: &[i16], bot: usize) -> (Vec<u32>, Vec<u32>) {
 /// `aecbench`: the canceller on a synthetic echo (noise through a short path), timed per block
 /// with the CPU's cycle counter, on this core (the console's: PRO), storage in internal RAM or
 /// PSRAM.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 fn aecbench(blocks: u32, psram: bool) {
     use audiokit::aec::{Aec, AecConfig, BLOCK};
     let cfg = AecConfig::default();
@@ -2237,7 +2237,7 @@ async fn fstress(rounds: u32) {
     fn bytes(v: &mut allocator_api2::vec::Vec<u32, esp_alloc::InternalMemory>) -> &mut [u8] {
         unsafe { core::slice::from_raw_parts_mut(v.as_mut_ptr().cast::<u8>(), v.len() * 4) }
     }
-    let flushes0 = board::FLUSH_COUNT.load(Relaxed);
+    let flushes0 = assemble::FLUSH_COUNT.load(Relaxed);
     let t0 = Instant::now();
     let (mut erase_max, mut write_max, mut erase_sum, mut write_sum) = (0u64, 0u64, 0u64, 0u64);
     let (mut flash_bad, mut ps_bad, mut ops) = (0u32, 0u32, 0u32);
@@ -2341,7 +2341,7 @@ async fn fstress(rounds: u32) {
                 erase_max,
                 write_sum / ops.max(1) as u64,
                 write_max,
-                board::FLUSH_COUNT.load(Relaxed) - flushes0,
+                assemble::FLUSH_COUNT.load(Relaxed) - flushes0,
                 t0.elapsed().as_secs()
             );
         }

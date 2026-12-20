@@ -41,6 +41,9 @@ pub use bus::trace;
 pub use bus::Hook;
 pub use wifi::Exit;
 pub use audio::audio_task;
+/// What apps see of a board (`tests/apps.rs` checks it against the app service's presets).
+#[doc(hidden)]
+pub use apps::board as app_board;
 pub use config::{CloudConfig, Config, IdleConfig, Tuning, UpdateConfig};
 /// The last call's turn record (the console's `lastcall`).
 pub use grokvoice::turnlog;

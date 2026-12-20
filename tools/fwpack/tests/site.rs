@@ -288,9 +288,8 @@ fn a_station_updates_from_the_latest_github_release() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The boards by their ids (`BoardCaps.id`, crates/station/src/platform.rs) and the presets
-/// that carry them.
-const BOARDS: [(&str, &str); 2] = [("core2-v13", "CORE2_V13"), ("epaper-1in54-v2", "EPAPER_1IN54_V2")];
+/// The boards by their ids (`BoardCaps.id`, from `boards/<id>/board.toml`).
+const BOARDS: [&str; 2] = ["core2-v13", "epaper-1in54-v2"];
 
 /// The firmware asks where release.sh publishes, under the names release.sh gives: every name
 /// of a board is its id.
@@ -301,8 +300,8 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     let firmware = read("firmware/src/platform/update.rs");
     assert!(
         firmware.contains(&format!("pub const RELEASES: &str = \"{REPO}\";"))
-            && firmware.contains("channel.manifest_url(releases, board::CAPS.id, &mut url)")
-            && firmware.contains("board: board::CAPS.id,"),
+            && firmware.contains("channel.manifest_url(releases, assemble::CAPS.id, &mut url)")
+            && firmware.contains("board: assemble::CAPS.id,"),
         "firmware/src/platform/update.rs: the manifest and the packages by the board's id"
     );
     let script = read("firmware/release.sh");
@@ -317,36 +316,13 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         "firmware/release.sh"
     );
 
-    let caps = read("crates/station/src/platform.rs");
     let cargo = read("firmware/Cargo.toml");
-    let boards = read("firmware/src/board/mod.rs");
     let build = read("firmware/build.sh");
     let ci = read(".github/workflows/ci.yml");
-    for (id, preset) in BOARDS {
-        // the preset's id
-        let at = caps
-            .find(&format!("pub const {preset}: BoardCaps"))
-            .unwrap_or_else(|| panic!("BoardCaps::{preset}"));
-        assert!(
-            caps[at..].contains(&format!("id: \"{id}\",")),
-            "BoardCaps::{preset}.id is not {id}"
-        );
-        // the board module that uses it, behind the board's feature
-        let module = id.replace('-', "_");
-        let file = ["firmware/src/board/{m}.rs", "firmware/src/board/{m}/mod.rs"]
-            .map(|f| f.replace("{m}", &module))
-            .into_iter()
-            .find(|f| root.join(f).exists())
-            .unwrap_or_else(|| panic!("no board module {module}"));
-        let src = read(&file);
-        assert!(
-            src.contains("pub const CAPS: BoardCaps = ") && src.contains(&format!("BoardCaps::{preset}")),
-            "{file}: CAPS from BoardCaps::{preset}"
-        );
-        assert!(
-            boards.contains(&format!("#[cfg(feature = \"board-{id}\")]\nmod {module};")),
-            "firmware/src/board/mod.rs: {module}"
-        );
+    for id in BOARDS {
+        // the descriptor names the board by its directory (firmware/build.rs reads it by the feature)
+        let desc = read(&format!("boards/{id}/board.toml"));
+        assert!(desc.contains(&format!("\n[station]\nid = \"{id}\"\n")), "boards/{id}/board.toml: station.id");
         assert!(cargo.contains(&format!("\nboard-{id} = [")), "feature board-{id}");
         // the scripts take the id, and the CI builds every board
         assert!(script.contains(&format!("\n    {id}) ")), "release.sh {id}");
@@ -354,7 +330,7 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         assert!(fwupdate::image::chip_of_board(id).is_some(), "chip of {id}");
         assert!(BoardId::new(id).is_some(), "{id} fits a package header");
     }
-    let ids = BOARDS.map(|b| b.0).join(", ");
+    let ids = BOARDS.join(", ");
     assert!(
         ci.contains(&format!("board: [{ids}]")),
         ".github/workflows/ci.yml: the matrix builds {ids}"

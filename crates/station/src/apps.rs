@@ -665,7 +665,7 @@ impl<P: Platform> appsvc::Platform for AppPlatform<P> {
 
 /// What the app runtime is told about the board: everything from the board's own
 /// descriptor, and where its frontend puts apps.
-pub(crate) fn board(caps: &crate::platform::BoardCaps, areas: uimodel::AppAreas) -> appsvc::Board {
+pub fn board(caps: &crate::platform::BoardCaps, areas: uimodel::AppAreas) -> appsvc::Board {
     use crate::platform::{ColorClass, KeyClass, RefreshClass};
     let audio = &caps.audio;
     let max = |rates: &[u32]| rates.iter().copied().max().unwrap_or(0);
@@ -1027,31 +1027,5 @@ impl ShellApps {
         if let Some(a) = self.0.borrow().as_ref() {
             a.proc_apps(out);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::platform::BoardCaps;
-
-    #[test]
-    fn apps_see_the_board_descriptor() {
-        use uimodel::Frontend;
-        // (what an app on the Core2 sees is what it saw before the descriptor was derived)
-        let core2 = BoardCaps::CORE2_V13;
-        let areas = ui_touch_rect::Ui::app_areas(&core2.screen_desc());
-        assert_eq!(super::board(&core2, areas), appsvc::Board::CORE2_V13);
-        let paper = BoardCaps::EPAPER_1IN54_V2;
-        let areas = ui_epaper::Paper::app_areas(&paper.screen_desc());
-        assert_eq!(super::board(&paper, areas), appsvc::Board::EPAPER_1IN54_V2);
-        // a board that is neither: its own numbers, not a preset's
-        let mut caps = BoardCaps::EPAPER_1IN54_V2;
-        caps.id = "other";
-        caps.input.touch = true;
-        caps.audio.speaker = false;
-        let other = super::board(&caps, ui_touch_rect::Ui::app_areas(&caps.screen_desc()));
-        assert_eq!(other.name, "other");
-        assert!(other.caps.touch && !other.caps.speaker && other.caps.speaker_max_hz == 0);
-        assert_eq!(other.caps.keys, 3);
     }
 }

@@ -98,7 +98,7 @@ fn panic(info: &PanicInfo) -> ! {
     esp_println::println!(
         "decode the backtrace: xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDRESS..."
     );
-    crate::board::crash_screen("Station crashed", msg.as_str());
+    crate::assemble::crash_screen("Station crashed", msg.as_str());
     esp_println::println!("rebooting in {} ms", HOLD_MS);
     esp_hal::delay::Delay::new().delay_millis(HOLD_MS);
     esp_hal::system::software_reset()

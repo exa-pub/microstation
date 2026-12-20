@@ -37,7 +37,7 @@ CRATES = {
     "crates/shell": [], "crates/sonic": ["--features", "sim"],
     "crates/station": [], "crates/stationsim": [], "crates/tlsrec": [], "crates/uikit": [],
     "crates/uimodel": [], "crates/vfs": [], "crates/wakeword": [],
-    "tools/buildsrv": [], "tools/callreplay": [], "tools/fakegrok": [], "tools/fwpack": [], "tools/grokctl": [],
+    "tools/boarddesc": [], "tools/buildsrv": [], "tools/callreplay": [], "tools/fakegrok": [], "tools/fwpack": [], "tools/grokctl": [],
     "tools/hostsim": [], "tools/reel": [],
 }
 # A second build of a crate whose default features differ from what the firmware links.

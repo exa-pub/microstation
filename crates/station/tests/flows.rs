@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use embassy_time::Duration;
-use station::platform::{AudioError, BoardCaps, Key, LinkError, LinkStatus, ScanEntry, WifiAuth};
+use station::platform::{AudioError, Key, LinkError, LinkStatus, ScanEntry, WifiAuth};
 use station::settings::Settings;
 use stationsim::{run, run_station, Ap, Ctl, Outcome, TimeMode, TraceItem, WifiCall, World};
 use station::{Config, Exit, Phase, UiMsg};
@@ -20,7 +20,7 @@ const CAFE: &str = "Кафе у дома";
 const CAFE_PASSWORD: &str = "пароль123";
 
 fn core2() -> World {
-    let w = World::new(BoardCaps::CORE2_V13);
+    let w = World::new(stationsim::boards::CORE2_V13);
     w.add_ap(Ap::new(SSID, PASSWORD, -40));
     w.add_ap(Ap::new(CAFE, CAFE_PASSWORD, -60));
     w.add_ap(Ap::open("Guest", -70));
@@ -1112,7 +1112,7 @@ fn a_failed_scan_shows_an_empty_list_and_the_next_one_recovers() {
 
 #[test]
 fn hidden_duplicate_and_enterprise_networks() {
-    let world = World::new(BoardCaps::CORE2_V13);
+    let world = World::new(stationsim::boards::CORE2_V13);
     world.add_ap(Ap::new("Mesh", "password", -80));
     world.add_ap(Ap::new("Mesh", "password", -45)); // a second node of the same network
     world.add_ap(Ap::new("", "hidden-one", -30));
@@ -1220,7 +1220,7 @@ fn idle_is_idle() {
 // The e-paper board: 200x200, black and white, slow, two keys, no touch.
 
 fn epaper() -> World {
-    let w = World::new(BoardCaps::EPAPER_1IN54_V2);
+    let w = World::new(stationsim::boards::EPAPER_1IN54_V2);
     w.add_ap(Ap::new(SSID, PASSWORD, -40));
     w.add_ap(Ap::new(CAFE, CAFE_PASSWORD, -60));
     w
@@ -1347,7 +1347,7 @@ fn link_error_texts() {
 fn epaper_long_press_that_starts_during_a_refresh_is_still_a_long_press() {
     // key edges carry the time they happened: a panel refresh of 300 ms between the two
     // edges being produced and being handled must not turn a hold (Home) into a single press
-    let world = World::new(BoardCaps::EPAPER_1IN54_V2);
+    let world = World::new(stationsim::boards::EPAPER_1IN54_V2);
     world.add_ap(Ap::open("Guest", -50));
     remember(&world, &[("Guest", "")]);
     go(&world, async |c| {

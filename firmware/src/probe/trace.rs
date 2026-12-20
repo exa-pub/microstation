@@ -256,7 +256,7 @@ pub mod spk {
     }
 
     /// Called by the speaker's driver with what goes to I2S (the Core2's).
-    #[cfg_attr(not(feature = "board-core2-v13"), allow(dead_code))]
+    #[cfg_attr(not(board_audio = "pdm-i2s"), allow(dead_code))]
     pub fn feed(pcm: impl Iterator<Item = i16>, rate: u32) {
         if !ARMED.load(Relaxed) {
             return;

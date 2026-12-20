@@ -109,7 +109,8 @@ pub struct AudioCaps {
 
 /// What the board is, handed to the core at start-up. Portable code takes every hardware fact
 /// from here: nothing hard-codes a screen size, the keys, the audio duplex mode or the presence
-/// of a peripheral. The same descriptor is what apps and the shell will report.
+/// of a peripheral. The same descriptor is what apps and the shell will report. A board's value
+/// is generated from its descriptor, `boards/<id>/board.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoardCaps {
     /// Board name, e.g. `"M5Stack Core2 v1.3"`.
@@ -140,78 +141,6 @@ pub struct BoardCaps {
 }
 
 impl BoardCaps {
-    /// M5Stack Core2 v1.3: ESP32, 320x240 colour touch LCD, keys A/B/C (touch zones below the
-    /// screen), PDM microphone and I2S speaker sharing GPIO0 (half-duplex), AXP192, BM8563.
-    pub const CORE2_V13: BoardCaps = BoardCaps {
-        name: "M5Stack Core2 v1.3",
-        id: "core2-v13",
-        chip: "ESP32",
-        screen: ScreenCaps {
-            width: 320,
-            height: 240,
-            corner_radius: 0,
-            color: ColorClass::Rgb565,
-            refresh: RefreshClass::Fast,
-            backlight: true,
-        },
-        input: InputCaps {
-            touch: true,
-            keys: KeyClass::Abc,
-        },
-        audio: AudioCaps {
-            mic: true,
-            speaker: true,
-            full_duplex: false,
-            mic_rates: &[16_000],
-            speaker_rates: &[16_000, 24_000],
-            echo_ref: false,
-        },
-        psram_bytes: 4 * 1024 * 1024,
-        flash_bytes: 16 * 1024 * 1024,
-        sd: true,
-        battery: true,
-        vibration: true,
-        rtc: true,
-        imu: true,
-    };
-
-    /// Waveshare ESP32-S3-ePaper-1.54: ESP32-S3, 200x200 black/white e-paper, BOOT + PWR
-    /// buttons, no touch, ES8311 codec (full-duplex), PCF85063 RTC, SD slot.
-    pub const EPAPER_1IN54_V2: BoardCaps = BoardCaps {
-        name: "Waveshare ESP32-S3-ePaper-1.54 V2",
-        id: "epaper-1in54-v2",
-        chip: "ESP32-S3",
-        screen: ScreenCaps {
-            width: 200,
-            height: 200,
-            corner_radius: 0,
-            color: ColorClass::Mono,
-            refresh: RefreshClass::Slow,
-            backlight: false,
-        },
-        input: InputCaps {
-            touch: false,
-            keys: KeyClass::Two,
-        },
-        audio: AudioCaps {
-            mic: true,
-            speaker: true,
-            full_duplex: true,
-            // (the codec runs at one fixed rate; the board resamples at the stream's edge:
-            // the microphone and its reference to 16 kHz)
-            mic_rates: &[16_000],
-            speaker_rates: &[16_000, 24_000],
-            echo_ref: true,
-        },
-        psram_bytes: 8 * 1024 * 1024,
-        flash_bytes: 8 * 1024 * 1024,
-        sd: true,
-        battery: true,
-        vibration: false,
-        rtc: true,
-        imu: false,
-    };
-
     /// Calls run full duplex: the microphone stays open while the bot speaks. Only where the
     /// board can run both directions and hand out the speaker's signal with the microphone's
     /// ([`AudioCaps::echo_ref`]): the audio task's echo control needs it (`callaudio::echo`), and a
@@ -940,21 +869,6 @@ mod tests {
         drop(spk);
         drop(mic);
         assert!(l.active().is_none());
-    }
-
-    #[test]
-    fn presets_map_to_the_ui_presets() {
-        assert_eq!(BoardCaps::CORE2_V13.screen_desc(), uimodel::ScreenDesc::CORE2_V13);
-        assert_eq!(
-            BoardCaps::EPAPER_1IN54_V2.screen_desc(),
-            uimodel::ScreenDesc::EPAPER_1IN54_V2
-        );
-        // full duplex needs the reference for the echo control: without it, turns
-        let mut caps = BoardCaps::EPAPER_1IN54_V2;
-        assert!(caps.duplex_calls());
-        caps.audio.echo_ref = false;
-        assert!(!caps.duplex_calls() && !caps.screen_desc().full_duplex);
-        assert!(!BoardCaps::CORE2_V13.duplex_calls());
     }
 
     #[test]

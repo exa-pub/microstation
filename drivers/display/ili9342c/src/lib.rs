@@ -136,6 +136,22 @@ impl<SPI: SpiBus<u8>, CS: OutputPin, DC: OutputPin> Ili9342c<SPI, CS, DC> {
         h: u16,
         chunks: impl IntoIterator<Item = &'a [u8]>,
     ) -> Result<(), Error<SPI::Error>> {
+        self.begin_pixels(x, y, w, h).await?;
+        for chunk in chunks {
+            self.pixels(chunk).await?;
+        }
+        self.end_pixels().await
+    }
+
+    /// [`Self::write_pixels`] in three steps, for a caller that keeps no iterator: the window
+    /// and RAMWR, leaving CS low. On an error CS is raised.
+    pub async fn begin_pixels(
+        &mut self,
+        x: u16,
+        y: u16,
+        w: u16,
+        h: u16,
+    ) -> Result<(), Error<SPI::Error>> {
         let (x1, y1) = (x + w - 1, y + h - 1);
         let [xh, xl] = x.to_be_bytes();
         let [x1h, x1l] = x1.to_be_bytes();
@@ -143,7 +159,24 @@ impl<SPI: SpiBus<u8>, CS: OutputPin, DC: OutputPin> Ili9342c<SPI, CS, DC> {
         let [yh, yl] = y.to_be_bytes();
         let [y1h, y1l] = y1.to_be_bytes();
         self.command(cmd::RASET, &[yh, yl, y1h, y1l]).await?;
-        let r = self.pixels_open(chunks).await;
+        let r = self.start(cmd::RAMWR).await;
+        if r.is_err() {
+            return self.close(r);
+        }
+        Ok(())
+    }
+
+    /// Pixel bytes after [`Self::begin_pixels`], in one write. On an error CS is raised.
+    pub async fn pixels(&mut self, bytes: &[u8]) -> Result<(), Error<SPI::Error>> {
+        match self.spi.write(bytes).await {
+            Ok(()) => Ok(()),
+            Err(e) => self.close(Err(Error::Spi(e))),
+        }
+    }
+
+    /// The end of the pixels: flush, CS high.
+    pub async fn end_pixels(&mut self) -> Result<(), Error<SPI::Error>> {
+        let r = self.spi.flush().await.map_err(Error::Spi);
         self.close(r)
     }
 
@@ -151,17 +184,6 @@ impl<SPI: SpiBus<u8>, CS: OutputPin, DC: OutputPin> Ili9342c<SPI, CS, DC> {
         self.start(cmd).await?;
         if !data.is_empty() {
             self.spi.write(data).await.map_err(Error::Spi)?;
-        }
-        self.spi.flush().await.map_err(Error::Spi)
-    }
-
-    async fn pixels_open<'a>(
-        &mut self,
-        chunks: impl IntoIterator<Item = &'a [u8]>,
-    ) -> Result<(), Error<SPI::Error>> {
-        self.start(cmd::RAMWR).await?;
-        for chunk in chunks {
-            self.spi.write(chunk).await.map_err(Error::Spi)?;
         }
         self.spi.flush().await.map_err(Error::Spi)
     }

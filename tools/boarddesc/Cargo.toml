@@ -1,0 +1,11 @@
+[package]
+name = "boarddesc"
+version = "0.1.0"
+edition = "2021"
+description = "A board's descriptor (boards/<id>/board.toml): parsed, checked, and turned into Rust constants for the firmware and the host's presets"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

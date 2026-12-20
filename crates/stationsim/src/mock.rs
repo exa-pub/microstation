@@ -1398,7 +1398,7 @@ mod tests {
 
     #[test]
     fn on_a_full_duplex_board_the_microphone_hears_the_speaker_and_gets_its_signal() {
-        let world = World::new(BoardCaps::EPAPER_1IN54_V2);
+        let world = World::new(crate::boards::EPAPER_1IN54_V2);
         world.mic.borrow_mut().noise = 0;
         // a 1 kHz tone at 24 kHz, 0.5 s
         let tone: Vec<i16> = (0..12_000)
@@ -1450,7 +1450,7 @@ mod tests {
             .unwrap();
         assert!((78..=82).contains(&lag), "echo {lag} samples late");
         // a half-duplex board's microphone never hears its speaker, and has no reference
-        let world = World::new(BoardCaps::CORE2_V13);
+        let world = World::new(crate::boards::CORE2_V13);
         assert!(world.mic.borrow().echo.is_none());
         run(TimeMode::Virtual, async {
             let mut mic = world.mic_dev();
@@ -1471,7 +1471,7 @@ mod tests {
             })
             .collect();
         for rate in [16_000u32, 24_000, 8_000] {
-            let world = World::new(BoardCaps::EPAPER_1IN54_V2);
+            let world = World::new(crate::boards::EPAPER_1IN54_V2);
             world.mic.borrow_mut().noise = 0;
             world.mic_play(&tone);
             let heard = run(TimeMode::Virtual, async {
@@ -1498,7 +1498,7 @@ mod tests {
             }
         }
         // a sound sampled at another rate
-        let world = World::new(BoardCaps::CORE2_V13);
+        let world = World::new(crate::boards::CORE2_V13);
         let fast: Vec<i16> = at_rate(&tone, 16_000, 24_000);
         world.mic_play_at(&fast, 24_000);
         assert_eq!(world.mic.borrow().queue_rate, 24_000);

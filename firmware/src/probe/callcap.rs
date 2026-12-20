@@ -19,7 +19,7 @@
 //! Only in bring-up builds (the `probe` module); disarmed, a hook costs a load. Only the
 //! Waveshare board's driver records audio (`epaper_1in54_v2::audio`): on the Core2 the audio
 //! hooks are unused.
-#![cfg_attr(not(feature = "board-epaper-1in54-v2"), allow(dead_code))]
+#![cfg_attr(not(board_audio = "codec"), allow(dead_code))]
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};

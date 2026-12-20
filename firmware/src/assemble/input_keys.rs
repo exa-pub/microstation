@@ -1,29 +1,33 @@
-//! BOOT and PWR, the LED, and the battery latch.
+//! Two keys, the LED, and the battery latch.
 //!
-//! * **Keys.** BOOT = `Key::A`, PWR = `Key::B` (`buttons`: 20 ms debounce, a
-//!   key held since power-on is ignored until it is released). Every debounced edge goes to the
+//! * **Keys.** The navigation key (BOOT on the Waveshare board) is `Key::A`, the power key
+//!   (PWR) `Key::B` (`buttons`: 20 ms debounce, a key held since power-on is ignored until it
+//!   is released). Every debounced edge goes to the
 //!   UI stamped with the time of the edge, not the time it is delivered: a refresh in progress
 //!   (0.6 s) cannot turn a click into a hold. The frontend recognises the presses.
-//! * **LED** (green, GPIO3, low = lit): a short blink at every key-down (the glass answers
+//! * **LED**: a short blink at every key-down (the glass answers
 //!   0.6 s later) and for `Power::nudge` ([`blink`]).
-//! * **Latch** (GPIO17, high = keep the battery connected; `main`'s first statement raised
-//!   it). PWR held for [`POWER_OFF_MS`] drops it: on battery the board loses power when PWR is
+//! * **Latch** (keeps the battery connected; the power-up raised it). The power key held for
+//!   `POWER_OFF_MS` drops it: on battery the board loses power when PWR is
 //!   released (PWR itself holds the battery switch while it is down). On USB the latch does
 //!   nothing (VSYS comes from VBUS): if the board still runs [`STILL_ON_MS`] after the release,
 //!   the latch is raised again and nothing else happens. No "off" picture, no shutdown of the
 //!   panel or the codec: the glass keeps the last picture. **Unverified on battery** (none is
 //!   fitted on the bench boards): the schematic and the vendor's firmware say the latch is
 //!   what keeps the board on.
+use buttons::{self, ButtonConfig, Event};
 use embassy_futures::select::{Either4, select4};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
-use esp_hal::gpio::{Input, Output};
-use buttons::{self, ButtonConfig, Event};
+use esp_hal::gpio::{Input, InputConfig, Output, Pull};
 use station::platform::{InputEvent, Key};
 
-/// PWR held this long drops the battery latch (the driver's default; well above the UI's long
-/// press of 600 ms).
-pub const POWER_OFF_MS: u32 = 3_000;
+use super::{
+    desc::{KEY_NAV_PULL_UP, KEY_POWER_PULL_UP, LATCH_ACTIVE_HIGH, LED_ACTIVE_HIGH, POWER_OFF_MS},
+    set_line,
+};
+
+pub type InputDev = Buttons;
 /// After the latch was dropped and PWR released: still running this much later means USB.
 const STILL_ON_MS: u64 = 1_000;
 /// The LED's blink at a key-down.
@@ -48,16 +52,17 @@ pub struct Buttons {
 
 impl Buttons {
     pub(super) fn new(
-        boot: Input<'static>,
-        pwr: Input<'static>,
+        nav: impl esp_hal::gpio::InputPin + 'static,
+        power: impl esp_hal::gpio::InputPin + 'static,
         led: Output<'static>,
-        hold: Output<'static>,
+        latch: Output<'static>,
     ) -> Self {
+        let pull = |up| InputConfig::default().with_pull(if up { Pull::Up } else { Pull::None });
         Self {
-            boot,
-            pwr,
+            boot: Input::new(nav, pull(KEY_NAV_PULL_UP)),
+            pwr: Input::new(power, pull(KEY_POWER_PULL_UP)),
             led,
-            hold,
+            hold: latch,
         }
     }
 
@@ -81,12 +86,26 @@ impl Buttons {
                 let at = Instant::from_millis(t.at_ms);
                 match t.event {
                     Event::Down(k) => {
-                        self.led.set_low();
+                        set_line(&mut self.led, LED_ACTIVE_HIGH, true);
                         led_off = Some(now + KEY_BLINK_MS as u64);
-                        emit(InputEvent::Key { key: key(k), down: true }, at).await;
+                        emit(
+                            InputEvent::Key {
+                                key: key(k),
+                                down: true,
+                            },
+                            at,
+                        )
+                        .await;
                     }
                     Event::Up(k) => {
-                        emit(InputEvent::Key { key: key(k), down: false }, at).await;
+                        emit(
+                            InputEvent::Key {
+                                key: key(k),
+                                down: false,
+                            },
+                            at,
+                        )
+                        .await;
                         if latch_dropped && k == state.key_of(buttons::Button::Power) {
                             relatch = Some(now + STILL_ON_MS);
                         }
@@ -95,7 +114,7 @@ impl Buttons {
                         log::warn!(
                             "power: PWR held {POWER_OFF_MS} ms: battery latch dropped (on battery the board is off when PWR is released)"
                         );
-                        self.hold.set_low();
+                        set_line(&mut self.hold, LATCH_ACTIVE_HIGH, false);
                         latch_dropped = true;
                     }
                     Event::Short(_) | Event::Long(_) => {}
@@ -104,12 +123,12 @@ impl Buttons {
             if relatch.is_some_and(|t| now >= t) {
                 relatch = None;
                 latch_dropped = false;
-                self.hold.set_high();
+                set_line(&mut self.hold, LATCH_ACTIVE_HIGH, true);
                 log::info!("power: still running after PWR was released: on USB; latch held again");
             }
             if led_off.is_some_and(|t| now >= t) {
                 led_off = None;
-                self.led.set_high();
+                set_line(&mut self.led, LED_ACTIVE_HIGH, false);
             }
             let deadline = [state.next_deadline(), led_off, relatch]
                 .into_iter()
@@ -125,7 +144,7 @@ impl Buttons {
             .await
             {
                 Either4::Fourth(ms) => {
-                    self.led.set_low();
+                    set_line(&mut self.led, LED_ACTIVE_HIGH, true);
                     led_off = Some(Instant::now().as_millis() + ms as u64);
                 }
                 _ => {}

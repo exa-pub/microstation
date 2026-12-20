@@ -23,7 +23,7 @@ pub fn set_unix(unix: u64) {
 }
 
 pub struct EspClock {
-    pub rtc: crate::board::Rtc,
+    pub rtc: crate::assemble::Rtc,
 }
 
 impl Clock for EspClock {

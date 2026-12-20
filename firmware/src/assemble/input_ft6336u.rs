@@ -1,20 +1,36 @@
-//! FT6336U: the touch panel, and the three zones below the screen.
+//! An FT6336U touch panel; a panel taller than the screen has keys in the strip below it.
 use embassy_time::{Duration, Instant, Timer};
-use ft6336u::Ft6336u;
 use esp_hal::gpio::Input;
+use ft6336u::Ft6336u;
 use station::platform::{InputEvent, Key, TouchPhase};
 
-use super::{W, H, TOUCH_H, FT6336U, I2cBus};
+use super::{
+    H, I2cBus, W,
+    desc::{ADDR_TOUCH, TOUCH_H},
+};
+
+pub type InputDev = Touch;
 
 pub struct Touch {
-    pub(super) bus: &'static I2cBus,
-    pub(super) int: Input<'static>,
+    bus: &'static I2cBus,
+    int: Input<'static>,
 }
 
 impl Touch {
+    /// The controller on the bus, its interrupt (active low, a level while a finger is down).
+    pub(super) fn new(bus: &'static I2cBus, int: impl esp_hal::gpio::InputPin + 'static) -> Self {
+        Self {
+            bus,
+            int: Input::new(int, esp_hal::gpio::InputConfig::default()),
+        }
+    }
+
     /// Number of touches and the first point (registers 0x02..0x06).
     async fn read(&mut self) -> Option<(u8, u16, u16)> {
-        let t = Ft6336u::new(&mut *self.bus.lock().await, FT6336U).read().await.ok()?;
+        let t = Ft6336u::new(super::Locked(&mut *self.bus.lock().await), ADDR_TOUCH)
+            .read()
+            .await
+            .ok()?;
         Some((t.count, t.x, t.y))
     }
 
@@ -41,11 +57,15 @@ impl Touch {
                     (Some((n, x, y)), Held::None) if n > 0 && x < W as u16 && y < TOUCH_H => {
                         if y < H as u16 {
                             held = Held::Screen(x as i16, y as i16);
-                            emit(InputEvent::Touch {
-                                phase: TouchPhase::Down,
-                                x: x as i16,
-                                y: y as i16,
-                            }, Instant::now()).await;
+                            emit(
+                                InputEvent::Touch {
+                                    phase: TouchPhase::Down,
+                                    x: x as i16,
+                                    y: y as i16,
+                                },
+                                Instant::now(),
+                            )
+                            .await;
                         } else {
                             let key = match x {
                                 0..=106 => Key::A,
@@ -60,20 +80,28 @@ impl Touch {
                         let (x, y) = ((x as i16).min(W as i16 - 1), (y as i16).min(H as i16 - 1));
                         if (x, y) != (px, py) {
                             held = Held::Screen(x, y);
-                            emit(InputEvent::Touch {
-                                phase: TouchPhase::Move,
-                                x,
-                                y,
-                            }, Instant::now()).await;
+                            emit(
+                                InputEvent::Touch {
+                                    phase: TouchPhase::Move,
+                                    x,
+                                    y,
+                                },
+                                Instant::now(),
+                            )
+                            .await;
                         }
                     }
                     (Some((0, _, _)), Held::Screen(x, y)) => {
                         held = Held::None;
-                        emit(InputEvent::Touch {
-                            phase: TouchPhase::Up,
-                            x,
-                            y,
-                        }, Instant::now()).await;
+                        emit(
+                            InputEvent::Touch {
+                                phase: TouchPhase::Up,
+                                x,
+                                y,
+                            },
+                            Instant::now(),
+                        )
+                        .await;
                     }
                     (Some((0, _, _)), Held::Key(key)) => {
                         held = Held::None;

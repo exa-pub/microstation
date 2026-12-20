@@ -393,18 +393,18 @@ fn say_plays_the_clip(caps: BoardCaps) {
 
 #[test]
 fn say_plays_the_clip_and_returns_when_it_has_been_played() {
-    say_plays_the_clip(BoardCaps::CORE2_V13);
+    say_plays_the_clip(stationsim::boards::CORE2_V13);
 }
 
 #[test]
 fn say_plays_the_clip_on_the_paper_board() {
-    say_plays_the_clip(BoardCaps::EPAPER_1IN54_V2);
+    say_plays_the_clip(stationsim::boards::EPAPER_1IN54_V2);
 }
 
 /// A board whose speaker driver does 16 kHz only: the clip is resampled on its way.
 #[test]
 fn say_on_a_16_khz_speaker_is_resampled() {
-    let mut caps = BoardCaps::CORE2_V13;
+    let mut caps = stationsim::boards::CORE2_V13;
     caps.audio.speaker_rates = &[16_000];
     let lab = lab_with(caps, json!({"tts_format": "wav"}));
     lab.go(async |c| {
@@ -444,7 +444,7 @@ fn say_on_a_16_khz_speaker_is_resampled() {
 /// A board without a speaker: the command says so, as every command for missing hardware.
 #[test]
 fn say_on_a_board_without_a_speaker_is_not_available() {
-    let mut caps = BoardCaps::CORE2_V13;
+    let mut caps = stationsim::boards::CORE2_V13;
     caps.audio.speaker = false;
     let lab = lab_with(caps, json!({"tts_format": "wav"}));
     lab.go(async |c| {
@@ -463,7 +463,7 @@ fn say_on_a_board_without_a_speaker_is_not_available() {
 
 #[test]
 fn say_is_refused_during_a_call_a_dictation_and_while_something_else_plays() {
-    let lab = lab_with(BoardCaps::CORE2_V13, json!({"tts_format": "wav"}));
+    let lab = lab_with(stationsim::boards::CORE2_V13, json!({"tts_format": "wav"}));
     lab.go(async |c| {
         to_chat(&lab, c).await;
 
@@ -550,7 +550,7 @@ fn say_is_refused_during_a_call_a_dictation_and_while_something_else_plays() {
 
 #[test]
 fn a_cancelled_say_stops_at_once_and_a_call_or_a_dictation_stops_it_too() {
-    let lab = lab_with(BoardCaps::CORE2_V13, json!({"tts_format": "wav"}));
+    let lab = lab_with(stationsim::boards::CORE2_V13, json!({"tts_format": "wav"}));
     lab.go(async |c| {
         to_chat(&lab, c).await;
         let machine = lab.machine().await;
@@ -676,7 +676,7 @@ fn a_cancelled_say_stops_at_once_and_a_call_or_a_dictation_stops_it_too() {
 
 #[test]
 fn two_says_take_turns_and_failures_are_plain_words() {
-    let lab = lab_with(BoardCaps::CORE2_V13, json!({"tts_format": "wav"}));
+    let lab = lab_with(stationsim::boards::CORE2_V13, json!({"tts_format": "wav"}));
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -822,7 +822,7 @@ fn the_reply_to_a_spoken_message_is_spoken() {
     const SPOKEN: &str = "It is sunny, five degrees. Take a scarf!";
     const { assert!(station::config::SPEAK_REPLIES) };
     let mut lab = lab_with(
-        BoardCaps::CORE2_V13,
+        stationsim::boards::CORE2_V13,
         json!({"tts_format": "wav", "reply_delay_ms": 300}),
     );
     // (the replies end 3 s after the last one, not 30)
@@ -930,7 +930,7 @@ fn the_reply_to_a_spoken_message_is_spoken() {
 #[test]
 fn a_reply_is_not_spoken_into_a_dictation() {
     let lab = lab_with(
-        BoardCaps::CORE2_V13,
+        stationsim::boards::CORE2_V13,
         json!({"tts_format": "wav", "reply_delay_ms": 2500}),
     );
     lab.go(async |c| {
@@ -984,7 +984,7 @@ fn the_replies_to_a_spoken_message_are_spoken_until_the_bot_falls_silent() {
     const FIRST: &str = "One moment, I will look it up.";
     const SECOND: &str = "It is **sunny** today.";
     let mut lab = lab_with(
-        BoardCaps::CORE2_V13,
+        stationsim::boards::CORE2_V13,
         json!({"tts_format": "wav", "reply_delay_ms": 300}),
     );
     // (30 s in the product: the third message comes 40 s after the second)
@@ -1127,7 +1127,7 @@ fn the_replies_to_a_spoken_message_are_spoken_until_the_bot_falls_silent() {
 /// is read from the socket at the pace of the playback and played whole.
 #[test]
 fn a_minute_of_speech_with_a_small_spool_is_played_whole() {
-    let mut lab = lab_with(BoardCaps::CORE2_V13, json!({"tts_format": "wav"}));
+    let mut lab = lab_with(stationsim::boards::CORE2_V13, json!({"tts_format": "wav"}));
     lab.cloud().speech_spool_bytes = 64 * 1024;
     lab.go(async |c| {
         lab.sign_in(c, false).await;

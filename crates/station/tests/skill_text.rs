@@ -25,7 +25,7 @@ use vfs::{DevConfig, MemFs, NoClock, RomFile};
 const SKILL_CHECKSUM: (u32, u64) = (10, 0x2ef8_4127_267b_ba66);
 
 const MACHINE_ID: &str = "AB12cd34-5e6f-4a1b-8c2d-0123456789ab";
-const BOARDS: [BoardCaps; 2] = [BoardCaps::CORE2_V13, BoardCaps::EPAPER_1IN54_V2];
+const BOARDS: [BoardCaps; 2] = [stationsim::boards::CORE2_V13, stationsim::boards::EPAPER_1IN54_V2];
 
 const TEMPLATE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/skill.md");
 const COMMANDS_BEGIN: &str = "<!-- commands:begin -->";
@@ -239,13 +239,13 @@ fn name_label_and_description() {
     assert_eq!(grokclient::skills::name_key(&name), name);
 
     assert_eq!(
-        computer_label(&BoardCaps::CORE2_V13, MACHINE_ID),
+        computer_label(&stationsim::boards::CORE2_V13, MACHINE_ID),
         "MicroStation ab12 (M5Stack Core2 v1.3, not Linux: run 'help')"
     );
     let long_name = BoardCaps {
         name: "A board whose name goes on and on, far beyond what fits into the label of a computer, and then some",
         chip: "ESP32-S3-WROOM-1-N16R8",
-        ..BoardCaps::CORE2_V13
+        ..stationsim::boards::CORE2_V13
     };
     for caps in BOARDS.iter().chain([&long_name]) {
         let (label, description, _) = rendered(caps);
@@ -322,7 +322,7 @@ fn body_size_and_shape() {
         assert!(content.starts_with("---\nname: \"microstation-ab12\"\ndescription: \""));
         assert!(content.ends_with(&format!("{marker}\n")));
     }
-    let core2 = rendered(&BoardCaps::CORE2_V13).2;
+    let core2 = rendered(&stationsim::boards::CORE2_V13).2;
     assert!(
         chars(&core2) >= 3000,
         "Core2 body has only {} chars",
@@ -334,7 +334,7 @@ fn body_size_and_shape() {
     assert!(core2.contains("three keys A, B, C"));
     assert!(core2.contains("half-duplex"));
     assert!(core2.contains("4 MB of PSRAM") && core2.contains("16 MB of flash"));
-    let epaper = rendered(&BoardCaps::EPAPER_1IN54_V2).2;
+    let epaper = rendered(&stationsim::boards::EPAPER_1IN54_V2).2;
     assert!(epaper.contains("200x200 black-and-white e-paper, slow to refresh"));
     assert!(epaper.contains("no touch; two keys"));
     assert!(!epaper.contains("half-duplex"));
@@ -421,7 +421,7 @@ fn body_names_only_real_commands_and_paths() {
 #[test]
 fn body_quotes_the_shell_correctly() {
     let session = shell();
-    let body = rendered(&BoardCaps::CORE2_V13).2;
+    let body = rendered(&stationsim::boards::CORE2_V13).2;
 
     // A feature the firmware does not provide: a failure status and this message.
     let unsupported = EnvError::unsupported().0;

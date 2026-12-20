@@ -1,4 +1,4 @@
-//! Audio: the ES8311 codec on I2S0, both directions at once, at one fixed rate.
+//! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate.
 //!
 //! The codec's microphone and speaker share one LRCK, so the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
@@ -37,16 +37,16 @@ use audiokit::{
     resample::Resampler,
     volume::{self, DELAY, VolumeLimiter},
 };
-use es8311::{self, Es8311, SampleRate};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs},
     signal::Signal,
 };
 use embassy_time::{Delay, Duration, Instant, Timer, with_timeout};
+use es8311::{self, Es8311, SampleRate};
 use esp_hal::{
     Async,
     dma::{DmaRxStreamBuf, DmaTxStreamBuf},
-    gpio::Output,
+    gpio::{AnyPin, Output},
     i2s::master::{
         Channels, DataFormat, I2s, I2sRx, I2sRxDmaTransfer, I2sTx, I2sTxDmaTransfer, TdmConfig,
         TdmUnitConfig,
@@ -57,19 +57,19 @@ use station::platform::{
     AudioDir, AudioError, AudioIn, AudioOut, DuplexLease, DuplexLock, MicStream, SpeakerStream,
 };
 
-use super::{AppCore, I2cDev};
+use super::{I2cDev, desc, set_line};
 
 /// The I2S and codec rate, fixed.
-pub const I2S_RATE: u32 = 24_000;
+pub const I2S_RATE: u32 = desc::CODEC_RATE;
 /// What the microphone delivers (the echo canceller's rate).
-pub const MIC_RATE: u32 = 16_000;
+pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
 /// front of it. Read when the codec is set up (the bring-up console can change it).
-pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(32);
+pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
 /// Microphone gains, dB: analog PGA (0..=30, 3 dB steps) and digital (0..=42, 6 dB steps).
 /// Read when the codec is set up (the bring-up console can change them for the next start).
-pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(30);
-pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(18);
+pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(desc::MIC_PGA_DB);
+pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
 /// The digital gain for a loud source (`AudioIn::open_loud`: the sound modem, a phone at full
 /// volume held to the board), dB: 18 dB more headroom than [`MIC_ADC_DB`]. At 18 dB the
 /// modem's tones clip from a source as loud as this board's own speaker at its loudest
@@ -77,7 +77,7 @@ pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(18);
 /// at 0 dB the room's noise (−73 dBFS) is still far above the 16-bit floor, so a distant
 /// phone decodes as before. Applied while such a stream is open, also to a codec that is
 /// already up.
-pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(0);
+pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_LOUD_DB);
 /// The open microphone stream is for a loud source.
 static MIC_LOUD: AtomicBool = AtomicBool::new(false);
 
@@ -115,7 +115,7 @@ const MIC_Q: usize = 2048;
 /// few full-scale samples about 25 ms in (seen on every start), then settles for about 80 ms
 /// more (from −26 dBFS RMS, 3 dB per 10 ms, to the room's −55 dBFS at about 140 ms; measured
 /// on W1 in 17 starts: the session's barge-in detector took it for speech at 130 ms).
-const MIC_SETTLE: usize = 24 * 140;
+const MIC_SETTLE: usize = (I2S_RATE / 1000 * desc::MIC_SETTLE_MS) as usize;
 /// The codec stays up this long after the last stream closed (the turns of a call, a tone
 /// before a recording).
 const LINGER_MS: u64 = 500;
@@ -207,16 +207,16 @@ pub static PUMP_GAP_MAX_US: AtomicU32 = AtomicU32::new(0);
 
 /// The peripherals of the audio path.
 pub struct Parts {
-    pub i2s: esp_hal::peripherals::I2S0<'static>,
-    pub dma: esp_hal::peripherals::DMA_CH0<'static>,
-    pub mclk: esp_hal::peripherals::GPIO14<'static>,
-    pub bclk: esp_hal::peripherals::GPIO15<'static>,
-    pub ws: esp_hal::peripherals::GPIO38<'static>,
-    pub dout: esp_hal::peripherals::GPIO45<'static>,
-    pub din: esp_hal::peripherals::GPIO16<'static>,
-    /// Audio supply (low = on), amplifier enable (high = on).
-    pub audio_n: Output<'static>,
-    pub pa: Output<'static>,
+    pub i2s: desc::I2sPeriph,
+    pub dma: desc::I2sDma,
+    pub mclk: AnyPin<'static>,
+    pub bclk: AnyPin<'static>,
+    pub ws: AnyPin<'static>,
+    pub dout: AnyPin<'static>,
+    pub din: AnyPin<'static>,
+    /// The codec's and the amplifier's supply, the amplifier's enable.
+    pub supply: Output<'static>,
+    pub amp: Output<'static>,
 }
 
 /// The hardware, owned by [`engine_task`].
@@ -226,12 +226,23 @@ pub struct Engine {
     tbuf: Option<DmaTxStreamBuf>,
     rbuf: Option<DmaRxStreamBuf>,
     i2c: I2cDev,
-    audio_n: Output<'static>,
-    pa: Output<'static>,
+    supply: Output<'static>,
+    amp: Output<'static>,
 }
 
-/// Build the I2S (PRO core, at start-up); the engine runs on the APP core.
-pub(super) fn init(p: Parts, i2c: I2cDev) -> AppCore {
+/// What the board runs on the APP core besides the station's tasks: the audio engine.
+pub struct AppCore {
+    engine: Engine,
+}
+
+/// Start the board's tasks on the APP core's executor (`main`, next to the station's).
+pub fn spawn_app_core(spawner: embassy_executor::Spawner, parts: AppCore) {
+    spawner.spawn(engine_task(parts.engine).unwrap());
+}
+
+/// Build the I2S (PRO core, at start-up); the engine runs on the APP core. One lock for both
+/// directions.
+pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Speaker, AppCore) {
     // Philips, 16-bit samples in 16-bit slots, MCLK = 256 fs (what the codec is set up for),
     // the transmitter mono (the sample in both slots), the receiver stereo (microphone left,
     // DAC reference right) on the transmitter's BCLK and WS
@@ -253,15 +264,16 @@ pub(super) fn init(p: Parts, i2c: I2cDev) -> AppCore {
         .with_dout(p.dout)
         .build();
     let rx = i2s.i2s_rx.with_din(p.din).build();
-    AppCore::new(Engine {
+    let engine = Engine {
         tx: Some(tx),
         rx: Some(rx),
         tbuf: Some(esp_hal::dma_tx_stream_buffer!(TX_RING, TX_DESC)),
         rbuf: Some(esp_hal::dma_rx_stream_buffer!(RX_RING, RX_DESC)),
         i2c,
-        audio_n: p.audio_n,
-        pa: p.pa,
-    })
+        supply: p.supply,
+        amp: p.amp,
+    };
+    (Mic::new(lock), Speaker::new(lock), AppCore { engine })
 }
 
 type Tx = I2sTxDmaTransfer<'static, Async, DmaTxStreamBuf>;
@@ -297,7 +309,8 @@ impl Engine {
             Ok(t) => t,
             Err((e, rx, b)) => {
                 log::warn!("audio: rx start: {e:?}");
-                (self.rx, self.rbuf, self.tx, self.tbuf) = (Some(rx), Some(b), Some(tx), Some(tbuf));
+                (self.rx, self.rbuf, self.tx, self.tbuf) =
+                    (Some(rx), Some(b), Some(tx), Some(tbuf));
                 return None;
             }
         };
@@ -321,7 +334,7 @@ impl Engine {
     fn codec(&self) -> Es8311<I2cDev> {
         Es8311::new(
             self.i2c,
-            super::ADDR_ES8311,
+            desc::ADDR_CODEC,
             es8311::Config {
                 mic_pga_db: MIC_PGA_DB.load(Relaxed),
                 adc_gain_db: adc_gain_db(),
@@ -334,10 +347,10 @@ impl Engine {
 
     /// Supply, clocks, codec.
     async fn start(&mut self) -> Option<Run> {
-        let _ = self.audio_n.set_low();
+        set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, true);
         Timer::after(Duration::from_millis(20)).await;
         let Some((tt, rt)) = self.start_dma() else {
-            let _ = self.audio_n.set_high();
+            set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
             return None;
         };
         // (the codec needs MCLK while it is set up: it runs now)
@@ -345,7 +358,7 @@ impl Engine {
         if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
             log::warn!("audio: codec: {e:?}");
             self.stop_dma(tt, rt);
-            let _ = self.audio_n.set_high();
+            set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
             return None;
         }
         log::info!(
@@ -367,10 +380,10 @@ impl Engine {
     }
 
     async fn stop(&mut self, run: Run) {
-        let _ = self.pa.set_low();
+        set_line(&mut self.amp, desc::AMP_ENABLE_ACTIVE_HIGH, false);
         let _ = self.codec().power_down().await;
         self.stop_dma(run.tt, run.rt);
-        let _ = self.audio_n.set_high();
+        set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
         log::info!("audio: codec down");
     }
 }
@@ -514,14 +527,18 @@ pub async fn engine_task(mut e: Engine) {
             let spk = SPK_ON.load(Relaxed);
             if spk != amp {
                 amp = spk;
-                let _ = if amp { e.pa.set_high() } else { e.pa.set_low() };
+                set_line(&mut e.amp, desc::AMP_ENABLE_ACTIVE_HIGH, amp);
             }
             if run.tt.is_done() || run.rt.is_done() {
                 // a ring ran dry or full: start both again (the codec keeps its set-up)
                 RESTARTS.fetch_add(1, Relaxed);
                 log::warn!(
                     "audio: DMA stopped ({}): restarted",
-                    if run.tt.is_done() { "transmit ran dry" } else { "receive ring full" }
+                    if run.tt.is_done() {
+                        "transmit ran dry"
+                    } else {
+                        "receive ring full"
+                    }
                 );
                 let Run { tt, rt, .. } = run;
                 e.stop_dma(tt, rt);
@@ -552,8 +569,8 @@ pub async fn engine_task(mut e: Engine) {
         };
         if failed {
             STATE.store(FAILED, Relaxed);
-            let _ = e.pa.set_low();
-            let _ = e.audio_n.set_high();
+            set_line(&mut e.amp, desc::AMP_ENABLE_ACTIVE_HIGH, false);
+            set_line(&mut e.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
             while MIC_ON.load(Relaxed) || SPK_ON.load(Relaxed) {
                 Timer::after(Duration::from_millis(50)).await;
             }
@@ -646,7 +663,11 @@ impl Mic {
 }
 
 impl MicCapture<'_> {
-    async fn take(&mut self, mic: &mut [i16], mut spk: Option<&mut [i16]>) -> Result<usize, AudioError> {
+    async fn take(
+        &mut self,
+        mic: &mut [i16],
+        mut spk: Option<&mut [i16]>,
+    ) -> Result<usize, AudioError> {
         if mic.is_empty() {
             return Ok(0);
         }
@@ -676,7 +697,8 @@ impl MicCapture<'_> {
                 // (bring-up: `inject` adds a recording to what the microphone heard)
                 #[cfg(feature = "bringup")]
                 if crate::probe::clip::mix(&mut mic[..n]) {
-                    crate::probe::clip::ONSET.store(tap::len(), core::sync::atomic::Ordering::Relaxed);
+                    crate::probe::clip::ONSET
+                        .store(tap::len(), core::sync::atomic::Ordering::Relaxed);
                     crate::probe::callcap::onset();
                 }
                 #[cfg(feature = "bringup")]
@@ -705,7 +727,11 @@ impl MicStream for MicCapture<'_> {
         self.take(buf, None).await
     }
 
-    async fn read_with_ref(&mut self, mic: &mut [i16], spk: &mut [i16]) -> Result<usize, AudioError> {
+    async fn read_with_ref(
+        &mut self,
+        mic: &mut [i16],
+        spk: &mut [i16],
+    ) -> Result<usize, AudioError> {
         let n = mic.len().min(spk.len());
         self.take(&mut mic[..n], Some(&mut spk[..n])).await
     }
@@ -816,7 +842,9 @@ impl SpeakerStream for SpeakerPlay<'_> {
         let mut at = 0;
         while at < pcm.len() {
             let mut out = [0i16; 200];
-            let (c, p) = self.up.process(&pcm[at..(at + 128).min(pcm.len())], &mut out);
+            let (c, p) = self
+                .up
+                .process(&pcm[at..(at + 128).min(pcm.len())], &mut out);
             at += c;
             self.lim.process(&mut out[..p]);
             self.queue(&out[..p]).await?;
@@ -949,5 +977,41 @@ pub mod tap {
                 }
             }
         });
+    }
+}
+
+/// The microphone driver's numbers for the console (`rec`, `mic`, `hear`): the overruns are the
+/// audio engine's DMA restarts; there is no raw view in front of a DC blocker on this board.
+#[cfg(feature = "bringup")]
+pub mod micdbg {
+    use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    pub use super::RESTARTS as OVERRUNS;
+    pub static GAP_MAX_MS: AtomicU32 = AtomicU32::new(0);
+
+    pub struct Raw {
+        pub n: u32,
+        pub reads: u32,
+        pub read_max: u32,
+        pub min: i32,
+        pub max: i32,
+        pub sum: i64,
+        pub head: [u8; 32],
+    }
+
+    pub fn reset() {
+        GAP_MAX_MS.store(0, Relaxed);
+    }
+
+    pub fn get() -> Raw {
+        Raw {
+            n: 0,
+            reads: 0,
+            read_max: 0,
+            min: 0,
+            max: 0,
+            sum: 0,
+            head: [0; 32],
+        }
     }
 }

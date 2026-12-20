@@ -12,13 +12,13 @@ use station::{audio_task, AudioCmd, AudioState, PcmBlock, Shared};
 /// takes two seconds more. Returns what it got.
 fn record_with_a_pause(away_ms: u64) -> Vec<i16> {
     let shared: &'static Shared = Box::leak(Box::new(Shared::new()));
-    let world = World::new(BoardCaps::CORE2_V13);
+    let world = World::new(stationsim::boards::CORE2_V13);
     world.mic.borrow_mut().noise = 0;
     let ramp: Vec<i16> = (0..48_000).map(|i| (i % 30_000) as i16).collect();
     world.mic_play(&ramp);
     let mic = world.mic_dev();
     run(TimeMode::Virtual, async {
-        let task = audio_task(shared, &BoardCaps::CORE2_V13, mic, None::<SimSpeaker>, "");
+        let task = audio_task(shared, &stationsim::boards::CORE2_V13, mic, None::<SimSpeaker>, "");
         let reader = async {
             shared
                 .audio_cmd
@@ -142,7 +142,7 @@ async fn feed(shared: &Shared, ms: u32) {
 /// One device at a time, in that order, never refused, and the task idle in between.
 #[test]
 fn half_duplex_turns_one_stream_at_a_time() {
-    let (states, world) = with_task(BoardCaps::CORE2_V13, async |shared, _| {
+    let (states, world) = with_task(stationsim::boards::CORE2_V13, async |shared, _| {
         let mut states = Vec::new();
         shared
             .audio_cmd
@@ -219,7 +219,7 @@ fn half_duplex_turns_one_stream_at_a_time() {
 #[test]
 fn full_duplex_runs_both_streams_at_once() {
     let ((during, states), world) =
-        with_task(BoardCaps::EPAPER_1IN54_V2, async |shared, _| {
+        with_task(stationsim::boards::EPAPER_1IN54_V2, async |shared, _| {
             let mut states = Vec::new();
             shared
                 .audio_cmd
@@ -277,7 +277,7 @@ fn full_duplex_runs_both_streams_at_once() {
 #[test]
 fn full_duplex_echo_control_keeps_the_bot_out_and_lets_the_user_in() {
     let ((echo_only, user, after), _) =
-        with_task(BoardCaps::EPAPER_1IN54_V2, async |shared, world| {
+        with_task(stationsim::boards::EPAPER_1IN54_V2, async |shared, world| {
             shared
                 .audio_cmd
                 .send(AudioCmd::RecStart { rate: 16_000 })
@@ -332,7 +332,7 @@ fn full_duplex_echo_control_keeps_the_bot_out_and_lets_the_user_in() {
 /// `Stop` ends both streams; a tone after it runs alone.
 #[test]
 fn stop_ends_both_and_a_tone_comes_after() {
-    let (ok, world) = with_task(BoardCaps::EPAPER_1IN54_V2, async |shared, _| {
+    let (ok, world) = with_task(stationsim::boards::EPAPER_1IN54_V2, async |shared, _| {
         shared
             .audio_cmd
             .send(AudioCmd::RecStart { rate: 16_000 })
@@ -366,7 +366,7 @@ fn stop_ends_both_and_a_tone_comes_after() {
 /// …`): the stop is done by the time the task has run once.
 #[test]
 fn a_stop_is_done_within_one_run_of_the_task() {
-    for caps in [BoardCaps::CORE2_V13, BoardCaps::EPAPER_1IN54_V2] {
+    for caps in [stationsim::boards::CORE2_V13, stationsim::boards::EPAPER_1IN54_V2] {
         let (states, _) = with_task(caps, async |shared, _| {
             shared
                 .audio_cmd

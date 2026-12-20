@@ -9,24 +9,90 @@
 //! (none is needed with the policy's defaults).
 use core::sync::atomic::Ordering::Relaxed;
 
-use halbus::{BlockingDelay, SpiWithCs, block_on};
-use ssd1681::{
-    BeBytes,
-    convert::{Mono, Rgb565Frame},
-    panel::{Panel as EpdPanel, PanelConfig},
-    policy::RefreshKind,
-};
-use embassy_time::{Delay, Instant};
+use embassy_time::{Delay, Duration, Instant, Timer};
 use esp_hal::{
     Async, Blocking,
     gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull},
     spi::master::{Config as SpiConfig, Spi},
     time::Rate,
 };
+use halbus::{BlockingDelay, BlockingSpiBus, SpiWithCs, block_on};
+use ssd1681::{
+    BeBytes,
+    convert::{Mono, Rgb565Frame},
+    panel::{Panel as EpdPanel, PanelConfig},
+    policy::RefreshKind,
+};
 use station::platform::{Display, Rect};
 
-use super::{EPD_SPI_HZ, FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W};
+use super::{
+    FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W,
+    desc::{self, SPI_HZ},
+};
 use crate::fb::FrameBuf;
+
+pub type Panel = Epd;
+
+/// (the Core2's count of SPI transfers whose completion was lost; none here)
+pub static LCD_LOST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// (the Core2's panel transfer counters; the e-paper panel has none)
+#[cfg(feature = "bringup")]
+pub static LCD_XFERS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+#[cfg(feature = "bringup")]
+pub static LCD_FB_BYTES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// The panel on its SPI bus (no DMA: a refresh moves at most 2 x 5000 bytes), its supply
+/// switched on. Nothing is sent before the first flush.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn init(
+    spi: desc::SpiPeriph,
+    sck: impl esp_hal::gpio::OutputPin + 'static,
+    mosi: impl esp_hal::gpio::OutputPin + 'static,
+    cs: impl esp_hal::gpio::OutputPin + 'static,
+    dc: impl esp_hal::gpio::OutputPin + 'static,
+    rst: impl esp_hal::gpio::OutputPin + 'static,
+    busy: impl esp_hal::gpio::InputPin + 'static,
+    mut supply: Output<'static>,
+) -> Epd {
+    let spi = Spi::new(
+        spi,
+        SpiConfig::default()
+            .with_frequency(Rate::from_hz(SPI_HZ))
+            .with_mode(esp_hal::spi::Mode::_0),
+    )
+    .unwrap()
+    .with_sck(sck)
+    .with_mosi(mosi)
+    .into_async();
+    let out = OutputConfig::default();
+    let cs = Output::new(cs, Level::High, out);
+    let dc = Output::new(dc, Level::Low, out);
+    let rst = Output::new(rst, Level::Low, out);
+    let busy = Input::new(busy, busy_config());
+    super::set_line(&mut supply, desc::EPD_SUPPLY_ACTIVE_HIGH, true);
+    Timer::after(Duration::from_millis(10)).await;
+    Epd {
+        panel: EpdPanel::new(
+            SpiWithCs::new(spi, cs),
+            dc,
+            rst,
+            busy,
+            Delay,
+            PanelConfig::default(),
+        ),
+        fb: FrameBuf::new(W, H),
+        _supply: supply,
+        full_next: false,
+    }
+}
+
+fn busy_config() -> InputConfig {
+    InputConfig::default().with_pull(if desc::EPD_BUSY_PULL_UP {
+        Pull::Up
+    } else {
+        Pull::None
+    })
+}
 
 type PanelSpi = SpiWithCs<Spi<'static, Async>, Output<'static>>;
 type Driver = EpdPanel<PanelSpi, Output<'static>, Output<'static>, Input<'static>, Delay>;
@@ -34,22 +100,13 @@ type Driver = EpdPanel<PanelSpi, Output<'static>, Output<'static>, Input<'static
 pub struct Epd {
     panel: Driver,
     fb: FrameBuf,
-    /// The panel supply (low = on), on for good.
+    /// The panel supply, on for good.
     _supply: Output<'static>,
     /// The next flush is a full refresh (`prefer_full`).
     full_next: bool,
 }
 
 impl Epd {
-    pub(super) fn new(panel: Driver, fb: FrameBuf, supply: Output<'static>) -> Self {
-        Self {
-            panel,
-            fb,
-            _supply: supply,
-            full_next: false,
-        }
-    }
-
     /// (The ESP32's framebuffer moves to the APP core's PSRAM half; the S3 has one PSRAM
     /// mapping.)
     pub fn renew_frame(&mut self) {}
@@ -100,32 +157,6 @@ impl Display for Epd {
 
 // =============================================================================================
 // Crash screen
-
-/// An esp-hal blocking SPI bus as an async one whose futures are ready at once (for
-/// `halbus::block_on` in the panic handler).
-struct BusNow<T>(T);
-
-impl<T: embedded_hal::spi::ErrorType> embedded_hal_async::spi::ErrorType for BusNow<T> {
-    type Error = T::Error;
-}
-
-impl<T: embedded_hal::spi::SpiBus> embedded_hal_async::spi::SpiBus for BusNow<T> {
-    async fn read(&mut self, words: &mut [u8]) -> Result<(), Self::Error> {
-        self.0.read(words)
-    }
-    async fn write(&mut self, words: &[u8]) -> Result<(), Self::Error> {
-        self.0.write(words)
-    }
-    async fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Self::Error> {
-        self.0.transfer(read, write)
-    }
-    async fn transfer_in_place(&mut self, words: &mut [u8]) -> Result<(), Self::Error> {
-        self.0.transfer_in_place(words)
-    }
-    async fn flush(&mut self) -> Result<(), Self::Error> {
-        self.0.flush()
-    }
-}
 
 /// The crash picture, one bit per pixel (5 kB on the panic handler's stack).
 struct Bits([u8; W * H / 8]);
@@ -185,21 +216,24 @@ impl Rgb565Frame for Bits {
 pub fn crash_screen(title: &str, text: &str) {
     let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
     let Ok(spi) = Spi::<Blocking>::new(
-        p.SPI2,
-        SpiConfig::default().with_frequency(Rate::from_hz(EPD_SPI_HZ)),
+        desc::periph!(p, spi),
+        SpiConfig::default().with_frequency(Rate::from_hz(SPI_HZ)),
     ) else {
         return;
     };
-    let spi = spi.with_sck(p.GPIO12).with_mosi(p.GPIO13);
+    let spi = spi
+        .with_sck(desc::pin!(p, spi_sck))
+        .with_mosi(desc::pin!(p, spi_mosi));
     let out = OutputConfig::default();
-    let cs = Output::new(p.GPIO11, Level::High, out);
-    let dc = Output::new(p.GPIO10, Level::Low, out);
-    let rst = Output::new(p.GPIO9, Level::High, out);
-    let busy = Input::new(p.GPIO8, InputConfig::default().with_pull(Pull::Up));
+    let cs = Output::new(desc::pin!(p, epd_cs), Level::High, out);
+    let dc = Output::new(desc::pin!(p, epd_dc), Level::Low, out);
+    let rst = Output::new(desc::pin!(p, epd_reset), Level::High, out);
+    let busy = Input::new(desc::pin!(p, epd_busy), busy_config());
     // (the supply stays on: it is the same pin level the running firmware set)
-    let _supply = Output::new(p.GPIO6, Level::Low, out);
+    let on = (desc::EPD_SUPPLY_ACTIVE_HIGH).into();
+    let _supply = Output::new(desc::pin!(p, line_epd_supply), on, out);
     let mut panel = EpdPanel::new(
-        SpiWithCs::new(BusNow(spi), cs),
+        SpiWithCs::new(BlockingSpiBus(spi), cs),
         dc,
         rst,
         busy,

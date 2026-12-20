@@ -187,3 +187,24 @@ fn release_gives_the_parts_back() {
     block_on(d.display_on()).unwrap();
     assert_eq!(rec.log().len(), 6);
 }
+
+#[test]
+fn pixels_in_three_steps_are_the_same_bytes() {
+    let (one, three) = (SpiRec::default(), SpiRec::default());
+    let rows: [&[u8]; 2] = [&[1, 2, 3, 4], &[5, 6, 7, 8]];
+    block_on(lcd(&one).write_pixels(10, 20, 2, 2, rows)).unwrap();
+    let mut d = lcd(&three);
+    block_on(d.begin_pixels(10, 20, 2, 2)).unwrap();
+    for r in rows {
+        block_on(d.pixels(r)).unwrap();
+    }
+    block_on(d.end_pixels()).unwrap();
+    assert_eq!(one.log(), three.log());
+    // a failed write raises CS
+    let rec = SpiRec::default();
+    let mut d = lcd(&rec);
+    block_on(d.begin_pixels(0, 0, 1, 1)).unwrap();
+    rec.fail_write_at(0);
+    assert_eq!(block_on(d.pixels(&[0, 0])), Err(Error::Spi(BusFault)));
+    assert_eq!(rec.log().last(), Some(&SpiEv::Cs(true)));
+}

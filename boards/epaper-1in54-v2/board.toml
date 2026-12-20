@@ -1,0 +1,163 @@
+# Waveshare ESP32-S3-ePaper-1.54 V2. Format: docs/decisions/board-descriptor.md.
+# Sources: Waveshare's repository `github.com/waveshareteam/ESP32-S3-ePaper-1.54` (commit
+# 16ab0e8): the schematic `04_Hardware/Schematics/ESP32-S3-Touch-ePaper-1.54-Schematic.pdf`, the
+# factory program's `epaper_config.h`, `port_power.cpp` and `codec_board/board_cfg.txt`;
+# m5emu's `devices/waveshare/src/esp32_s3_epaper_1_54`.
+# Strapping pins in use: 0 (BOOT key), 3 (LED), 45 (I2S data out: not pulled high at reset),
+# 46 (amplifier enable: low at reset, R69 pull-down).
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-ePaper-1.54 V2"
+m5emu = "esp32-s3-epaper-1.54-v2"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3-PICO-1-N8R8"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 12
+mosi = 13
+mhz = 10                                    # the SSD1681 writes at up to 20 MHz
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 47                                    # R20 4.7 kΩ pull-up
+scl = 48                                    # R70 4.7 kΩ pull-up
+khz = 400
+
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 14
+bclk = 15
+ws = 38
+dout = 45                                   # to the codec's DSDIN
+din = 16                                    # from the codec's ASDOUT
+
+[bus.sdmmc]
+kind = "sdmmc"
+width = 1                                   # DAT3/CS is not connected: no SPI mode
+clk = 39
+cmd = 41
+d0 = 40
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+[part.epd]
+chip = "ssd1681"
+bus = "spi"
+cs = 11
+dc = 10
+reset = { pin = 9, active = "low" }
+busy = { pin = 8, active = "high", pull = "up" }   # an unpowered panel reads busy
+supply = "epd_supply"
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+supply = "audio_supply"                     # the codec answers on I2C only while it is on
+
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+supply = "audio_supply"
+
+[part.rtc]
+chip = "pcf85063a"
+bus = "i2c"
+addr = 0x51
+int = { pin = 5, active = "low" }
+
+[part.env]
+chip = "shtc3"
+bus = "i2c"
+addr = 0x70
+
+[part.charger]
+chip = "eta6098"
+
+[part.sd]
+chip = "sdcard"
+bus = "sdmmc"
+
+[line]
+latch = { pin = 17, active = "high" }       # BAT_Control: keeps the battery connected
+led = { pin = 3, active = "low" }           # green; red is the charger's
+epd_supply = { pin = 6, active = "low" }    # Q2, gate pulled up: off while the pin floats
+audio_supply = { pin = 42, active = "low" } # Q6: codec analog supply and amplifier supply
+amp_enable = { pin = 46, active = "high" }
+
+# On battery the board runs only while PWR is held, until the latch is on: it comes first.
+[power]
+latch = "latch"
+battery = { adc = 4, divider = 2 }          # VBAT / 2 (R21, R38 200 kΩ), ADC1 channel 3
+up = [
+  { line = "latch", on = true },
+  { line = "led", on = false },
+  { line = "epd_supply", on = false },
+  { line = "audio_supply", on = false },
+  { line = "amp_enable", on = false },
+]
+
+[screen]
+part = "epd"
+pixels = [200, 200]
+color = "mono"
+refresh = "slow"
+
+[input]
+keys = [
+  { id = "boot", pin = 0, active = "low", pull = "up" },
+  { id = "pwr", pin = 18, active = "low", pull = "up" },   # also switches the battery on
+]
+
+[audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "epaper-1in54-v2"
+name = "Waveshare ESP32-S3-ePaper-1.54 V2"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+# BOOT is key A (navigate), PWR key B (select; held: the battery latch drops)
+keys = { nav = "boot", power = "pwr" }
+power_off_ms = 3000
+
+# The codec runs both directions at one rate; streams are resampled at the edge.
+[station.codec]
+rate = 24000
+# Measured with speech on the board: louder, the small speaker distorts and the echo is no
+# longer a linear function of what was played.
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0                         # the sound modem's loud source (a phone held to it)
+# the ADC's start-up click and settling, muted
+mic_settle_ms = 140

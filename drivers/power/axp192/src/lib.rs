@@ -7,7 +7,8 @@
 //!   them (on the M5Stack Core2, DCDC1): [`Axp192::with_keep_on`] names the bits that every
 //!   change of 0x12 keeps set, so that a misread register can never switch the processor off.
 //! * DCDC voltages are `(mV - 700) / 25` in 0x26 (DCDC1), 0x23 (DCDC2), 0x27 (DCDC3).
-//! * 0x94 holds the output level of GPIO0..2 (bits 0..2); 0x9A is the PWM1 duty (GPIO1).
+//! * 0x94 holds the output level of GPIO0..2 (bits 0..2), 0x96 that of GPIO3..4 (bits 0..1);
+//!   0x9A is the PWM1 duty (GPIO1).
 //! * 0x00 bit 7 ACIN present, bit 5 VBUS present; 0x01 bit 5 a battery is connected.
 //! * 0x78/0x79: battery voltage, 12 bits (8 high, then 4 low), 1.1 mV per step.
 #![no_std]
@@ -177,16 +178,20 @@ impl<I: I2c> Axp192<I> {
             .await
     }
 
-    /// The output level of GPIO0..2 (as configured for output in 0x90, 0x92, 0x93).
+    /// The output level of GPIO0..4 (as configured for output in 0x90, 0x92, 0x93, 0x95):
+    /// GPIO0..2 are bits 0..2 of 0x94, GPIO3 and GPIO4 bits 0 and 1 of 0x96.
     pub async fn set_gpio_level(
         &mut self,
         gpio: u8,
         high: bool,
     ) -> Result<(), ModifyError<I::Error>> {
-        debug_assert!(gpio <= 2);
-        let bit = 1 << gpio;
-        self.modify(reg::GPIO012_LEVEL, bit, if high { bit } else { 0 })
-            .await
+        debug_assert!(gpio <= 4);
+        let (reg, bit) = if gpio <= 2 {
+            (reg::GPIO012_LEVEL, 1 << gpio)
+        } else {
+            (reg::GPIO34_LEVEL, 1 << (gpio - 3))
+        };
+        self.modify(reg, bit, if high { bit } else { 0 }).await
     }
 
     pub async fn set_pwm1_duty(&mut self, duty: u8) -> Result<(), I::Error> {

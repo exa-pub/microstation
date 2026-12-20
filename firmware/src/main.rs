@@ -22,7 +22,7 @@ use chachapoly as _;
 // (`bench` and `probe`: the bench tooling and its instruments, only in a `bringup` image)
 #[cfg(feature = "bringup")]
 mod bench;
-mod board;
+mod assemble;
 mod chip;
 mod config;
 mod console;
@@ -100,7 +100,7 @@ const WATCHDOG_SECS: u64 = 8;
 const WATCHDOG_APP_SECS: u64 = 5;
 /// Counted by a task of the APP core twice a second.
 static APP_ALIVE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static CAPS: station::platform::BoardCaps = board::CAPS;
+static CAPS: station::platform::BoardCaps = assemble::CAPS;
 
 // (28 kB since rc2: with the sound receiver running the emulator shows 19.9 kB in use, a real
 // board about as much; the 4 kB come out of the internal heap's static block, board file)
@@ -162,7 +162,7 @@ impl Platform for Fw {
     type Kv = FlashKv;
     type Clock = EspClock;
     type Rng = EspRng;
-    type Power = board::PowerDev;
+    type Power = assemble::PowerDev;
     type Net = EspNet;
     type Sys = EspSys;
     type Flash = DataFlash;
@@ -170,7 +170,7 @@ impl Platform for Fw {
     type Inject = ChannelInject;
     type UpdateFlash = platform::flash::SafeFlash;
     type PageBuf = platform::update::PageBox;
-    type Frontend = board::Frontend;
+    type Frontend = assemble::Frontend;
 }
 
 /// Moves drivers into the second core's entry closure: created on core 0, used only on core 1.
@@ -179,7 +179,7 @@ unsafe impl<T> Send for ToCore1<T> {}
 
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
-    board::early_init();
+    assemble::early_init();
     // a firmware on trial counts this boot before anything else can go wrong
     let boot = platform::update::boot_check();
     #[cfg(not(feature = "bringup"))]
@@ -189,7 +189,7 @@ async fn main(spawner: Spawner) -> ! {
     let (stack_lo, stack_hi) = stack::main_stack();
     unsafe { stack::paint(stack_lo, 64) };
 
-    let b = board::init().await;
+    let b = assemble::init().await;
     // messages for the UI task (other core) are handed over as copies in internal RAM (the
     // texts of chat rows are moved instead: `Shared::set_ui_handover`)
     SHARED.set_ui_handover(mem::internal_copy::<station::UiMsg>);
@@ -266,7 +266,7 @@ async fn main(spawner: Spawner) -> ! {
         ToCore1(t1)
     };
     esp_rtos::start_second_core(b.cpu_ctrl, b.sw_int1, app_stack, move || {
-        board::early_init();
+        assemble::early_init();
         #[cfg(feature = "prof")]
         {
             let prof1 = prof1;
@@ -301,7 +301,7 @@ async fn main(spawner: Spawner) -> ! {
             spawner.spawn(tls_reader_task().unwrap());
             spawner.spawn(platform::flash::hold_task().unwrap());
             // (the board's own: the Waveshare board's audio engine)
-            board::spawn_app_core(spawner, app_core);
+            assemble::spawn_app_core(spawner, app_core);
             #[cfg(feature = "bringup")]
             {
                 spawner.spawn(bench::core1_task().unwrap());
@@ -452,7 +452,7 @@ async fn wifi_task(controller: WifiController<'static>) {
 }
 
 #[embassy_executor::task]
-async fn console_task(rx: board::ConsoleRx, net: EspNet) {
+async fn console_task(rx: assemble::ConsoleRx, net: EspNet) {
     // a bench image's commands come first
     #[cfg(feature = "bringup")]
     let more = async |line: &str, net: &net::tls::EspNet| bench::exec(line, net).await;
@@ -491,13 +491,13 @@ async fn app_task(parts: Parts) {
 // APP core tasks
 
 #[embassy_executor::task]
-async fn ui_task(display: board::Panel) {
+async fn ui_task(display: assemble::Panel) {
     log::info!("ui: task on {:?}", esp_hal::system::Cpu::current());
-    station::ui_task::<board::Frontend, _, _>(&SHARED, &CAPS, display, ChannelInput).await
+    station::ui_task::<assemble::Frontend, _, _>(&SHARED, &CAPS, display, ChannelInput).await
 }
 
 #[embassy_executor::task]
-async fn input_task(input: board::InputDev) {
+async fn input_task(input: assemble::InputDev) {
     input
         .run(async |ev: InputEvent, at: Instant| EVENTS.send((ev, at)).await)
         .await
@@ -516,7 +516,7 @@ async fn tls_reader_task() {
 }
 
 #[embassy_executor::task]
-async fn audio_task(mic: board::Mic, speaker: board::Speaker) {
+async fn audio_task(mic: assemble::Mic, speaker: assemble::Speaker) {
     let url = env!("STATION_SONIC_URL");
     let url = if url.is_empty() {
         Config::default().sonic_base_url

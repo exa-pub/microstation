@@ -23,7 +23,7 @@ fn lab_with_apps(caps: BoardCaps) -> Lab {
 #[test]
 fn a_prebuilt_app_runs_on_the_screen_and_is_stopped() {
     let clock = buildsrv::testutil::example("clock.rs").expect("the SDK example builds");
-    let lab = lab_with_apps(BoardCaps::CORE2_V13);
+    let lab = lab_with_apps(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -140,7 +140,7 @@ fn main() {
 
 #[test]
 fn the_bot_builds_runs_and_installs_an_app() {
-    let mut lab = lab_with_apps(BoardCaps::CORE2_V13);
+    let mut lab = lab_with_apps(stationsim::boards::CORE2_V13);
     lab.cloud().build_url = Some(leak(build_server().to_string()));
     lab.go(async |c| {
         lab.sign_in(c, false).await;
@@ -411,7 +411,7 @@ fn app_area(caps: &BoardCaps, fullscreen: bool) -> Rect {
         name: "x".into(),
         fullscreen,
     }));
-    if caps.id == BoardCaps::EPAPER_1IN54_V2.id {
+    if caps.id == stationsim::boards::EPAPER_1IN54_V2.id {
         // (the board's frontend: two buttons)
         let mut p = ui_epaper::Paper::new();
         p.handle_at(0, uimodel::Event::Model(app));
@@ -639,12 +639,12 @@ fn every_example_builds_runs_draws_and_stops(caps: BoardCaps) {
 
 #[test]
 fn every_sdk_example_builds_runs_draws_and_stops() {
-    every_example_builds_runs_draws_and_stops(BoardCaps::CORE2_V13);
+    every_example_builds_runs_draws_and_stops(stationsim::boards::CORE2_V13);
 }
 
 #[test]
 fn every_sdk_example_builds_runs_draws_and_stops_on_paper() {
-    every_example_builds_runs_draws_and_stops(BoardCaps::EPAPER_1IN54_V2);
+    every_example_builds_runs_draws_and_stops(stationsim::boards::EPAPER_1IN54_V2);
 }
 
 // ------------------------------------------------------------------------------------------
@@ -775,7 +775,7 @@ async fn wait_pic(c: &Ctl<'_>, area: Rect, when: &str) {
 
 #[test]
 fn the_picture_on_the_glass_is_the_apps_pixel_for_pixel() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -890,7 +890,7 @@ async fn allowed(lab: &Lab, c: &Ctl<'_>, spec: EnqueueSpec) -> RequestRecord {
 
 #[test]
 fn the_picture_returns_after_a_permission_dialog() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let mut lab = Lab::with(
         caps,
         serde_json::json!({"server_authoritative": false}),
@@ -1026,7 +1026,7 @@ fn log_of(r: &RequestRecord) -> Vec<&str> {
 
 #[test]
 fn touches_and_keys_reach_the_app_in_its_own_coordinates() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -1261,7 +1261,7 @@ async fn paints(c: &Ctl<'_>, area: Rect) -> bool {
 
 #[test]
 fn the_user_hides_reopens_and_stops_an_app_that_ignores_everything() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -1412,7 +1412,7 @@ fn the_user_hides_reopens_and_stops_an_app_that_ignores_everything() {
 
 #[test]
 fn two_keys_click_into_the_app_hide_it_and_stop_it_on_paper() {
-    let caps = BoardCaps::EPAPER_1IN54_V2;
+    let caps = stationsim::boards::EPAPER_1IN54_V2;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -1607,7 +1607,7 @@ fn stored_home(c: &Ctl<'_>) -> Option<String> {
 
 #[test]
 fn the_home_app_draws_the_home_screen_pauses_survives_a_reboot_and_gives_way() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     let area = home_area(&caps, false);
     assert_eq!(area, Rect::new(0, 28, 320, 212));
@@ -1901,7 +1901,7 @@ fn main() {
 
 #[test]
 fn crashing_and_greedy_apps_are_contained_and_reported() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -2197,7 +2197,7 @@ fn playbacks(c: &Ctl<'_>) -> usize {
 
 #[test]
 fn an_apps_sound_reaches_the_speaker_and_takes_turns_with_the_shell_and_dictation() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let mut lab = builder_lab(caps);
     lab.cloud().tune_chat = Some(|cfg| {
         cfg.dictation.min_duration = embassy_time::Duration::from_millis(1500);
@@ -2760,7 +2760,7 @@ fn main() {
 
 #[test]
 fn an_app_talks_http_through_the_stations_client() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     let (base, seen) = http_server();
     lab.go(async |c| {
@@ -3000,7 +3000,7 @@ fn main() {
 
 #[test]
 fn an_app_keeps_files_and_settings_the_bot_can_see() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -3083,7 +3083,7 @@ fn an_app_keeps_files_and_settings_the_bot_can_see() {
 
 #[test]
 fn build_failures_come_with_a_reason_and_a_status() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let mut lab = lab_with_apps(caps);
     // nobody listens on the discard port
     lab.cloud().build_url = Some("http://127.0.0.1:9");
@@ -3418,12 +3418,12 @@ fn the_system_as_an_app_sees_it(caps: BoardCaps) {
 
 #[test]
 fn the_system_as_an_app_sees_it_board_clock_light_and_microphone() {
-    the_system_as_an_app_sees_it(BoardCaps::CORE2_V13);
+    the_system_as_an_app_sees_it(stationsim::boards::CORE2_V13);
 }
 
 #[test]
 fn the_system_as_an_app_sees_it_on_paper() {
-    the_system_as_an_app_sees_it(BoardCaps::EPAPER_1IN54_V2);
+    the_system_as_an_app_sees_it(stationsim::boards::EPAPER_1IN54_V2);
 }
 
 // ------------------------------------------------------------------------------------------
@@ -3431,7 +3431,7 @@ fn the_system_as_an_app_sees_it_on_paper() {
 
 #[test]
 fn quick_starts_stops_and_replacements_end_in_the_right_picture() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     lab.go(async |c| {
         boot(&lab, c).await;
@@ -3492,7 +3492,7 @@ fn quick_starts_stops_and_replacements_end_in_the_right_picture() {
 
 #[test]
 fn the_home_app_returns_after_a_sign_out_and_the_next_sign_in() {
-    let caps = BoardCaps::CORE2_V13;
+    let caps = stationsim::boards::CORE2_V13;
     let lab = builder_lab(caps);
     let area = home_area(&caps, false);
     lab.go(async |c| {
@@ -3545,4 +3545,25 @@ fn the_home_app_returns_after_a_sign_out_and_the_next_sign_in() {
     })
     .unwrap();
     lab.no_violations();
+}
+
+#[test]
+fn apps_see_the_board_descriptor() {
+    use uimodel::Frontend;
+    // (what an app on the Core2 sees is what it saw before the descriptor was derived)
+    let core2 = stationsim::boards::CORE2_V13;
+    let areas = ui_touch_rect::Ui::app_areas(&core2.screen_desc());
+    assert_eq!(station::app_board(&core2, areas), appsvc::Board::CORE2_V13);
+    let paper = stationsim::boards::EPAPER_1IN54_V2;
+    let areas = ui_epaper::Paper::app_areas(&paper.screen_desc());
+    assert_eq!(station::app_board(&paper, areas), appsvc::Board::EPAPER_1IN54_V2);
+    // a board that is neither: its own numbers, not a preset's
+    let mut caps = stationsim::boards::EPAPER_1IN54_V2;
+    caps.id = "other";
+    caps.input.touch = true;
+    caps.audio.speaker = false;
+    let other = station::app_board(&caps, ui_touch_rect::Ui::app_areas(&caps.screen_desc()));
+    assert_eq!(other.name, "other");
+    assert!(other.caps.touch && !other.caps.speaker && other.caps.speaker_max_hz == 0);
+    assert_eq!(other.caps.keys, 3);
 }

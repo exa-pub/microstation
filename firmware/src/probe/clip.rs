@@ -21,7 +21,7 @@ pub static GAIN: AtomicUsize = AtomicUsize::new(100);
 pub static ROOM: AtomicUsize = AtomicUsize::new(100);
 
 /// The microphone's sample (in the board's `tap`) at which the last injection began.
-#[cfg(feature = "board-epaper-1in54-v2")]
+#[cfg(board_audio = "codec")]
 pub static ONSET: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// `inject`: add the next piece of the recording to what the microphone delivers (the

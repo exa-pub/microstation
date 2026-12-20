@@ -1,0 +1,340 @@
+//! The board runtime: the board built from its descriptor (`boards/<id>/board.toml`).
+//!
+//! `build.rs` turns the descriptor into [`desc`] (the caps, addresses, pins and peripherals as
+//! macros, the power-up sequence) and into cfg flags that pick one module per function:
+//!
+//! | Function | Modules (by cfg) |
+//! | --- | --- |
+//! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
+//! | power | `power_axp192` (`board_pmic`), `power_adc` (`board_battery = "adc"`) |
+//! | screen | `display_ili9342c`, `display_ssd1681` (`board_display`) |
+//! | input | `input_ft6336u` (`board_touch`), `input_keys` (`board_keys`) |
+//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`) |
+//! | clock | `rtc` (`board_rtc`) |
+//! | UI | `ui-touch-rect`, `ui-epaper` (`ui_profile`, from the screen's and the input's class) |
+//!
+//! Each module of a function offers the same names, so [`init`] reads the same for every
+//! board; what data cannot express is the board's `boards/<id>/quirks.rs` ([`desc::quirks`]).
+//! The rest of the firmware sees:
+//!
+//! * `CAPS` — what the portable core learns about the hardware;
+//! * `early_init()` — the first statement on every core (before any interrupt can fire);
+//! * `init() -> Board` — bring-up on the PRO core. `Board` holds the board's implementations
+//!   of the `station::platform` device traits and the chip peripherals the generic platform
+//!   code needs (`WIFI`, `FLASH`, second core, …);
+//! * `crash_screen(title, text)` — best-effort picture from the panic handler;
+//! * `Frontend` — the UI profile (`uimodel::Frontend`).
+use core::sync::atomic::AtomicU32;
+
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use esp_hal::{
+    Async,
+    clock::CpuClock,
+    i2c::master::I2c,
+    peripherals::{CPU_CTRL, FLASH, WIFI},
+    time::Rate,
+    timer::timg::TimerGroup,
+};
+use station::platform::DuplexLock;
+
+use crate::mk_static;
+
+#[allow(dead_code, unused_imports, unused_macros)]
+pub mod desc {
+    include!(concat!(env!("OUT_DIR"), "/board.rs"));
+}
+pub use desc::{CAPS, H, W};
+
+#[cfg(board_soc = "esp32")]
+#[path = "soc_esp32.rs"]
+mod soc;
+#[cfg(board_soc = "esp32s3")]
+#[path = "soc_esp32s3.rs"]
+mod soc;
+pub use soc::{CHIP_ID, ConsoleRx, MMU_TABLE, early_init};
+
+#[cfg(board_pmic = "axp192")]
+#[path = "power_axp192.rs"]
+mod power;
+#[cfg(board_battery = "adc")]
+#[path = "power_adc.rs"]
+mod power;
+
+#[cfg(board_display = "ili9342c")]
+#[path = "display_ili9342c.rs"]
+mod display;
+#[cfg(board_display = "ssd1681")]
+#[path = "display_ssd1681.rs"]
+mod display;
+#[cfg(feature = "bringup")]
+pub use display::{LCD_FB_BYTES, LCD_XFERS};
+pub use display::{LCD_LOST, crash_screen};
+
+#[cfg(board_touch = "ft6336u")]
+#[path = "input_ft6336u.rs"]
+mod input;
+#[cfg(board_keys = "gpio")]
+#[path = "input_keys.rs"]
+mod input;
+
+#[cfg(board_audio = "pdm-i2s")]
+#[path = "audio_pdm_i2s.rs"]
+pub mod audio;
+#[cfg(board_audio = "codec")]
+#[path = "audio_codec.rs"]
+pub mod audio;
+#[cfg(feature = "bringup")]
+pub use audio::micdbg;
+pub use audio::{AppCore, Mic, Speaker, spawn_app_core};
+
+mod rtc;
+pub use rtc::Rtc;
+
+/// The screens: the UI profile of the board's screen and input class.
+#[cfg(ui_profile = "touch-rect")]
+pub type Frontend = ui_touch_rect::Ui;
+#[cfg(ui_profile = "epaper")]
+pub type Frontend = ui_epaper::Paper;
+
+/// The names `main` knows the board's devices by.
+pub type Panel = display::Panel;
+pub type InputDev = input::InputDev;
+pub type PowerDev = power::PowerDev;
+
+/// Flush statistics for the status report: count, total and longest time in microseconds,
+/// the last full-screen flush.
+pub static FLUSH_COUNT: AtomicU32 = AtomicU32::new(0);
+pub static FLUSH_US_TOTAL: AtomicU32 = AtomicU32::new(0);
+pub static FLUSH_US_MAX: AtomicU32 = AtomicU32::new(0);
+pub static FLUSH_US_FULL: AtomicU32 = AtomicU32::new(0);
+
+/// The I2C bus, shared by the tasks of both cores.
+pub type I2cBus = Mutex<CriticalSectionRawMutex, I2c<'static, Async>>;
+
+/// The locked bus as `embedded-hal-async` I2C for a driver, through esp-hal's own `write_async`
+/// and `write_read_async`: their transaction code is in the image once, whatever the driver.
+#[allow(dead_code)] // (for drivers that borrow the locked bus)
+pub struct Locked<'a>(pub &'a mut I2c<'static, Async>);
+
+impl embedded_hal_async::i2c::ErrorType for Locked<'_> {
+    type Error = esp_hal::i2c::master::Error;
+}
+
+impl embedded_hal_async::i2c::I2c for Locked<'_> {
+    async fn write(&mut self, address: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.0.write_async(address, bytes).await
+    }
+    async fn write_read(
+        &mut self,
+        address: u8,
+        bytes: &[u8],
+        buffer: &mut [u8],
+    ) -> Result<(), Self::Error> {
+        self.0.write_read_async(address, bytes, buffer).await
+    }
+    async fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [embedded_hal_async::i2c::Operation<'_>],
+    ) -> Result<(), Self::Error> {
+        embedded_hal_async::i2c::I2c::transaction(&mut *self.0, address, operations).await
+    }
+}
+
+/// One device's handle on the shared bus (locks it for one transaction).
+#[allow(dead_code)] // (for drivers that own their bus)
+#[derive(Clone, Copy)]
+pub struct I2cDev(pub &'static I2cBus);
+
+impl embedded_hal_async::i2c::ErrorType for I2cDev {
+    type Error = esp_hal::i2c::master::Error;
+}
+
+impl embedded_hal_async::i2c::I2c for I2cDev {
+    async fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [embedded_hal_async::i2c::Operation<'_>],
+    ) -> Result<(), Self::Error> {
+        let mut bus = self.0.lock().await;
+        embedded_hal_async::i2c::I2c::transaction(&mut *bus, address, operations).await
+    }
+}
+
+/// Drive a power line to "on" or "off" by its active level.
+#[allow(dead_code)] // (for boards with power lines on the SoC)
+pub(crate) fn set_line(line: &mut esp_hal::gpio::Output<'static>, active_high: bool, on: bool) {
+    line.set_level((on == active_high).into());
+}
+
+/// What `init` hands to `main`.
+pub struct Board {
+    pub display: Panel,
+    pub input: InputDev,
+    pub mic: Mic,
+    pub speaker: Speaker,
+    /// The board's own tasks on the APP core (the codec's audio engine).
+    pub app_core: AppCore,
+    pub power: PowerDev,
+    pub rtc: Rtc,
+    pub wifi: WIFI<'static>,
+    pub flash: FLASH<'static>,
+    pub cpu_ctrl: CPU_CTRL<'static>,
+    pub sw_int1: esp_hal::peripherals::FROM_CPU_INTR1<'static>,
+    /// The receive side of the console's port: the debug console.
+    pub console: ConsoleRx,
+    /// Bytes of PSRAM mapped.
+    pub psram_bytes: usize,
+    /// The RTC watchdog (see `main`: fed while both cores run their tasks).
+    pub wdt: esp_hal::rtc_cntl::Rtc<'static>,
+    /// The I2C bus, for the bring-up console.
+    #[cfg(feature = "bringup")]
+    pub i2c: &'static I2cBus,
+}
+
+/// Bring the board up on the PRO core: its power lines, heaps, PSRAM, the RTOS time base,
+/// the PMIC's power-up, buses, screen, input, audio.
+pub async fn init() -> Board {
+    let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    // ---- the SoC's power lines first, at their power-up levels (a battery latch: on
+    // battery the board runs only while its key is held until here)
+    #[allow(unused_variables, unused_mut)]
+    let mut lines = desc::power_lines!(p);
+    soc::before_heaps();
+    let psram_bytes = soc::heaps(p.PSRAM);
+
+    let timg0 = TimerGroup::new(p.TIMG0);
+    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+
+    // ---- I2C
+    let i2c = I2c::new(
+        desc::periph!(p, i2c),
+        // A deadline for every transfer: esp-hal's future completes on an interrupt only, and
+        // without one a stuck bus or a lost interrupt parks the bus mutex (touch, backlight,
+        // battery, codec) for ever. On a time-out the driver sends nine clocks and a STOP
+        // and resets the peripheral.
+        esp_hal::i2c::master::Config::default()
+            .with_frequency(Rate::from_khz(desc::I2C_KHZ))
+            .with_software_timeout(esp_hal::i2c::master::SoftwareTimeout::Transaction(
+                esp_hal::time::Duration::from_millis(50),
+            )),
+    )
+    .unwrap()
+    .with_sda(desc::pin!(p, i2c_sda))
+    .with_scl(desc::pin!(p, i2c_scl))
+    .into_async();
+    let bus: &'static I2cBus = mk_static!(I2cBus, Mutex::new(i2c));
+
+    // ---- the PMIC's power-up sequence: rails, resets, backlight
+    #[cfg(board_pmic = "axp192")]
+    let power = {
+        let power = power::Axp { bus };
+        power.power_up().await;
+        power
+    };
+
+    // ---- screen
+    #[cfg(board_display = "ili9342c")]
+    let display = display::init(
+        desc::periph!(p, spi),
+        desc::periph!(p, spi dma),
+        desc::pin!(p, spi_sck),
+        desc::pin!(p, spi_mosi),
+        desc::pin!(p, spi_miso),
+        desc::pin!(p, lcd_cs),
+        desc::pin!(p, lcd_dc),
+    )
+    .await;
+    #[cfg(board_display = "ssd1681")]
+    let display = display::init(
+        desc::periph!(p, spi),
+        desc::pin!(p, spi_sck),
+        desc::pin!(p, spi_mosi),
+        desc::pin!(p, epd_cs),
+        desc::pin!(p, epd_dc),
+        desc::pin!(p, epd_reset),
+        desc::pin!(p, epd_busy),
+        lines.epd_supply,
+    )
+    .await;
+
+    // ---- input
+    #[cfg(board_touch = "ft6336u")]
+    let input = input::Touch::new(bus, desc::pin!(p, touch_int));
+    #[cfg(board_keys = "gpio")]
+    let input = input::Buttons::new(
+        desc::pin!(p, key_nav),
+        desc::pin!(p, key_power),
+        lines.led,
+        lines.latch,
+    );
+
+    // ---- audio
+    let lock: &'static DuplexLock = mk_static!(DuplexLock, DuplexLock::new(CAPS.audio.full_duplex));
+    #[cfg(board_audio = "pdm-i2s")]
+    let (mic, speaker, app_core) = audio::init(
+        audio::Parts {
+            mic_i2s: desc::periph!(p, i2s_mic),
+            mic_dma: desc::periph!(p, i2s_mic dma),
+            spk_i2s: desc::periph!(p, i2s_spk),
+            spk_dma: desc::periph!(p, i2s_spk dma),
+            // (the speaker's word select is the same GPIO: quirks)
+            clk: desc::pin!(p, i2s_mic_clk),
+            din: desc::pin!(p, i2s_mic_din).into(),
+            bclk: desc::pin!(p, i2s_spk_bclk).into(),
+            dout: desc::pin!(p, i2s_spk_dout).into(),
+        },
+        power,
+        lock,
+    );
+    #[cfg(board_audio = "codec")]
+    let (mic, speaker, app_core) = audio::init(
+        audio::Parts {
+            i2s: desc::periph!(p, i2s),
+            dma: desc::periph!(p, i2s dma),
+            mclk: desc::pin!(p, i2s_mclk).into(),
+            bclk: desc::pin!(p, i2s_bclk).into(),
+            ws: desc::pin!(p, i2s_ws).into(),
+            dout: desc::pin!(p, i2s_dout).into(),
+            din: desc::pin!(p, i2s_din).into(),
+            supply: lines.audio_supply,
+            amp: lines.amp_enable,
+        },
+        I2cDev(bus),
+        lock,
+    );
+
+    // ---- battery without a PMIC: an ADC behind a divider
+    #[cfg(board_battery = "adc")]
+    let power = power::BoardPower::new(desc::periph!(p, adc), desc::pin!(p, battery_adc));
+
+    #[cfg(board_console = "uart")]
+    let console =
+        esp_hal::uart::UartRx::new(desc::periph!(p, uart), esp_hal::uart::Config::default())
+            .unwrap()
+            .with_rx(desc::pin!(p, uart_rx))
+            .into_async();
+    #[cfg(board_console = "usb-serial-jtag")]
+    let (console, _) = esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(desc::periph!(p, usb))
+        .into_async()
+        .split();
+
+    Board {
+        display,
+        input,
+        mic,
+        speaker,
+        app_core,
+        power,
+        rtc: Rtc { bus },
+        wifi: p.WIFI,
+        flash: p.FLASH,
+        cpu_ctrl: p.CPU_CTRL,
+        sw_int1: p.FROM_CPU_INTR1,
+        console,
+        psram_bytes,
+        wdt: esp_hal::rtc_cntl::Rtc::new(p.RTC_TIMER),
+        #[cfg(feature = "bringup")]
+        i2c: bus,
+    }
+}

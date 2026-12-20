@@ -1,4 +1,4 @@
-//! ILI9342C: the LCD on SPI3 with DMA, and the crash screen.
+//! An ILI9342C LCD on SPI with DMA, and the crash screen.
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use embassy_time::{Duration, Instant};
@@ -14,7 +14,51 @@ use station::platform::{Display, Rect};
 
 use crate::fb::FrameBuf;
 
-use super::{W, H, LCD_BOUNCE};
+use super::{
+    FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W,
+    desc::{self, SPI_HZ},
+};
+
+pub type Panel = Lcd;
+
+/// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32): two descriptors
+const LCD_BOUNCE: usize = 2 * 4092;
+
+/// The panel on its SPI bus with DMA (the DMA buffers are statics in internal RAM), set up
+/// and black. It must be out of reset and supplied (the power-up sequence).
+pub(super) async fn init(
+    spi: desc::SpiPeriph,
+    dma: desc::SpiDma,
+    sck: impl esp_hal::gpio::OutputPin + 'static,
+    mosi: impl esp_hal::gpio::OutputPin + 'static,
+    miso: impl esp_hal::gpio::InputPin + 'static,
+    cs: impl esp_hal::gpio::OutputPin + 'static,
+    dc: impl esp_hal::gpio::OutputPin + 'static,
+) -> Lcd {
+    let (dma_rx, dma_tx) = (
+        esp_hal::dma_rx_buffer!(4).unwrap(),
+        esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap(),
+    );
+    let spi = Spi::new(
+        spi,
+        esp_hal::spi::master::Config::default().with_frequency(Rate::from_hz(SPI_HZ)),
+    )
+    .unwrap()
+    .with_sck(sck)
+    .with_mosi(mosi)
+    .with_miso(miso)
+    .with_dma(dma)
+    .with_buffers(dma_rx, dma_tx)
+    .into_async();
+    let cs = Output::new(cs, Level::High, OutputConfig::default());
+    let dc = Output::new(dc, Level::High, OutputConfig::default());
+    let mut lcd = Lcd {
+        drv: Ili9342c::new(LcdSpi(spi), cs, dc),
+        fb: FrameBuf::new(W, H),
+    };
+    lcd.init().await;
+    lcd
+}
 
 pub struct Lcd {
     pub(super) drv: Ili9342c<LcdSpi, Output<'static>, Output<'static>>,
@@ -69,12 +113,6 @@ impl embedded_hal_async::spi::SpiBus for LcdSpi {
     }
 }
 
-/// Flush statistics for the status report: count, pixels, total and longest time in microseconds.
-pub static FLUSH_COUNT: AtomicU32 = AtomicU32::new(0);
-pub static FLUSH_US_TOTAL: AtomicU32 = AtomicU32::new(0);
-pub static FLUSH_US_MAX: AtomicU32 = AtomicU32::new(0);
-pub static FLUSH_US_FULL: AtomicU32 = AtomicU32::new(0);
-
 /// Bring-up: SPI transfers to the panel, and the framebuffer bytes among them (the CPU copies
 /// them from PSRAM into the driver's DMA buffer).
 #[cfg(feature = "bringup")]
@@ -95,8 +133,7 @@ impl Lcd {
     }
 
     /// Panel init as M5GFX does it for the Core2 (IPS glass: inversion on, BGR order).
-    /// The panel must be out of reset (AXP192 GPIO4) and supplied (LDO2).
-    pub(super) async fn init(&mut self) {
+    async fn init(&mut self) {
         let _ = self.drv.init(&mut embassy_time::Delay).await;
         // black before the panel is switched on (no flash of random memory)
         self.flush_rect(0, 0, W, H).await;
@@ -108,18 +145,22 @@ impl Lcd {
     async fn flush_rect(&mut self, x: usize, y: usize, w: usize, h: usize) {
         #[cfg(feature = "bringup")]
         LCD_FB_BYTES.fetch_add(2 * (w * h) as u32, Relaxed);
-        let (xu, yu, wu, hu) = (x as u16, y as u16, w as u16, h as u16);
-        let _ = if w == W {
+        let _ = self
+            .drv
+            .begin_pixels(x as u16, y as u16, w as u16, h as u16)
+            .await;
+        if w == W {
             // one slice: the bus sends it a DMA buffer at a time
-            self.drv
-                .write_pixels(xu, yu, wu, hu, [&self.fb.rows(0, H)[y * W * 2..(y + h) * W * 2]])
-                .await
+            let _ = self
+                .drv
+                .pixels(&self.fb.rows(0, H)[y * W * 2..(y + h) * W * 2])
+                .await;
         } else {
-            let fb = &self.fb;
-            self.drv
-                .write_pixels(xu, yu, wu, hu, (y..y + h).map(|row| fb.row(x, row, w)))
-                .await
-        };
+            for row in y..y + h {
+                let _ = self.drv.pixels(self.fb.row(x, row, w)).await;
+            }
+        }
+        let _ = self.drv.end_pixels().await;
     }
 }
 
@@ -223,7 +264,7 @@ pub fn crash_screen(title: &str, text: &str) {
                 if p.x >= 0 && (p.x as usize) < W && y >= 0 && (y as usize) < BAND {
                     let i = 2 * (y as usize * W + p.x as usize);
                     let v = embedded_graphics_core::pixelcolor::raw::RawU16::from(c).into_inner();
-                    self.px[i..i + 2].copy_from_slice(&v.to_be_bytes());
+                    [self.px[i], self.px[i + 1]] = v.to_be_bytes();
                 }
             }
             Ok(())
@@ -231,24 +272,49 @@ pub fn crash_screen(title: &str, text: &str) {
     }
     let p = unsafe { Peripherals::steal() };
     let Ok(spi) = Spi::new(
-        p.SPI3,
+        desc::periph!(p, spi),
         esp_hal::spi::master::Config::default().with_frequency(Rate::from_mhz(20)),
     ) else {
         return;
     };
-    let spi = spi.with_sck(p.GPIO18).with_mosi(p.GPIO23);
-    let cs = Output::new(p.GPIO5, Level::High, OutputConfig::default());
-    let dc = Output::new(p.GPIO15, Level::High, OutputConfig::default());
-    let mut lcd = Ili9342c::new(halbus::BlockingSpiBus(spi), cs, dc);
+    let mut spi = spi
+        .with_sck(desc::pin!(p, spi_sck))
+        .with_mosi(desc::pin!(p, spi_mosi));
+    let mut cs = Output::new(desc::pin!(p, lcd_cs), Level::High, OutputConfig::default());
+    let mut dc = Output::new(desc::pin!(p, lcd_dc), Level::High, OutputConfig::default());
     let mut strip = Strip {
         y0: 0,
         px: [0; W * BAND * 2],
     };
+    // (plain blocking writes in the driver's order: no second instance of the async driver)
+    use ili9342c::cmd::{CASET, RAMWR, RASET};
     for band in 0..H / BAND {
         strip.y0 = (band * BAND) as i32;
         crate::fb::draw_crash_text(&mut strip, title, text);
-        // the window, then RAMWR and the band's rows in one chip-select
-        let rows = strip.px.chunks_exact(W * 2);
-        let _ = halbus::block_on(lcd.write_pixels(0, (band * BAND) as u16, W as u16, BAND as u16, rows));
+        let (y0, y1) = (band * BAND, band * BAND + BAND - 1);
+        let window = [
+            (CASET, [0, 0, ((W - 1) >> 8) as u8, (W - 1) as u8]),
+            (
+                RASET,
+                [(y0 >> 8) as u8, y0 as u8, (y1 >> 8) as u8, y1 as u8],
+            ),
+        ];
+        for (c, data) in window {
+            cs.set_low();
+            dc.set_low();
+            let _ = spi.write(&[c]);
+            dc.set_high();
+            let _ = spi.write(&data);
+            cs.set_high();
+        }
+        // RAMWR, then the band's rows in one chip-select
+        cs.set_low();
+        dc.set_low();
+        let _ = spi.write(&[RAMWR]);
+        dc.set_high();
+        for row in strip.px.chunks_exact(W * 2) {
+            let _ = spi.write(row);
+        }
+        cs.set_high();
     }
 }

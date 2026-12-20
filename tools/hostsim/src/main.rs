@@ -80,7 +80,7 @@ struct Opts {
 
 fn parse(args: &[String]) -> Result<Opts, String> {
     let mut o = Opts {
-        board: BoardCaps::CORE2_V13,
+        board: stationsim::boards::CORE2_V13,
         script: None,
         control: None,
         realtime: false,
@@ -111,7 +111,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         match a.as_str() {
             "--board" => {
                 let id = val()?;
-                o.board = [BoardCaps::CORE2_V13, BoardCaps::EPAPER_1IN54_V2]
+                o.board = [stationsim::boards::CORE2_V13, stationsim::boards::EPAPER_1IN54_V2]
                     .into_iter()
                     .find(|b| b.id == id)
                     .ok_or_else(|| format!("unknown board {id:?}"))?;

@@ -29,6 +29,10 @@ log = "0.4.27"
 png = "0.17"
 rqrr = "0.11"
 
+[build-dependencies]
+# the boards' descriptors as presets (`stationsim::boards`)
+boarddesc = { path = "../../tools/boarddesc" }
+
 [dev-dependencies]
 audiokit = { path = "../audiokit" }
 

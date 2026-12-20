@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use fakegrok::computer::EnqueueSpec;
 use fakegrok::{Fake, Options};
-use station::platform::BoardCaps;
 use station::settings::{Permission, Settings};
 use stationsim::{offload, run, run_station_with, Ap, SimRng, TcpNet, TimeMode, World};
 use station::{CloudConfig, Config};
@@ -31,7 +30,7 @@ fn tone_rec_and_play_reach_the_audio_devices() {
         .unwrap();
     let fake = Arc::new(rt.block_on(Fake::start(Options::for_tests())).unwrap());
     let urls = fake.urls();
-    let world = World::new(BoardCaps::CORE2_V13);
+    let world = World::new(stationsim::boards::CORE2_V13);
     world.add_ap(Ap::open("Lab", -50));
     world.wifi.borrow_mut().scan_time = embassy_time::Duration::from_millis(50);
     world.wifi.borrow_mut().connect_time = embassy_time::Duration::from_millis(50);

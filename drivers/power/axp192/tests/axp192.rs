@@ -288,3 +288,29 @@ fn read_errors_are_returned() {
     assert_eq!(block_on(a.write(0x82, 0xff)), Err(BusFault));
     assert_eq!(bus.ops(), vec![]);
 }
+
+#[test]
+fn gpio3_and_gpio4_are_bits_of_0x96() {
+    // the Core2's panel reset: GPIO4 low, then high, the other bits kept
+    let bus = ScriptI2c::default();
+    let mut a = Axp192::new(bus.clone(), ADDR);
+    bus.answer(&[0x07]);
+    block_on(a.set_gpio_level(4, false)).unwrap();
+    bus.answer(&[0x05]);
+    block_on(a.set_gpio_level(4, true)).unwrap();
+    bus.answer(&[0x00]);
+    block_on(a.set_gpio_level(3, true)).unwrap();
+    let writes: Vec<_> = bus
+        .ops()
+        .into_iter()
+        .filter(|o| matches!(o, I2cOp::Write(_, b) if b.len() == 2))
+        .collect();
+    assert_eq!(
+        writes,
+        vec![
+            I2cOp::Write(ADDR, vec![0x96, 0x05]),
+            I2cOp::Write(ADDR, vec![0x96, 0x07]),
+            I2cOp::Write(ADDR, vec![0x96, 0x01]),
+        ]
+    );
+}
