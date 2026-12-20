@@ -127,7 +127,14 @@ fn main() {
         let values: Vec<String> = values.iter().map(|v| format!("{v:?}")).collect();
         println!("cargo::rustc-check-cfg=cfg({name}, values({}))", values.join(", "));
     }
+    // STATION_UI: another UI profile on this board's hardware (check.sh builds every profile)
+    println!("cargo:rerun-if-env-changed=STATION_UI");
+    let ui = env::var("STATION_UI").ok().filter(|v| !v.is_empty());
     for (name, value) in board.cfgs().unwrap() {
+        let value = match (&ui, name) {
+            (Some(ui), "ui_profile") => ui.clone(),
+            _ => value,
+        };
         println!("cargo::rustc-cfg={name}={value:?}");
     }
 

@@ -58,6 +58,12 @@ pub enum KeyClass {
     /// Two keys: BOOT reported as A, PWR as B (the Waveshare e-paper board; their gestures are
     /// its frontend's).
     Two,
+    /// One key (BOOT), reported as A.
+    One,
+    /// Three keys beside the screen: the navigation key A, then B and C.
+    Three,
+    /// A rotary knob that can be pushed: steps as clicks of A (anticlockwise) and C, the push B.
+    Knob,
 }
 
 /// Screen description.
@@ -170,6 +176,9 @@ impl BoardCaps {
                 KeyClass::None => uimodel::Keys::None,
                 KeyClass::Abc => uimodel::Keys::Abc,
                 KeyClass::Two => uimodel::Keys::Two,
+                KeyClass::One => uimodel::Keys::One,
+                KeyClass::Three => uimodel::Keys::Three,
+                KeyClass::Knob => uimodel::Keys::Knob,
             },
             // (the call screen shows turns and the interrupt on boards whose calls take turns)
             full_duplex: self.duplex_calls(),

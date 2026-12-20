@@ -3491,7 +3491,9 @@ dependencies = [
  "touchpoints",
  "tracehook",
  "tt21100",
+ "ui-compact",
  "ui-epaper",
+ "ui-round",
  "ui-touch-rect",
  "uikit",
  "uimodel",
@@ -3852,6 +3854,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e87a2ed6b42ec5e28cc3b94c09982969e9227600b2e3dcbc1db927a84c06bd69"
 
 [[package]]
+name = "ui-compact"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics-core",
+ "uifocus",
+ "uikit",
+ "uimodel",
+]
+
+[[package]]
 name = "ui-epaper"
 version = "0.1.0"
 dependencies = [
@@ -3861,10 +3873,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ui-round"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics-core",
+ "uifocus",
+ "uikit",
+ "uimodel",
+]
+
+[[package]]
 name = "ui-touch-rect"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics-core",
+ "uikit",
+ "uimodel",
+]
+
+[[package]]
+name = "uifocus"
+version = "0.1.0"
+dependencies = [
  "uikit",
  "uimodel",
 ]

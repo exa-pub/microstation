@@ -1,6 +1,7 @@
 //! The simulator's frontend: the screens of the board the world simulates, picked by its
-//! screen and input class as the firmware picks a board's UI profile (no touch: `ui-epaper`;
-//! a touch screen: `ui-touch-rect`).
+//! screen and input class as the firmware picks a board's UI profile (`boarddesc`): a 1-bit
+//! screen `ui-epaper`, a round glass `ui-round`, a touch screen `ui-touch-rect`, keys only
+//! `ui-compact`.
 
 use core::convert::Infallible;
 
@@ -14,10 +15,28 @@ pub enum SimFrontend {
     M5Core2(Box<ui_touch_rect::Ui>),
     /// `ui-epaper`.
     WaveshareEpaper154(Box<ui_epaper::Paper>),
+    /// `ui-compact`.
+    Compact(Box<ui_compact::Compact>),
+    /// `ui-round`.
+    Round(Box<ui_round::Round>),
 }
 
-fn paper(screen: &ScreenDesc) -> bool {
-    !screen.touch
+/// The profiles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profile {
+    TouchRect,
+    Epaper,
+    Compact,
+    Round,
+}
+
+fn profile(screen: &ScreenDesc) -> Profile {
+    match screen {
+        s if s.color == uimodel::ColorClass::Mono => Profile::Epaper,
+        s if s.round() => Profile::Round,
+        s if s.touch => Profile::TouchRect,
+        _ => Profile::Compact,
+    }
 }
 
 macro_rules! each {
@@ -25,16 +44,31 @@ macro_rules! each {
         match $self {
             SimFrontend::M5Core2($f) => $e,
             SimFrontend::WaveshareEpaper154($f) => $e,
+            SimFrontend::Compact($f) => $e,
+            SimFrontend::Round($f) => $e,
+        }
+    };
+}
+
+/// A function of the profile's type.
+macro_rules! by_profile {
+    ($screen:expr, $f:ident($($arg:expr),*)) => {
+        match profile($screen) {
+            Profile::Epaper => ui_epaper::Paper::$f($($arg),*),
+            Profile::TouchRect => ui_touch_rect::Ui::$f($($arg),*),
+            Profile::Compact => ui_compact::Compact::$f($($arg),*),
+            Profile::Round => ui_round::Round::$f($($arg),*),
         }
     };
 }
 
 impl Frontend for SimFrontend {
     fn new(screen: &ScreenDesc) -> Self {
-        if paper(screen) {
-            Self::WaveshareEpaper154(Box::new(Frontend::new(screen)))
-        } else {
-            Self::M5Core2(Box::new(Frontend::new(screen)))
+        match profile(screen) {
+            Profile::Epaper => Self::WaveshareEpaper154(Box::new(Frontend::new(screen))),
+            Profile::TouchRect => Self::M5Core2(Box::new(Frontend::new(screen))),
+            Profile::Compact => Self::Compact(Box::new(Frontend::new(screen))),
+            Profile::Round => Self::Round(Box::new(Frontend::new(screen))),
         }
     }
 
@@ -71,26 +105,14 @@ impl Frontend for SimFrontend {
     }
 
     fn app_areas(screen: &ScreenDesc) -> AppAreas {
-        if paper(screen) {
-            ui_epaper::Paper::app_areas(screen)
-        } else {
-            ui_touch_rect::Ui::app_areas(screen)
-        }
+        by_profile!(screen, app_areas(screen))
     }
 
     fn sonic_qr(url: &str, screen: &ScreenDesc) -> Option<Qr> {
-        if paper(screen) {
-            ui_epaper::Paper::sonic_qr(url, screen)
-        } else {
-            ui_touch_rect::Ui::sonic_qr(url, screen)
-        }
+        by_profile!(screen, sonic_qr(url, screen))
     }
 
     fn signin_qr(url: &str, screen: &ScreenDesc) -> Option<Qr> {
-        if paper(screen) {
-            ui_epaper::Paper::signin_qr(url, screen)
-        } else {
-            ui_touch_rect::Ui::signin_qr(url, screen)
-        }
+        by_profile!(screen, signin_qr(url, screen))
     }
 }

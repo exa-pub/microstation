@@ -108,6 +108,8 @@ uikit = { path = "../crates/uikit" }
 # each board's screens (its `Frontend`; nothing of the other board's is linked into an image)
 ui-touch-rect = { path = "../ui/touch-rect" }
 ui-epaper = { path = "../ui/epaper" }
+ui-compact = { path = "../ui/compact" }
+ui-round = { path = "../ui/round" }
 # firmware self-update: the boot check here, the service in crates/station
 fwupdate = { path = "../crates/fwupdate" }
 
@@ -255,6 +257,15 @@ opt-level = 3
 opt-level = "s"
 
 [profile.release.package.ui-touch-rect]
+opt-level = "s"
+
+[profile.release.package.ui-compact]
+opt-level = "s"
+
+[profile.release.package.ui-round]
+opt-level = "s"
+
+[profile.release.package.uifocus]
 opt-level = "s"
 
 # glue and protocol code that is big and not hot: smallest code
