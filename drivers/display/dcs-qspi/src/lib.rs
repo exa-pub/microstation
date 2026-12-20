@@ -358,9 +358,9 @@ impl<B: QspiBus> DcsQspi<B> {
         let c = self.chip;
         let fits = w > 0 && h > 0 && x + w <= p.width && y + h <= p.height;
         let (rx, ry) = (x + p.x_offset, y + p.y_offset);
-        let aligned = rx % c.align_x == 0
+        let aligned = rx.is_multiple_of(c.align_x)
             && w.is_multiple_of(c.align_x)
-            && ry % c.align_y == 0
+            && ry.is_multiple_of(c.align_y)
             && h.is_multiple_of(c.align_y);
         let band = c.raset || (x == 0 && w == p.width && (y == 0 || y == self.next_row));
         if !(fits && aligned && band) {
