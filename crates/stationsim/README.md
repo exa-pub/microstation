@@ -1,7 +1,7 @@
 # stationsim
 
 The station on the host: virtual or real time, a mock platform (scripted WiFi, a WAV
-microphone, a KV store, a PNG framebuffer, update flash) with both boards' screens, and a
+microphone, a KV store, a PNG framebuffer, update flash) with every UI profile, and a
 harness that runs the three tasks next to a test script.
 
 **Not here:** product logic (`station`); the scripted tool around it (`tools/hostsim`).

@@ -200,3 +200,25 @@ fn lines_on_an_expander() {
     let e = Board::parse(&t.replacen("at = \"io.p1\"", "at = \"io.p9\"", 1)).err().unwrap();
     assert!(e.contains("p0..p7"), "{e}");
 }
+
+#[test]
+fn the_ui_profile_follows_the_glass_and_the_input_or_the_station() {
+    let touch = text("touch-lcd-1in83");
+    // a round glass
+    let round = touch
+        .replace("pixels = [240, 284]", "pixels = [240, 240]")
+        .replace("corner_radius = 40", "corner_radius = 120");
+    assert_eq!(Board::parse(&round).unwrap().ui_profile().unwrap(), "round");
+    // keys and no touch: compact, with the key class of the count
+    let keys = touch
+        .replace("touch = \"touch\"\n", "")
+        .replace("[part.touch]", "[part.touchpad]");
+    let b = Board::parse(&keys).unwrap();
+    assert_eq!(b.ui_profile().unwrap(), "compact");
+    assert!(b.caps("p").contains("keys: p::KeyClass::One"));
+    // the station names it
+    let named = touch.replace("[station]\n", "[station]\nui = \"round\"\n");
+    assert_eq!(Board::parse(&named).unwrap().ui_profile().unwrap(), "round");
+    let wrong = touch.replace("[station]\n", "[station]\nui = \"oval\"\n");
+    assert!(Board::parse(&wrong).is_err());
+}

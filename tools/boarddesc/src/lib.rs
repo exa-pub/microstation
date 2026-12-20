@@ -315,6 +315,8 @@ pub struct Station {
     pub speaker_rates: Vec<u32>,
     pub keys: Option<KeyRoles>,
     pub power_off_ms: Option<u32>,
+    /// The UI profile, where the screen's and the input's class do not say it.
+    pub ui: Option<String>,
     pub codec: Option<CodecTuning>,
     pub adc: Option<AdcTuning>,
 }
@@ -451,7 +453,7 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_adc", &["es7210"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
-    ("ui_profile", &["touch-rect", "epaper"]),
+    ("ui_profile", &["touch-rect", "epaper", "compact", "round"]),
 ];
 
 // ------------------------------------------------------------------------------------------
@@ -709,9 +711,12 @@ impl Board {
     // What the station sees
 
     fn keys_class(&self) -> &'static str {
+        let touch = self.input.touch.is_some();
         match (self.input.touch_keys.len(), self.input.keys.len()) {
             (3, _) => "Abc",
             (_, 2) => "Two",
+            (_, 1) if !touch => "One",
+            (_, 3) if !touch => "Three",
             _ => "None",
         }
     }
@@ -812,16 +817,26 @@ impl Board {
         )
     }
 
-    /// The UI profile, by the screen's and the input's class.
+    /// The UI profile: `[station] ui`, or by the screen's and the input's class (a round
+    /// glass: round; colour with touch: touch-rect; colour with keys only: compact).
     pub fn ui_profile(&self) -> Result<&'static str, String> {
         let s = self.screen.as_ref().ok_or("no screen: no UI profile yet")?;
+        if let Some(ui) = &self.station.ui {
+            return ["touch-rect", "epaper", "compact", "round"]
+                .into_iter()
+                .find(|p| p == ui)
+                .ok_or_else(|| format!("station.ui {ui:?}: touch-rect, epaper, compact or round"));
+        }
+        let round = s.corner_radius > 0 && s.corner_radius * 2 >= s.pixels[0].min(s.pixels[1]);
         match (
             s.color.as_str(),
             s.refresh.as_str(),
             self.input.touch.is_some(),
             self.keys_class(),
         ) {
+            ("rgb565", "fast", _, _) if round => Ok("round"),
             ("rgb565", "fast", true, _) => Ok("touch-rect"),
+            ("rgb565", "fast", false, k) if k != "None" => Ok("compact"),
             ("mono", "slow", false, "Two") => Ok("epaper"),
             other => Err(format!("no UI profile for screen and input {other:?}")),
         }

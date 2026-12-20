@@ -26,4 +26,13 @@ for id in $BOARDS; do
         fi
     done
 done
+if [ $# -eq 0 ]; then
+    # every UI profile, also those no board of the tree picks yet: on the BOX-3's hardware
+    for ui in compact round; do
+        echo "== check: the $ui profile (esp32-s3-box-3)"
+        STATION_UI=$ui CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-esp32s3} cargo check \
+            --release --no-default-features --features board-esp32-s3-box-3 \
+            --target xtensa-esp32s3-none-elf
+    done
+fi
 echo "== check: every board builds"
