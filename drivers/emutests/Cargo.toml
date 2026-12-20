@@ -45,3 +45,8 @@ aw88298 = { path = "../audio/aw88298" }
 aw87559 = { path = "../audio/aw87559" }
 lp5562 = { path = "../led/lp5562" }
 ws2812 = { path = "../led/ws2812" }
+rgb-panel = { path = "../display/rgb-panel" }
+xmos = { path = "../audio/xmos" }
+tlv320aic3x = { path = "../audio/tlv320aic3x" }
+pcm5122 = { path = "../audio/pcm5122" }
+tas2780 = { path = "../audio/tas2780" }

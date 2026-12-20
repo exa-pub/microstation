@@ -1,0 +1,13 @@
+[package]
+name = "rgb-panel"
+version = "0.1.0"
+edition = "2021"
+description = "RGB-interface TFT panels (ST7701S, GC9503, ST7262): 3-wire 9-bit set-up bit-banged over any three lines, vendor tables and RGB stream timings as data; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }
