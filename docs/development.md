@@ -49,7 +49,7 @@ read in `firmware/build.rs` and the crates (`git grep STATION_`).
 ## Crash reports
 
 A panic prints a message and addresses; only the ELF of exactly that build decodes them
-(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has both boards' ELFs
+(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has its boards' ELFs
 in `debug-symbols-X.Y.Z.zip`.
 
 ## Release cut

@@ -10,6 +10,8 @@
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-ePaper-1.54 V2"
 m5emu = "esp32-s3-epaper-1.54-v2"
+# tested on the board: it gets release files
+verified = "hardware"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)

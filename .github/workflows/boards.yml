@@ -1,0 +1,221 @@
+# Every board's images, in shards (tools/ci/plan.py; docs/decisions/ci-boards.md says why):
+# * pull request: the boards the change touches and the representatives, with the emulator
+#   smoke test (tests/boards.py in m5emu);
+# * push to main: every board, beside ci.yml's candidate, which does not wait for this;
+# * nightly, and "Run workflow": every board, with the smoke test.
+#
+# A shard links the production image (that has no release files: ci.yml's release job builds
+# those) and the bring-up image of its boards, four links at once, each on its own copy of the
+# dependency build restored from the cache `fwdeps-<chip>-<kind>-…`: the crates a board's image
+# links do not depend on the board (its feature changes only `station-fw`). Runs on main and
+# nightly save that build when it changed; pull requests only restore. The key's first hash covers
+# what cargo does not track (its configuration, the toolchain, MbedTLS's C settings): a change
+# there starts from nothing. Below it, the newest build is restored and tools/ci/boards.sh dates
+# the unchanged files back, so cargo recompiles only what changed.
+name: Boards
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+
+# (a newer commit's run replaces a running one)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # a pull request's merge commit and its base
+          persist-credentials: false
+
+      # pull request: the change's boards and the representatives, smoke test; push to main:
+      # every board, the dependency builds saved; nightly and "Run workflow": every board, both
+      - id: plan
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) args=(--scope changed --smoke) ;;
+            push) args=(--scope all --save) ;;
+            *) args=(--scope all --smoke --save) ;;
+          esac
+          shards="$(python3 tools/ci/plan.py shards "${args[@]}" --summary "$GITHUB_STEP_SUMMARY")"
+          echo "matrix={\"include\":$shards}" >>"$GITHUB_OUTPUT"
+          echo "count=$(jq length <<<"$shards")" >>"$GITHUB_OUTPUT"
+          jq . <<<"$shards"
+
+  # m5emu at the pin of tools/ci/m5emu.sh, built once and cached
+  m5emu:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: m5emu
+        with:
+          path: .target/m5emu/m5emu
+          key: m5emu-${{ hashFiles('tools/ci/m5emu.sh', 'tools/ci/m5emu-*.patch') }}
+          lookup-only: true
+
+      - name: Build m5emu
+        if: steps.m5emu.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          tools/ci/m5emu.sh .target/m5emu
+
+  shard:
+    needs: [plan, m5emu]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' && needs.m5emu.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: boards (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SOC: ${{ matrix.soc }}
+      PROD: ${{ matrix.prod }}
+      BRINGUP: ${{ matrix.bringup }}
+      PROD_DIR: ${{ github.workspace }}/.target/ci/prod
+      BRINGUP_DIR: ${{ github.workspace }}/.target/ci/bringup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/esp
+        id: esp
+        with:
+          token: ${{ github.token }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: firmware-crates-${{ hashFiles('firmware/Cargo.lock', 'tools/fwpack/Cargo.lock') }}
+          restore-keys: firmware-crates-
+
+      - name: Cache keys
+        id: keys
+        env:
+          STRICT: ${{ steps.esp.outputs.toolchain }}-${{ hashFiles('firmware/.cargo/config.toml', 'firmware/rust-toolchain.toml', 'firmware/mbedtls/**') }}
+          SOURCES: ${{ hashFiles('firmware/Cargo.toml', 'firmware/Cargo.lock', 'firmware/vendor/**', 'firmware/netrun/**', 'crates/**', 'drivers/**', 'ui/**', 'tools/boarddesc/**') }}
+        run: |
+          for kind in prod bringup; do
+            echo "${kind}_prefix=fwdeps-1-$SOC-$kind-$STRICT-"
+            echo "${kind}_key=fwdeps-1-$SOC-$kind-$STRICT-$SOURCES"
+          done >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: prod
+        if: matrix.prod != ''
+        with:
+          path: .target/ci/prod
+          key: ${{ steps.keys.outputs.prod_key }}
+          restore-keys: ${{ steps.keys.outputs.prod_prefix }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: bringup
+        if: matrix.bringup != ''
+        with:
+          path: .target/ci/bringup
+          key: ${{ steps.keys.outputs.bringup_key }}
+          restore-keys: ${{ steps.keys.outputs.bringup_prefix }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.smoke != ''
+        with:
+          path: .target/m5emu/m5emu
+          key: m5emu-${{ hashFiles('tools/ci/m5emu.sh', 'tools/ci/m5emu-*.patch') }}
+          fail-on-cache-miss: true
+
+      - name: Unchanged sources
+        run: tools/ci/boards.sh sources .target/ci/prod .target/ci/bringup
+
+      - name: Link
+        id: link
+        env:
+          PROD_HIT: ${{ steps.prod.outputs.cache-hit }}
+          BRINGUP_HIT: ${{ steps.bringup.outputs.cache-hit }}
+        run: tools/ci/boards.sh link
+
+      - name: Smoke test in m5emu
+        if: ${{ !cancelled() && matrix.smoke != '' }}
+        env:
+          SMOKE: ${{ matrix.smoke }}
+        run: |
+          set -euo pipefail
+          export M5EMU="$PWD/.target/m5emu/m5emu"
+          ids=()
+          for id in $SMOKE; do [ -f ".target/boards/$id.bin" ] && ids+=("$id"); done
+          status=0
+          printf '%s\n' "${ids[@]}" | xargs -P "$(nproc)" -n 1 python3 tests/boards.py --no-build || status=$?
+          {
+            echo "### Smoke test (tests/boards.py)"
+            echo
+            echo "| Board | Result |"
+            echo "| --- | --- |"
+            for id in $SMOKE; do
+              r=tests/evidence/boards/$id/result.txt
+              if [ ! -f "$r" ]; then echo "| $id | not run |"
+              elif grep -q '^FAIL' "$r"; then echo "| $id | $(grep '^FAIL' "$r" | tr '\n' ' ' | tr '|' '/') |"
+              else echo "| $id | ok |"; fi
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+          [ ${#ids[@]} -eq $(wc -w <<<"$SMOKE") ] && exit $status || exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() && matrix.smoke != '' }}
+        with:
+          name: smoke-${{ matrix.soc }}-${{ strategy.job-index }}
+          path: tests/evidence/boards/
+          if-no-files-found: ignore
+
+      # a changed dependency build, once per chip and kind (the first shard's)
+      - name: Prepare the dependency builds for saving
+        id: save
+        if: ${{ !cancelled() && matrix.save }}
+        env:
+          PROD_SAVE: ${{ matrix.prod != '' && steps.prod.outputs.cache-hit != 'true' && steps.link.outputs.prod_ok == 'true' }}
+          BRINGUP_SAVE: ${{ matrix.bringup != '' && steps.bringup.outputs.cache-hit != 'true' && steps.link.outputs.bringup_ok == 'true' }}
+        run: |
+          set -euo pipefail
+          if [ "$PROD_SAVE" = true ]; then tools/ci/boards.sh save .target/ci/prod; echo prod=true >>"$GITHUB_OUTPUT"; fi
+          if [ "$BRINGUP_SAVE" = true ]; then tools/ci/boards.sh save .target/ci/bringup; echo bringup=true >>"$GITHUB_OUTPUT"; fi
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.save.outputs.prod == 'true' }}
+        with:
+          path: .target/ci/prod
+          key: ${{ steps.keys.outputs.prod_key }}
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.save.outputs.bringup == 'true' }}
+        with:
+          path: .target/ci/bringup
+          key: ${{ steps.keys.outputs.bringup_key }}

@@ -1,0 +1,16 @@
+diff --git a/crates/core/esp-periph/src/i2c.rs b/crates/core/esp-periph/src/i2c.rs
+index d4da088..58092d7 100644
+--- a/crates/core/esp-periph/src/i2c.rs
++++ b/crates/core/esp-periph/src/i2c.rs
+@@ -112,7 +112,10 @@ impl I2c {
+ 
+     pub fn read(&mut self, off: u32) -> u32 {
+         match off {
+-            0x08 => (self.nack as u32) | (self.busy.is_some() as u32) << 4 | ((self.rx.len() as u32 & 0x3f) << 8) | ((self.tx.len() as u32 & 0x3f) << 18),   // SR: resp_rec, bus_busy, rxfifo_cnt, txfifo_cnt
++            // (MicroStation local patch: esp-hal on the S3 takes RESP_REC = 0 after a completed
++            // transaction for a NACK of a data byte (`check_errors`), and works on the silicon:
++            // there it reads 1 after an acknowledged transfer. Proposed upstream.)
++            0x08 => (!self.nack as u32) | (self.busy.is_some() as u32) << 4 | ((self.rx.len() as u32 & 0x3f) << 8) | ((self.tx.len() as u32 & 0x3f) << 18),   // SR: resp_rec, bus_busy, rxfifo_cnt, txfifo_cnt
+             0x14 => ((self.rx.len() as u32 & 0x1f) << 5) | ((self.tx.len() as u32 & 0x1f) << 15),                        // FIFO_ST: waddr = count, raddr = 0
+             0x1c => self.rx.pop_front().unwrap_or(0) as u32,
+             0x20 => self.int_raw,
