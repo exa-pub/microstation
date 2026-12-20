@@ -14,7 +14,8 @@
 
 **The wiring** is m5emu's, the boards' source of truth: `[chip]` and `[wiring]` have its
 `device.toml` schema (m5emu `docs/wiring.md`), the keys the firmware reads. `[board]` adds
-the vendor, the m5emu id and the look's `touch` range.
+the vendor, the m5emu id, the look's `touch` range, and `verified = "hardware"` on boards
+tested on the real board: only those get release files ([ci-boards.md](ci-boards.md)).
 
 - `tools/boarddesc/m5emu.py import` drafts a board from `m5emu --wiring`; `verify` compares
   a board with m5emu's and runs in `tests/boards.py`. A conflict fails; what one side

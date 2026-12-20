@@ -8,6 +8,7 @@
 vendor = "Spotpear"
 title = "Spotpear ESP32-S3 1.28\" round Box"
 m5emu = "sp-esp32-s3-1.28-box"
+verified = "emulator"
 touch = [240, 240]
 
 # ============================================================================================

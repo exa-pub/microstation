@@ -9,6 +9,7 @@
 vendor = "Seeed Studio"
 title = "Seeed Studio SenseCAP Watcher"
 m5emu = "sensecap-watcher"
+verified = "emulator"
 touch = [412, 412]
 
 # ============================================================================================

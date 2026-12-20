@@ -8,6 +8,7 @@
 vendor = "MagiClick"
 title = "MagiClick 2.5 (PCB 2.5A)"
 m5emu = "magiclick-2p5"
+verified = "emulator"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)

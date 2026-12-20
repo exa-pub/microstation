@@ -33,6 +33,8 @@ pub struct Meta {
     pub m5emu: Option<String>,
     /// The touch panel's range (m5emu's look `touch`): what a touch part without `size` reports.
     pub touch: Option<[u16; 2]>,
+    /// Where the board was tested: `hardware` (it gets release files) or `emulator`.
+    pub verified: Option<String>,
 }
 
 /// m5emu's `chip` table.
@@ -446,6 +448,11 @@ impl File {
             wiring,
             station,
         } = self;
+        if let Some(v) = &board.verified {
+            if v != "hardware" && v != "emulator" {
+                return Err(format!("board.verified {v:?}: hardware or emulator"));
+            }
+        }
         let st = &station;
         // ---- buses: the wiring's, run as the station says; a PDM microphone and an amplifier
         // on one I2S bus are two of the ESP32's ports (PDM input only on I2S0)

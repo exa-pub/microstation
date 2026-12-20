@@ -16,8 +16,8 @@ seed and clock. The board's wiring is compared with m5emu's first (`tools/boardd
 verify`): a difference fails the board. Needs m5emu ($M5EMU, default
 `.target/m5emu/target/release/m5emu` of this checkout or the main one); on the S3 its I2C model
 must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal
-(proposed upstream). Evidence: tests/evidence/boards/<id>/ (screenshots, console, the
-emulator's report, result.txt).
+(proposed upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
+tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
 """
 import json, os, re, struct, subprocess, sys, time, tomllib, zlib
 

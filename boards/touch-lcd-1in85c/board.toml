@@ -8,6 +8,7 @@
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-Touch-LCD-1.85C"
 m5emu = "esp32-s3-touch-lcd-1.85c"
+verified = "emulator"
 touch = [360, 360]
 
 # ============================================================================================

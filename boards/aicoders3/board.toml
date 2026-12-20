@@ -6,6 +6,7 @@
 vendor = "AiCoder"
 title = "AiCoderS3"
 m5emu = "aicoders3"
+verified = "emulator"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
