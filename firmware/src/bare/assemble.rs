@@ -15,6 +15,20 @@ pub mod desc {
 }
 pub use desc::CAPS;
 
+/// The descriptor's power lines (`desc` names their types), as the station binary has them.
+#[allow(dead_code, unused_imports)]
+#[path = "../assemble/lines.rs"]
+mod lines;
+
+/// The names `lines` takes from the board runtime; the bring-up board has no I2C device yet.
+#[allow(dead_code)]
+type I2cBus = embassy_sync::mutex::Mutex<
+    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
+    esp_hal::i2c::master::I2c<'static, esp_hal::Async>,
+>;
+#[allow(dead_code)]
+struct Locked<'a>(&'a mut esp_hal::i2c::master::I2c<'static, esp_hal::Async>);
+
 /// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM.
 const HEAP_STATIC: usize = 128 * 1024;
 /// The bootloader's RAM that is free once the application runs (`dram2_seg` of esp-hal's

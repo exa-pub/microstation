@@ -35,7 +35,7 @@ uart = "uart"
 # MicroStation: its choices for this board
 
 [station]
-id = "p4-function-ev-v16"
+id = "p4-func-ev-v16"
 name = "ESP32-P4X-Function-EV-Board"
 mic_rates = []
 speaker_rates = []

@@ -139,6 +139,9 @@ pub struct Part {
     pub busy: Option<LineRef>,
     pub supply: Option<LineRef>,
     pub enable: Option<LineRef>,
+    /// An ADC's inputs MIC1.. in order: `mic`, `ref` (the speaker's signal) or `none`.
+    #[serde(default)]
+    pub inputs: Vec<String>,
 }
 
 /// A line by name (`[line]`) or a GPIO given in place.
@@ -230,13 +233,38 @@ pub struct Screen {
     pub backlight: Option<String>,
     #[serde(default)]
     pub corner_radius: u16,
+    /// A DCS panel: the picture's first column and row in the controller's RAM.
+    #[serde(default)]
+    pub offset: [u16; 2],
+    /// A DCS panel's mounting (MADCTL MV, MX, MY) and colour filter order (BGR).
+    #[serde(default)]
+    pub swap_xy: bool,
+    #[serde(default)]
+    pub mirror_x: bool,
+    #[serde(default)]
+    pub mirror_y: bool,
+    #[serde(default)]
+    pub bgr: bool,
+    /// INVON: normally-black (IPS) glass.
+    #[serde(default)]
+    pub invert: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub touch: Option<String>,
+    /// The touch chip's range in its own axes (default: the screen's).
     pub touch_area: Option<[u16; 2]>,
+    /// From the chip's axes to the screen's: mirror, then swap, then scale to `touch_size`
+    /// (default: the area, swapped).
+    #[serde(default)]
+    pub touch_mirror_x: bool,
+    #[serde(default)]
+    pub touch_mirror_y: bool,
+    #[serde(default)]
+    pub touch_swap_xy: bool,
+    pub touch_size: Option<[u16; 2]>,
     #[serde(default)]
     pub touch_keys: Vec<String>,
     #[serde(default)]
@@ -262,6 +290,12 @@ pub struct Audio {
     pub duplex: Option<String>,
     /// `codec-internal`, `board-loopback`, `dsp`, `software-only` or `none`.
     pub echo_ref: Option<String>,
+    /// TDM: slots per captured frame (none: a stereo pair).
+    pub tdm: Option<u8>,
+    /// A board-loopback reference: the captured frame's slots of the microphone and the
+    /// speaker's signal.
+    pub mic_slot: Option<u8>,
+    pub ref_slot: Option<u8>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -282,6 +316,7 @@ pub struct Station {
     pub keys: Option<KeyRoles>,
     pub power_off_ms: Option<u32>,
     pub codec: Option<CodecTuning>,
+    pub adc: Option<AdcTuning>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -296,10 +331,21 @@ pub struct KeyRoles {
 pub struct CodecTuning {
     pub rate: u32,
     pub dac_att_half_db: u8,
-    pub mic_pga_db: u8,
-    pub mic_adc_db: u8,
-    pub mic_adc_loud_db: u8,
+    /// The codec's own microphone (absent when an ADC takes the microphones).
+    pub mic_pga_db: Option<u8>,
+    pub mic_adc_db: Option<u8>,
+    pub mic_adc_loud_db: Option<u8>,
     pub mic_settle_ms: u32,
+}
+
+/// A microphone ADC's gains (dB): the microphone's, for a loud source (the sound modem), and
+/// the speaker's signal on a reference input.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdcTuning {
+    pub mic_db: u8,
+    pub mic_loud_db: u8,
+    pub ref_db: u8,
 }
 
 // ------------------------------------------------------------------------------------------
@@ -307,18 +353,68 @@ pub struct CodecTuning {
 
 /// What a chip is for: the caps are derived from which kinds a board has.
 fn chip_kind(chip: &str) -> Option<&'static str> {
+    if dcs_table(chip).is_some() {
+        return Some("display");
+    }
+    if touch_driver(chip).is_some() {
+        return Some("touch");
+    }
     Some(match chip {
-        "axp192" => "pmic",
-        "ili9342c" | "ssd1681" => "display",
-        "ft6336u" => "touch",
-        "bm8563" | "pcf85063a" => "rtc",
-        "bmi270" | "mpu6886" => "imu",
+        "axp192" | "axp2101" | "tg28" => "pmic",
+        "tca9554" | "pca9554" | "pca9557" | "tca9555" | "tca9535" | "xl9555" | "xl9535"
+        | "ch32v003" | "ch32v006" => "expander",
+        "ssd1681" => "display",
+        "bm8563" | "pcf8563" | "pcf85063a" => "rtc",
+        "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" => "codec",
+        "es7210" => "adc",
         "ns4168" | "ns4150b" => "amp",
         "spm1423" => "pdm-mic",
         "shtc3" => "env",
+        "ina3221" => "monitor",
         "eta6098" => "charger",
         "sdcard" => "sd",
+        _ => return None,
+    })
+}
+
+/// A MIPI-DCS panel controller: its set-up table in `dcs_spi::init`.
+fn dcs_table(chip: &str) -> Option<&'static str> {
+    Some(match chip {
+        "ili9341" => "ILI9341",
+        "ili9342c" => "ILI9342C",
+        "st7789" => "ST7789",
+        "st7796" => "ST7796",
+        "st7735s" => "ST7735S",
+        "gc9107" => "GC9107",
+        "gc9309na" => "GC9309NA",
+        "nv3023" => "NV3023",
+        "nv3030b" => "NV3030B",
+        "jd9853" => "JD9853",
+        _ => return None,
+    })
+}
+
+/// A touch chip: the firmware's module for it (`board_touch`).
+fn touch_driver(chip: &str) -> Option<&'static str> {
+    Some(match chip {
+        "ft6336u" | "ft6206" | "ft6236" | "ft5x06" | "ft5336" | "ft3168" | "ft6146" => "ft6336u",
+        "cst816" | "cst816s" | "cst816t" | "cst816d" | "cst820" => "cst816",
+        "gt911" | "gt1151" => "gt911",
+        "tt21100" => "tt21100",
+        _ => return None,
+    })
+}
+
+/// A chip that lines can sit on (`at = "part.pin"`): the firmware's code for it
+/// (`board_lines_on`).
+fn line_host(chip: &str) -> Option<&'static str> {
+    Some(match chip {
+        "axp192" => "axp192",
+        "axp2101" | "tg28" => "axp2101",
+        "tca9554" | "pca9554" | "pca9557" => "tca9554",
+        "tca9555" | "tca9535" | "xl9555" | "xl9535" => "tca9555",
+        "ch32v003" | "ch32v006" => "ch32v003",
         _ => return None,
     })
 }
@@ -344,30 +440,19 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
-    ("board_display", &["ili9342c", "ssd1681"]),
-    ("board_touch", &["ft6336u"]),
+    ("board_display", &["dcs-spi", "ssd1681"]),
+    ("board_backlight", &["pmic-mv", "pwm", "expander-pwm", "line"]),
+    ("board_touch", &["ft6336u", "cst816", "gt911", "tt21100"]),
+    ("board_touch_int", &["gpio"]),
     ("board_keys", &["gpio"]),
-    ("board_pmic", &["axp192"]),
+    ("board_pmic", &["axp192", "axp2101"]),
+    ("board_lines_on", &["axp192", "axp2101", "tca9554", "tca9555", "ch32v003"]),
     ("board_rtc", &["bm8563", "pcf85063a"]),
     ("board_audio", &["pdm-i2s", "codec"]),
     ("board_codec", &["es8311"]),
+    ("board_adc", &["es7210"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
-    (
-        "board_line",
-        &[
-            "latch",
-            "led",
-            "epd_supply",
-            "audio_supply",
-            "amp_enable",
-            "lcd_reset",
-            "speaker_enable",
-            "lcd_supply",
-            "backlight",
-            "vibration",
-        ],
-    ),
     // ("none": no screen the firmware drives; such a board builds only the bring-up image)
     ("ui_profile", &["touch-rect", "epaper", "none"]),
 ];
@@ -513,9 +598,16 @@ impl Board {
         for (name, line) in &self.line {
             match (line.pin, &line.at) {
                 (Some(_), None) => {}
-                (None, Some(_)) => {
-                    self.line_at(line)
+                (None, Some(at)) => {
+                    let (part, _) = self
+                        .line_at(line)
                         .ok_or_else(|| format!("line.{name}: {:?} is not part.pin", line.at))?;
+                    // (a PMIC's lines go through the PMIC's register code)
+                    if chip_kind(&part.chip) == Some("pmic")
+                        && self.power.pmic.as_deref() != at.split_once('.').map(|(p, _)| p)
+                    {
+                        return Err(format!("line.{name}: on a PMIC that is not power.pmic"));
+                    }
                 }
                 _ => return Err(format!("line.{name}: either pin or at")),
             }
@@ -559,6 +651,54 @@ impl Board {
             for id in [&k.nav, &k.power] {
                 if !self.input.keys.iter().any(|key| &key.id == id) {
                     return Err(format!("station.keys: no key {id:?}"));
+                }
+            }
+        }
+        // ---- the id names update packages: at most 16 of [a-z0-9_-] (fwupdate's `BoardId`)
+        let id = &self.station.id;
+        if id.is_empty()
+            || id.len() > 16
+            || !id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+        {
+            return Err(format!("station.id {id:?}: at most 16 of a-z, 0-9, - and _"));
+        }
+        // ---- the firmware finds the I2C bus by its name
+        for (name, bus) in &self.bus {
+            if bus.kind == "i2c" && name != "i2c" {
+                return Err(format!("bus.{name}: the I2C bus is named `i2c`"));
+            }
+        }
+        // ---- an ADC's inputs, and the slots of a board-loopback reference among them
+        for (name, part) in &self.part {
+            if part.inputs.is_empty() {
+                continue;
+            }
+            if part.chip != "es7210" || part.inputs.len() > 4 {
+                return Err(format!("part.{name}: inputs: MIC1..MIC4 of an es7210"));
+            }
+            if let Some(bad) = part.inputs.iter().find(|i| !["mic", "ref", "none"].contains(&i.as_str())) {
+                return Err(format!("part.{name}: input {bad:?}: mic, ref or none"));
+            }
+            if self.audio.mic.as_ref() == Some(name) && self.audio.echo_ref.as_deref() == Some("board-loopback") {
+                // the ES7210's slots: TDM carries MIC1, MIC3, MIC2, MIC4; I2S MIC1 and MIC2
+                let tdm = self.audio.tdm == Some(4);
+                let slot = |what: &str| {
+                    let k = part.inputs.iter().position(|i| i == what)? as u8 + 1;
+                    match (k, tdm) {
+                        (1, _) => Some(0),
+                        (3, true) => Some(1),
+                        (2, true) => Some(2),
+                        (4, true) => Some(3),
+                        (2, false) => Some(1),
+                        _ => None,
+                    }
+                };
+                if (slot("mic"), slot("ref")) != (self.audio.mic_slot, self.audio.ref_slot) {
+                    return Err(format!(
+                        "audio: mic_slot and ref_slot are not where part.{name}'s inputs arrive ({:?}, {:?})",
+                        slot("mic"),
+                        slot("ref")
+                    ));
                 }
             }
         }
@@ -698,24 +838,68 @@ impl Board {
         let mut out = vec![("board_soc", self.chip.soc.clone())];
         let chip_of = |name: &String| self.part[name].chip.clone();
         if let Some(s) = &self.screen {
-            out.push(("board_display", chip_of(&s.part)));
+            let chip = chip_of(&s.part);
+            out.push((
+                "board_display",
+                if dcs_table(&chip).is_some() {
+                    "dcs-spi".into()
+                } else {
+                    chip
+                },
+            ));
+            if let Some(kind) = self.backlight_kind()? {
+                out.push(("board_backlight", kind.into()));
+            }
         }
         if let Some(t) = &self.input.touch {
-            out.push(("board_touch", chip_of(t)));
-        }
-        if !self.input.keys.is_empty() {
+            let chip = chip_of(t);
+            out.push((
+                "board_touch",
+                touch_driver(&chip)
+                    .ok_or_else(|| format!("input.touch: {chip:?} is not a touch chip"))?
+                    .into(),
+            ));
+            if self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)).is_some() {
+                out.push(("board_touch_int", "gpio".into()));
+            }
+        } else if !self.input.keys.is_empty() {
             out.push(("board_keys", "gpio".into()));
         }
         if let Some(p) = &self.power.pmic {
-            out.push(("board_pmic", chip_of(p)));
+            out.push((
+                "board_pmic",
+                line_host(&chip_of(p))
+                    .filter(|h| h.starts_with("axp"))
+                    .ok_or_else(|| format!("power.pmic: {:?} is not a PMIC", chip_of(p)))?
+                    .into(),
+            ));
+        }
+        let mut hosts: Vec<&str> = self
+            .line
+            .values()
+            .filter_map(|l| self.line_at(l))
+            .filter_map(|(p, _)| line_host(&p.chip))
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        for h in hosts {
+            out.push(("board_lines_on", h.into()));
         }
         if let Some((_, rtc)) = self.part_of_kind("rtc") {
-            out.push(("board_rtc", rtc.chip.clone()));
+            let chip = if rtc.chip == "pcf8563" { "bm8563".into() } else { rtc.chip.clone() };
+            out.push(("board_rtc", chip));
         }
         match (&self.audio.codec, &self.audio.mic) {
-            (Some(c), _) => {
+            (Some(c), Some(m)) => {
                 out.push(("board_audio", "codec".into()));
                 out.push(("board_codec", chip_of(c)));
+                if m != c {
+                    let adc = chip_of(m);
+                    if chip_kind(&adc) != Some("adc") {
+                        return Err(format!("audio.mic: {adc:?} is neither the codec nor an ADC"));
+                    }
+                    out.push(("board_adc", adc));
+                }
             }
             (None, Some(m)) if chip_kind(&self.part[m].chip) == Some("pdm-mic") => {
                 out.push(("board_audio", "pdm-i2s".into()));
@@ -733,9 +917,6 @@ impl Board {
         } else if self.console.usb.is_some() {
             out.push(("board_console", "usb-serial-jtag".into()));
         }
-        for name in self.line.keys() {
-            out.push(("board_line", name.clone()));
-        }
         out.push(("ui_profile", self.ui_profile()?.into()));
         for (k, v) in &out {
             let known = CFG_VALUES
@@ -749,6 +930,115 @@ impl Board {
             }
         }
         Ok(out)
+    }
+
+    /// A SoC pin a part's line reference resolves to.
+    fn soc_pin(&self, r: &LineRef) -> Option<u8> {
+        match r {
+            LineRef::Pin(p) => Some(p.pin),
+            LineRef::Named(n) => self.line.get(n).and_then(|l| l.pin),
+        }
+    }
+
+    /// How the screen's backlight is driven: a SoC pin's PWM, a PMIC rail's voltage, an
+    /// expander's PWM output, or a line switched on and off.
+    fn backlight_kind(&self) -> Result<Option<&'static str>, String> {
+        let Some(name) = self.screen.as_ref().and_then(|s| s.backlight.as_ref()) else {
+            return Ok(None);
+        };
+        let line = self
+            .line
+            .get(name)
+            .ok_or_else(|| format!("screen.backlight: no line {name:?}"))?;
+        if line.pin.is_some() {
+            return Ok(Some("pwm"));
+        }
+        let (part, pin) = self.line_at(line).unwrap();
+        Ok(Some(match (line_host(&part.chip), pin, line.mv) {
+            (Some("ch32v003"), "pwm", _) => "expander-pwm",
+            (Some("axp192" | "axp2101"), _, Some(_)) => "pmic-mv",
+            _ => "line",
+        }))
+    }
+
+    /// A line on a part, as the firmware's `lines::At`.
+    fn remote_at(&self, name: &str, line: &Line) -> Result<String, String> {
+        let (part, pin) = self
+            .line_at(line)
+            .ok_or_else(|| format!("line.{name}: not on a part"))?;
+        let host = line_host(&part.chip)
+            .ok_or_else(|| format!("line.{name}: no lines on a {:?}", part.chip))?;
+        let addr = || {
+            part.addr
+                .ok_or_else(|| format!("line.{name}: its part has no address"))
+        };
+        let numbered = |max: u8| -> Result<u8, String> {
+            pin.strip_prefix('p')
+                .and_then(|n| n.parse::<u8>().ok())
+                .filter(|&n| n < max)
+                .ok_or_else(|| format!("line.{name}: {pin:?} is not p0..p{} on a {}", max - 1, part.chip))
+        };
+        Ok(match host {
+            "axp192" => match pin {
+                "pwm1" => "At::Axp192Pwm1".into(),
+                "dcdc1" | "dcdc2" | "dcdc3" | "ldo2" | "ldo3" | "exten" => {
+                    format!("At::Axp192Rail(axp192::Output::{})", rail(pin))
+                }
+                _ => match pin.strip_prefix("gpio").and_then(|n| n.parse::<u8>().ok()) {
+                    Some(n) if n <= 4 => format!("At::Axp192Gpio({n})"),
+                    _ => return Err(format!("line.{name}: {pin:?} is not an AXP192 pin or rail")),
+                },
+            },
+            "axp2101" => match pin {
+                "dcdc1" | "dcdc2" | "dcdc3" | "dcdc4" | "dcdc5" | "aldo1" | "aldo2" | "aldo3"
+                | "aldo4" | "bldo1" | "bldo2" | "cpusldo" | "dldo1" | "dldo2" => {
+                    format!("At::Axp2101Rail(axp2101::Rail::{})", rail(pin))
+                }
+                _ => return Err(format!("line.{name}: {pin:?} is not an AXP2101 rail")),
+            },
+            "tca9554" => format!("At::Tca9554({:#04x}, {})", addr()?, numbered(8)?),
+            "tca9555" => format!("At::Tca9555({:#04x}, {})", addr()?, numbered(16)?),
+            "ch32v003" if pin == "pwm" => format!("At::Ch32v003Pwm({:#04x})", addr()?),
+            "ch32v003" => format!("At::Ch32v003({:#04x}, {})", addr()?, numbered(8)?),
+            _ => unreachable!(),
+        })
+    }
+
+    /// The SoC lines made at power-up (the PWM backlight's pin is the backlight's), in the
+    /// order of their first step, then the others: (name, GPIO, first level).
+    fn soc_lines(&self) -> Vec<(String, u8, bool)> {
+        let pwm = self
+            .screen
+            .as_ref()
+            .and_then(|s| s.backlight.clone())
+            .filter(|b| self.line.get(b).is_some_and(|l| l.pin.is_some()));
+        let mut out: Vec<(String, u8, bool)> = Vec::new();
+        for step in &self.power.up {
+            if let PowerStep::Line { line: name, on } = step {
+                let line = &self.line[name];
+                if let Some(pin) = line.pin {
+                    if !out.iter().any(|(n, _, _)| n == name) {
+                        out.push((name.clone(), pin, *on == line.active_high()));
+                    }
+                }
+            }
+        }
+        for (name, line) in &self.line {
+            if let Some(pin) = line.pin {
+                if Some(name) != pwm.as_ref() && !out.iter().any(|(n, _, _)| n == name) {
+                    out.push((name.clone(), pin, !line.active_high()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The expanders lines sit on: (part name, part).
+    fn expanders(&self) -> Vec<(&String, &Part)> {
+        self.part
+            .iter()
+            .filter(|(_, p)| chip_kind(&p.chip) == Some("expander"))
+            .collect()
     }
 
     // --------------------------------------------------------------------------------------
@@ -795,7 +1085,7 @@ impl Board {
         let w = &mut o;
         let _ = writeln!(
             w,
-            "// Generated by firmware/build.rs from boards/{}/board.toml: do not edit.",
+            "// Generated by firmware/build.rs from boards/{}/board.toml: do not edit.\n#[allow(unused_imports)]\nuse super::lines::{{At, Expander, ExpChip, PowerOp, Remote}};",
             self.station.id
         );
         let _ = writeln!(w, "\n/// What the station learns about the board.\npub const CAPS: station::platform::BoardCaps = {};", self.caps("station::platform"));
@@ -810,6 +1100,53 @@ impl Board {
                 "pub const W: usize = {};\npub const H: usize = {};",
                 s.pixels[0], s.pixels[1]
             );
+            let part = &self.part[&s.part];
+            if let Some(table) = dcs_table(&part.chip) {
+                let mut madctl = Vec::new();
+                for (on, bit) in [
+                    (s.mirror_y, "MY"),
+                    (s.mirror_x, "MX"),
+                    (s.swap_xy, "MV"),
+                    (s.bgr, "BGR"),
+                ] {
+                    if on {
+                        madctl.push(format!("dcs_spi::madctl::{bit}"));
+                    }
+                }
+                let _ = writeln!(w, "/// The panel: its controller's set-up table and the glass.\npub const PANEL_TABLE: &[dcs_spi::Cmd] = dcs_spi::init::{table};\npub const PANEL: dcs_spi::Panel = dcs_spi::Panel {{ width: {}, height: {}, x_offset: {}, y_offset: {}, madctl: {}, invert: {} }};\n/// No reset line: a software reset first.\npub const PANEL_SOFT_RESET: bool = {};",
+                    s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
+                    if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
+                    s.invert, part.reset.is_none());
+            }
+            if let Some(b) = &s.backlight {
+                let line = &self.line[b];
+                if line.pin.is_some() {
+                    let _ = writeln!(w, "/// The backlight's PWM pin: high = lit.\npub const SCREEN_BACKLIGHT_HIGH: bool = {};", line.active_high());
+                } else {
+                    let _ = writeln!(w, "/// The backlight's line.\npub const SCREEN_BACKLIGHT: Remote = LINE_{};", b.to_uppercase());
+                }
+                if let Some([lo, hi]) = line.mv {
+                    let (part, pin) = self
+                        .line_at(line)
+                        .ok_or("screen.backlight: a voltage range on a SoC pin")?;
+                    let _ = writeln!(w, "/// The backlight rail's range, mV.\npub const BACKLIGHT_MV: (u16, u16) = ({lo}, {hi});");
+                    match line_host(&part.chip) {
+                        Some("axp192") => {
+                            let dcdc = rail(pin);
+                            if !dcdc.starts_with("Dcdc") {
+                                return Err(format!(
+                                    "line.{b}: a voltage range on {pin}: only DC-DC rails"
+                                ));
+                            }
+                            let _ = writeln!(w, "pub const BACKLIGHT_DCDC: axp192::Dcdc = axp192::Dcdc::{dcdc};");
+                        }
+                        Some("axp2101") => {
+                            let _ = writeln!(w, "pub const BACKLIGHT_RAIL: axp2101::Rail = axp2101::Rail::{};", rail(pin));
+                        }
+                        _ => return Err(format!("line.{b}: a voltage range on a {:?}", part.chip)),
+                    }
+                }
+            }
         }
         // ---- buses
         for (name, bus) in &self.bus {
@@ -821,15 +1158,36 @@ impl Board {
                 let _ = writeln!(w, "pub const {up}_HZ: u32 = {};", m * 1_000_000);
             }
         }
-        // ---- parts
+        // ---- parts, and the addresses of the parts by their role
         for (name, part) in &self.part {
             if let Some(a) = part.addr {
                 let _ = writeln!(w, "pub const ADDR_{}: u8 = {a:#04x};", name.to_uppercase());
             }
         }
+        for (role, part) in [
+            ("PMIC", &self.power.pmic),
+            ("TOUCH", &self.input.touch),
+            ("CODEC", &self.audio.codec),
+            ("MIC", &self.audio.mic),
+        ] {
+            if let Some(a) = part.as_ref().and_then(|p| self.part[p].addr) {
+                let _ = writeln!(w, "pub const {role}_ADDR: u8 = {a:#04x};");
+            }
+        }
         // ---- input
-        if let Some([_, th]) = self.input.touch_area {
-            let _ = writeln!(w, "/// Touch rows down to here: below the screen, keys by equal parts.\npub const TOUCH_H: u16 = {th};");
+        if let Some(t) = &self.input.touch {
+            let s = self.screen.as_ref().ok_or("input.touch: no screen")?;
+            let tr = self.touch_transform(s);
+            let _ = writeln!(w, "/// From the touch chip's coordinates to the screen's (and the strip of keys below it).\npub const TOUCH: touchpoints::Transform = touchpoints::Transform {{ raw: ({}, {}), mirror_x: {}, mirror_y: {}, swap_xy: {}, size: ({}, {}) }};",
+                tr.0[0], tr.0[1], self.input.touch_mirror_x, self.input.touch_mirror_y, self.input.touch_swap_xy, tr.1[0], tr.1[1]);
+            let _ = writeln!(w, "/// Touch rows down to here: below the screen, keys by equal parts.\npub const TOUCH_H: u16 = {};", tr.1[1]);
+            let mapped = self.input.touch_mirror_x || self.input.touch_mirror_y || self.input.touch_swap_xy || tr.0 != tr.1;
+            let _ = writeln!(w, "/// The transform changes points.\npub const TOUCH_MAPPED: bool = {mapped};");
+            let part = &self.part[t];
+            if part.chip == "gt911" || part.chip == "gt1151" {
+                let addr = part.addr.ok_or("input.touch: a GT911 needs its address")?;
+                let _ = writeln!(w, "pub const TOUCH_VARIANT: gt911::Variant = gt911::Variant::{};\n/// INT's level while the reset ends: the address the chip takes.\npub const TOUCH_STRAP_HIGH: bool = {};", if part.chip == "gt911" { "Gt911" } else { "Gt1151" }, addr == 0x14);
+            }
         }
         if let Some(ms) = self.station.power_off_ms {
             let _ = writeln!(w, "pub const POWER_OFF_MS: u32 = {ms};");
@@ -838,17 +1196,23 @@ impl Board {
         if let Some(Battery::Adc { divider, .. }) = &self.power.battery {
             let _ = writeln!(w, "/// The battery's voltage is this many times the ADC pin's.\npub const BATTERY_DIVIDER: u32 = {divider};");
         }
-        let pmic = self.power.pmic.as_ref().map(|p| &self.part[p]);
-        if let Some(pmic) = pmic {
-            if pmic.chip != "axp192" {
-                return Err(format!("pmic {:?}: only axp192 is written out", pmic.chip));
-            }
-            let bits: Vec<String> = self
-                .power
-                .keep_on
-                .iter()
-                .map(|r| format!("axp192::Output::{} as u8", rail(r)))
-                .collect();
+        if let Some(p) = &self.power.pmic {
+            let pmic = &self.part[p];
+            let bits: Vec<String> = match line_host(&pmic.chip) {
+                Some("axp192") => self
+                    .power
+                    .keep_on
+                    .iter()
+                    .map(|r| format!("axp192::Output::{} as u8", rail(r)))
+                    .collect(),
+                Some("axp2101") => self
+                    .power
+                    .keep_on
+                    .iter()
+                    .map(|r| format!("axp2101::Rail::{}.enable().1", rail(r)))
+                    .collect(),
+                _ => return Err(format!("power.pmic: {:?} is not a PMIC", pmic.chip)),
+            };
             let _ = writeln!(
                 w,
                 "/// Output bits of the PMIC no change clears.\npub const PMIC_KEEP_ON: u8 = {};",
@@ -859,39 +1223,62 @@ impl Board {
                 }
             );
         }
-        // the PMIC's lines: what they are on the chip
+        // lines on parts: where they are and their "on" level
         for (name, line) in &self.line {
-            let Some((part, pin)) = self.line_at(line) else {
-                continue;
-            };
-            if part.chip != "axp192" {
-                return Err(format!(
-                    "line.{name}: lines on {:?} are not written out",
-                    part.chip
-                ));
-            }
-            let up = name.to_uppercase();
-            let high = line.active_high();
-            if let Some(n) = pin.strip_prefix("gpio") {
-                let _ = writeln!(w, "/// `{name}`: PMIC GPIO{n}, on = {}.\npub const {up}_GPIO: u8 = {n};\npub const {up}_ACTIVE_HIGH: bool = {high};", if high { "high" } else { "low" });
-            } else if pin == "pwm1" {
-                let _ = writeln!(w, "/// `{name}`: PMIC PWM1 duty when on and off.\npub const {up}_DUTY: (u8, u8) = {};", if high { "(0xff, 0)" } else { "(0, 0xff)" });
+            if line.pin.is_none() {
+                let _ = writeln!(
+                    w,
+                    "/// `{name}`.\npub const LINE_{}: Remote = Remote {{ at: {}, high: {} }};",
+                    name.to_uppercase(),
+                    self.remote_at(name, line)?,
+                    line.active_high()
+                );
             } else {
-                let _ = writeln!(w, "/// `{name}`: a PMIC rail.\npub const {up}_RAIL: axp192::Output = axp192::Output::{};", rail(pin));
-                if let Some([lo, hi]) = line.mv {
-                    let dcdc = rail(pin);
-                    if !dcdc.starts_with("Dcdc") {
-                        return Err(format!(
-                            "line.{name}: a voltage range on {pin}: only DC-DC rails"
-                        ));
-                    }
-                    let _ = writeln!(w, "pub const {up}_DCDC: axp192::Dcdc = axp192::Dcdc::{dcdc};\npub const {up}_MV: (u16, u16) = ({lo}, {hi});");
-                }
+                let _ = writeln!(
+                    w,
+                    "pub const {}_ACTIVE_HIGH: bool = {};",
+                    name.to_uppercase(),
+                    line.active_high()
+                );
             }
         }
-        let _ = writeln!(w, "\n/// A step of the PMIC's power-up sequence.\n#[derive(Clone, Copy)]\npub enum PowerOp {{\n    Write(u8, u8),\n    Modify(u8, u8, u8),\n    Gpio(u8, bool),\n    Pwm1(u8),\n    DelayMs(u32),\n}}");
+        // the expanders, set up with every output line at its "off" level
+        let exps = self.expanders();
+        let mut exp_items = Vec::new();
+        for (ename, part) in &exps {
+            let (mut outputs, mut levels) = (0u16, 0u16);
+            for line in self.line.values() {
+                if let Some((p, pin)) = self.line_at(line) {
+                    if std::ptr::eq(p, *part) {
+                        if let Some(n) = pin.strip_prefix('p').and_then(|n| n.parse::<u8>().ok()) {
+                            outputs |= 1 << n;
+                            if !line.active_high() {
+                                levels |= 1 << n;
+                            }
+                        }
+                    }
+                }
+            }
+            let addr = part
+                .addr
+                .ok_or_else(|| format!("part.{ename}: an expander needs its address"))?;
+            let chip = match part.chip.as_str() {
+                "pca9557" => "ExpChip::Tca9554(tca9554::Variant::Pca9557)",
+                "tca9554" | "pca9554" => "ExpChip::Tca9554(tca9554::Variant::Tca9554)",
+                c if line_host(c) == Some("tca9555") => "ExpChip::Tca9555",
+                _ => "ExpChip::Ch32v003",
+            };
+            exp_items.push(format!(
+                "Expander {{ chip: {chip}, addr: {addr:#04x}, outputs: {outputs:#06x}, levels: {levels:#06x} }}"
+            ));
+        }
+        let _ = writeln!(w, "/// The IO expanders.\npub const EXPANDERS: &[Expander] = &[{}];", exp_items.join(", "));
+        // the power-up sequence: register steps to the PMIC, lines on parts, SoC lines after
+        // their first level, an expander's set-up before its first line
+        let soc_lines = self.soc_lines();
         let mut ops = Vec::new();
-        let mut soc_lines = Vec::new();
+        let mut first_seen: Vec<&str> = Vec::new();
+        let mut exp_done = vec![false; exps.len()];
         for step in &self.power.up {
             match step {
                 PowerStep::Write { reg, write, .. } => {
@@ -905,33 +1292,38 @@ impl Board {
                 PowerStep::Delay { delay_ms } => ops.push(format!("PowerOp::DelayMs({delay_ms})")),
                 PowerStep::Line { line: name, on } => {
                     let line = &self.line[name];
-                    let level = *on == line.active_high();
-                    match (line.pin, self.line_at(line)) {
-                        (Some(pin), _) => soc_lines.push((name.clone(), pin, level)),
-                        (None, Some((_, pin))) => {
-                            if let Some(n) = pin.strip_prefix("gpio") {
-                                ops.push(format!("PowerOp::Gpio({n}, {level})"));
-                            } else if pin == "pwm1" {
-                                ops.push(format!(
-                                    "PowerOp::Pwm1({})",
-                                    if level { "0xff" } else { "0" }
-                                ));
-                            } else {
-                                return Err(format!("power.up: line {name:?} on {pin}"));
+                    if line.pin.is_some() {
+                        let level = *on == line.active_high();
+                        let i = soc_lines
+                            .iter()
+                            .position(|(n, _, _)| n == name)
+                            .ok_or_else(|| format!("power.up: {name:?} is the PWM backlight"))?;
+                        if first_seen.contains(&name.as_str()) {
+                            ops.push(format!("PowerOp::Soc({i}, {level})"));
+                        } else {
+                            first_seen.push(name);
+                        }
+                    } else {
+                        let (part, _) = self.line_at(line).unwrap();
+                        if let Some(k) = exps.iter().position(|(_, p)| std::ptr::eq(*p, part)) {
+                            if !exp_done[k] {
+                                exp_done[k] = true;
+                                ops.push(format!("PowerOp::Expander({k})"));
                             }
                         }
-                        _ => unreachable!(),
+                        ops.push(format!("PowerOp::Line(LINE_{}, {on})", name.to_uppercase()));
                     }
                 }
             }
         }
-        if !ops.is_empty() && !soc_lines.is_empty() {
-            return Err(
-                "power.up: PMIC steps and SoC lines in one sequence are not written out yet".into(),
-            );
+        for (k, done) in exp_done.iter().enumerate() {
+            if !done {
+                ops.push(format!("PowerOp::Expander({k})"));
+            }
         }
-        let _ = writeln!(w, "/// The PMIC's power-up sequence, in order.\npub const POWER_UP: &[PowerOp] = &[\n{}];", ops.iter().map(|o| format!("    {o},\n")).collect::<String>());
-        // the SoC's lines, made in the power-up order at their first level
+        let _ = writeln!(w, "/// The power-up sequence, in order (the SoC's lines are at their first level before it).\npub const POWER_UP: &[PowerOp] = &[\n{}];", ops.iter().map(|o| format!("    {o},\n")).collect::<String>());
+        let mut types_roles: Vec<String> = Vec::new();
+        // the SoC's lines, made at their first level
         let _ = writeln!(
             w,
             "\n/// The SoC's power lines, as `power_lines!` made them.\npub struct PowerLines {{"
@@ -939,21 +1331,41 @@ impl Board {
         for (name, _, _) in &soc_lines {
             let _ = writeln!(w, "    pub {name}: esp_hal::gpio::Output<'static>,");
         }
-        let _ = writeln!(w, "}}\n/// The SoC's power lines in the power-up order, each at its first level.\nmacro_rules! power_lines {{\n    ($p:ident) => {{{{");
+        let _ = writeln!(w, "}}\nimpl PowerLines {{\n    /// Line `i` (in the order of the fields) to `high`.\n    pub fn set(&mut self, i: u8, high: bool) {{\n        let _ = high;\n        match i {{");
+        for (i, (name, _, _)) in soc_lines.iter().enumerate() {
+            let _ = writeln!(w, "            {i} => self.{name}.set_level(high.into()),");
+        }
+        let _ = writeln!(w, "            _ => {{}}\n        }}\n    }}\n}}\n/// The SoC's power lines, each at its first level.\nmacro_rules! power_lines {{\n    ($p:ident) => {{{{");
         for (name, pin, level) in &soc_lines {
             let _ = writeln!(w, "        let {name} = esp_hal::gpio::Output::new($p.GPIO{pin}, esp_hal::gpio::Level::{}, esp_hal::gpio::OutputConfig::default());", if *level { "High" } else { "Low" });
         }
         let _ = writeln!(w, "        $crate::assemble::desc::PowerLines {{ {} }}\n    }}}};\n}}\npub(crate) use power_lines;", soc_lines.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join(", "));
+        // a line by its name (one of the SoC's taken from `PowerLines`); a name the board does
+        // not have is `NoLine`
+        let _ = writeln!(w, "\n/// A line by its name, taken from `PowerLines` (`NoLine` when the board has none).\nmacro_rules! take_line {{");
+        let mut kinds: BTreeMap<&str, &str> = BTreeMap::new();
         for (name, line) in &self.line {
             if line.pin.is_some() {
-                let _ = writeln!(
-                    w,
-                    "pub const {}_ACTIVE_HIGH: bool = {};",
-                    name.to_uppercase(),
-                    line.active_high()
-                );
+                if soc_lines.iter().any(|(n, _, _)| n == name) {
+                    let _ = writeln!(w, "    ($l:ident, {name}) => {{ $crate::assemble::lines::SocLine($l.{name}, $crate::assemble::desc::{}_ACTIVE_HIGH) }};", name.to_uppercase());
+                    kinds.insert(name, "SocLine");
+                }
+            } else {
+                let _ = writeln!(w, "    ($l:ident, {name}) => {{ $crate::assemble::desc::LINE_{} }};", name.to_uppercase());
+                kinds.insert(name, "Remote");
             }
         }
+        let _ = writeln!(w, "    ($l:ident, $other:ident) => {{ $crate::assemble::lines::NoLine }};\n}}\npub(crate) use take_line;");
+        // ... and by its role, with its type: the speaker's amplifier enable, the codec's
+        // supply, the vibration motor
+        let _ = writeln!(w, "/// A line by its role (`amp`, `audio_supply`, `vibration`), as `take_line!`.\nmacro_rules! role_line {{");
+        for (role, line) in self.role_lines()? {
+            let kind = line.and_then(|n| kinds.get(n.as_str())).copied().unwrap_or("NoLine");
+            let camel = camel(role);
+            let _ = writeln!(w, "    ($l:ident, {role}) => {{ $crate::assemble::desc::take_line!($l, {}) }};", line.map_or("none", |n| n.as_str()));
+            types_roles.push(format!("pub type {camel}Line = super::lines::{kind};"));
+        }
+        let _ = writeln!(w, "}}\npub(crate) use role_line;\n/// The type of each role's line.\n{}", types_roles.join("\n"));
         // the parts' own pins: their active level and pull
         for (name, part) in &self.part {
             for (pin, r) in [
@@ -980,9 +1392,35 @@ impl Board {
                 );
             }
         }
-        // ---- the station's tuning
+        // ---- audio: the captured frame and the station's tuning
+        if self.audio.codec.is_some() {
+            let (slots, mic, reference) = self.echo_slots()?;
+            let _ = writeln!(w, "\n/// The captured frame: slots, the microphone's, the reference's.\npub const ECHO_SLOTS: (u8, u8, u8) = ({slots}, {mic}, {reference});");
+        }
         if let Some(c) = &self.station.codec {
-            let _ = writeln!(w, "\n/// The codec's one rate (Hz), its levels, the microphone's settling time.\npub const CODEC_RATE: u32 = {};\npub const DAC_ATT_HALF_DB: u8 = {};\npub const MIC_PGA_DB: u8 = {};\npub const MIC_ADC_DB: u8 = {};\npub const MIC_ADC_LOUD_DB: u8 = {};\npub const MIC_SETTLE_MS: u32 = {};", c.rate, c.dac_att_half_db, c.mic_pga_db, c.mic_adc_db, c.mic_adc_loud_db, c.mic_settle_ms);
+            let _ = writeln!(w, "\n/// The codec's one rate (Hz), its DAC level, the microphone's settling time.\npub const CODEC_RATE: u32 = {};\npub const DAC_ATT_HALF_DB: u8 = {};\npub const MIC_SETTLE_MS: u32 = {};", c.rate, c.dac_att_half_db, c.mic_settle_ms);
+            match (c.mic_pga_db, c.mic_adc_db, c.mic_adc_loud_db, &self.station.adc) {
+                (Some(pga), Some(adc), Some(loud), None) => {
+                    let _ = writeln!(w, "/// The codec's microphone gains.\npub const MIC_PGA_DB: u8 = {pga};\npub const MIC_ADC_DB: u8 = {adc};\npub const MIC_ADC_LOUD_DB: u8 = {loud};");
+                }
+                (None, None, None, Some(a)) => {
+                    let mic = self.audio.mic.as_ref().ok_or("station.adc: no audio.mic")?;
+                    let (mut mics, mut refs) = (0u8, 0u8);
+                    for (k, what) in self.part[mic].inputs.iter().enumerate() {
+                        match what.as_str() {
+                            "mic" => mics |= 1 << k,
+                            "ref" => refs |= 1 << k,
+                            _ => {}
+                        }
+                    }
+                    let _ = writeln!(w, "/// The ADC: its inputs (bit n = MIC n+1) and gains.\npub const ADC_MIC_INPUTS: u8 = {mics:#04x};\npub const ADC_REF_INPUTS: u8 = {refs:#04x};\npub const ADC_MIC_DB: u8 = {};\npub const ADC_MIC_LOUD_DB: u8 = {};\npub const ADC_REF_DB: u8 = {};", a.mic_db, a.mic_loud_db, a.ref_db);
+                }
+                _ => {
+                    return Err(
+                        "station: the codec's microphone gains (codec.mic_*) or an ADC's (station.adc), not both".into(),
+                    )
+                }
+            }
         }
         // ---- pins and peripherals: macros, so that each is the typed esp-hal peripheral
         let mut pins: Vec<(String, u8)> = Vec::new();
@@ -1030,25 +1468,70 @@ impl Board {
         if let Some(Battery::Adc { adc, .. }) = &self.power.battery {
             pins.push(("battery_adc".into(), *adc));
         }
-        let _ = writeln!(w, "\n/// A pin by its name in the descriptor (`bus_pin`, `part_pin`, `line_name`, `key_id`), as the field of esp-hal's `Peripherals`.\nmacro_rules! pin {{");
+        // by role: the screen's chip select and D/C, the touch chip's interrupt, the audio bus
+        if let Some(s) = &self.screen {
+            let part = &self.part[&s.part];
+            for (pin, gpio) in [("cs", part.cs), ("dc", part.dc)] {
+                if let Some(g) = gpio {
+                    pins.push((format!("screen_{pin}"), g));
+                }
+            }
+            if let Some(b) = &part.bus {
+                for (pin, gpio, _) in self.bus[b].pins() {
+                    pins.push((format!("screen_{pin}"), gpio));
+                }
+            }
+        }
+        if let Some(t) = &self.input.touch {
+            if let Some(g) = self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)) {
+                pins.push(("touch_int".into(), g));
+            }
+        }
+        if let Some(g) = self
+            .screen
+            .as_ref()
+            .and_then(|s| s.backlight.as_ref())
+            .and_then(|b| self.line[b].pin)
+        {
+            pins.push(("screen_backlight".into(), g));
+        }
+        let audio_bus = self.audio_bus();
+        if let Some(b) = audio_bus {
+            for (pin, gpio, _) in self.bus[b].pins() {
+                pins.push((format!("audio_{pin}"), gpio));
+            }
+        }
+        let _ = writeln!(w, "\n/// A pin by its name in the descriptor (`bus_pin`, `part_pin`, `line_name`, `key_id`) or its role (`screen_cs`, `touch_int`, `audio_bclk`), as the field of esp-hal's `Peripherals`.\nmacro_rules! pin {{");
         for (name, gpio) in &pins {
             let _ = writeln!(w, "    ($p:ident, {name}) => {{ $p.GPIO{gpio} }};");
         }
         let _ = writeln!(w, "}}\npub(crate) use pin;");
         let mut types = Vec::new();
-        let _ = writeln!(w, "\n/// A bus's peripheral (`name`) and DMA channel (`name dma`).\nmacro_rules! periph {{");
-        for (name, bus) in &self.bus {
+        let _ = writeln!(w, "\n/// A bus's peripheral (`name`, or the role `screen`, `audio`) and DMA channel (`name dma`).\nmacro_rules! periph {{");
+        let screen_bus = self
+            .screen
+            .as_ref()
+            .and_then(|s| self.part[&s.part].bus.clone());
+        let mut named: Vec<(String, &String, &Bus)> =
+            self.bus.iter().map(|(n, b)| (n.clone(), n, b)).collect();
+        if let Some(b) = &screen_bus {
+            named.push(("screen".into(), b, &self.bus[b]));
+        }
+        if let Some(b) = audio_bus {
+            named.push(("audio".into(), b, &self.bus[b]));
+        }
+        for (alias, name, bus) in named {
             if let Some((p, dma)) = self.periph(name, bus) {
-                let _ = writeln!(w, "    ($p:ident, {name}) => {{ $p.{p} }};");
+                let _ = writeln!(w, "    ($p:ident, {alias}) => {{ $p.{p} }};");
                 types.push(format!(
                     "pub type {}Periph = esp_hal::peripherals::{p}<'static>;",
-                    camel(name)
+                    camel(&alias)
                 ));
                 if let Some(d) = dma {
-                    let _ = writeln!(w, "    ($p:ident, {name} dma) => {{ $p.{d} }};");
+                    let _ = writeln!(w, "    ($p:ident, {alias} dma) => {{ $p.{d} }};");
                     types.push(format!(
                         "pub type {}Dma = esp_hal::peripherals::{d}<'static>;",
-                        camel(name)
+                        camel(&alias)
                     ));
                 }
             }
@@ -1068,6 +1551,78 @@ impl Board {
             types.join("\n")
         );
         Ok(o)
+    }
+
+    /// The lines with a role: (role, the named line).
+    fn role_lines(&self) -> Result<Vec<(&'static str, Option<&String>)>, String> {
+        let mut out = Vec::new();
+        for (role, part, field) in [
+            ("amp", &self.audio.speaker, "enable"),
+            ("audio_supply", &self.audio.codec, "supply"),
+        ] {
+            let r = part.as_ref().map(|p| &self.part[p]).and_then(|p| {
+                if field == "enable" {
+                    p.enable.as_ref()
+                } else {
+                    p.supply.as_ref()
+                }
+            });
+            match r {
+                Some(LineRef::Named(n)) => out.push((role, Some(n))),
+                Some(LineRef::Pin(_)) => {
+                    return Err(format!("audio: the {role} line must be a named [line]"))
+                }
+                None => out.push((role, None)),
+            }
+        }
+        out.push((
+            "vibration",
+            self.line.get_key_value("vibration").map(|(k, _)| k),
+        ));
+        Ok(out)
+    }
+
+    /// The codec's I2S bus.
+    fn audio_bus(&self) -> Option<&String> {
+        self.audio
+            .codec
+            .as_ref()
+            .and_then(|c| self.part[c].i2s.as_ref())
+    }
+
+    /// The touch transform: (the chip's range, the screen's size it scales to).
+    fn touch_transform(&self, s: &Screen) -> ([u16; 2], [u16; 2]) {
+        let i = &self.input;
+        let raw = i.touch_area.unwrap_or(if i.touch_swap_xy {
+            [s.pixels[1], s.pixels[0]]
+        } else {
+            s.pixels
+        });
+        let size = i.touch_size.unwrap_or(if i.touch_swap_xy {
+            [raw[1], raw[0]]
+        } else {
+            raw
+        });
+        (raw, size)
+    }
+
+    /// The captured frame: (slots, the microphone's, the reference's).
+    fn echo_slots(&self) -> Result<(u8, u8, u8), String> {
+        let a = &self.audio;
+        match (a.echo_ref.as_deref(), a.tdm, a.mic_slot, a.ref_slot) {
+            (Some("board-loopback"), slots, Some(m), Some(r)) => {
+                let slots = slots.unwrap_or(2);
+                if m >= slots || r >= slots || m == r {
+                    return Err(format!("audio: slots {m} and {r} in a frame of {slots}"));
+                }
+                Ok((slots, m, r))
+            }
+            (Some("board-loopback"), ..) => {
+                Err("audio: a board-loopback reference needs mic_slot and ref_slot".into())
+            }
+            (_, None, None, None) => Ok((2, 0, 1)),
+            _ => Err("audio: tdm, mic_slot and ref_slot are for a board-loopback reference".into()),
+        }
     }
 }
 

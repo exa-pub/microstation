@@ -31,9 +31,15 @@ board-core2-v13 = ["chip-esp32"]
 # Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
 # (boards/epaper-1in54-v2/board.toml, built by src/assemble). Build: ./build.sh epaper-1in54-v2
 board-epaper-1in54-v2 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
+# M5Stack Core2 v1.1 (ESP32): the v1.3 with an AXP2101. Emulator-verified only.
+board-core2-v11 = ["chip-esp32"]
+# Espressif ESP32-S3-BOX-3 (ESP32-S3). Emulator-verified only.
+board-esp32-s3-box-3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-1.83 (ESP32-S3). Emulator-verified only.
+board-touch-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
-# (boards/p4-function-ev-v16/board.toml). Build: ./build.sh p4-function-ev-v16
-board-p4-function-ev-v16 = ["chip-esp32p4"]
+# (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
+board-p4-func-ev-v16 = ["chip-esp32p4"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.
@@ -190,7 +196,16 @@ buttons = { path = "../drivers/input/buttons" }
 lipo-gauge = { path = "../drivers/power/lipo-gauge" }
 dcs-spi = { path = "../drivers/display/dcs-spi" }
 ft6336u = { path = "../drivers/touch/ft6336u" }
+cst816 = { path = "../drivers/touch/cst816" }
+gt911 = { path = "../drivers/touch/gt911" }
+tt21100 = { path = "../drivers/touch/tt21100" }
+touchpoints = { path = "../drivers/touch/touchpoints" }
 axp192 = { path = "../drivers/power/axp192" }
+axp2101 = { path = "../drivers/power/axp2101" }
+tca9554 = { path = "../drivers/misc/tca9554" }
+tca9555 = { path = "../drivers/misc/tca9555" }
+ch32v003-io = { path = "../drivers/misc/ch32v003-io" }
+es7210 = { path = "../drivers/audio/es7210" }
 bm8563 = { path = "../drivers/misc/bm8563" }
 # Waveshare board: `nb` for the ADC
 nb = { version = "1", optional = true }

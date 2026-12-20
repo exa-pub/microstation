@@ -27,8 +27,8 @@ pub const MAX_SEGMENTS: u8 = 16;
 /// The chip id for a known board id.
 pub fn chip_of_board(board: &str) -> Option<u16> {
     match board {
-        "core2-v13" => Some(CHIP_ESP32),
-        "epaper-1in54-v2" => Some(CHIP_ESP32S3),
+        "core2-v13" | "core2-v11" => Some(CHIP_ESP32),
+        "epaper-1in54-v2" | "esp32-s3-box-3" | "touch-lcd-1in83" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }

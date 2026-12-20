@@ -1,6 +1,7 @@
-//! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate.
+//! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate; with an
+//! ES7210 (`board_adc`) the ES8311 is the speaker's DAC and the ES7210 takes the microphones.
 //!
-//! The codec's microphone and speaker share one LRCK, so the board runs the I2S at
+//! The microphone and the speaker share one LRCK, so the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
 //! the microphone 24 → 16 kHz, the speaker 16 → 24 kHz
 //! when something plays at 16 kHz (24 kHz plays as it is). The backend sees the Core2's rates.
@@ -10,13 +11,18 @@
 //! runs on its clocks (signal loopback), so the transmit ring must never run dry, also while
 //! only the microphone is open. Every [`TICK_MS`] it moves what the speaker stream queued into
 //! the transmit ring (silence when nothing is queued, so that [`SILENCE_LEAD`] stays ahead of
-//! the DMA), and what the receiver got into the microphone queue: the left slot is the
-//! microphone, the right slot the codec's DAC signal (`dac_reference_on_right`: bit for bit
-//! what was played, sample-aligned with the microphone in the same frame), both decimated by
-//! the same filter. A read of the receive ring can end inside a stereo frame; the rest of the
-//! frame is kept for the next read (masking the count to whole frames swapped the channels
-//! every 4 KiB in the bring-up). The codec is set up when the first stream opens and powered
-//! down [`LINGER_MS`] after the last one closed.
+//! the DMA), and what the receiver got into the microphone queue: one slot of the captured
+//! frame is the microphone, another the echo reference (`desc::ECHO_SLOTS`, callaudio's
+//! `EchoRef`), sample-aligned in the same frame, both decimated by the same filter. The
+//! ES8311 alone returns its DAC signal in the right slot (`dac_reference_on_right`: bit for
+//! bit what was played); with an ES7210 the frame is four TDM slots of 16 bits, the speaker's
+//! signal wired to one input (board loopback), of which the receiver keeps the microphone's
+//! and the reference's slot (the ring holds two samples a frame either way), and the
+//! transmitter sends four slots too (64 BCLK per frame, WS at 50 %: the ES8311 reads slot 0 as
+//! its left word), the sample in every slot. A read of the receive ring can end inside a frame; the rest of the frame is
+//! kept for the next read (masking the count to whole frames swapped the channels every
+//! 4 KiB in the bring-up). The codec is set up when the first stream opens and powered down
+//! [`LINGER_MS`] after the last one closed.
 //!
 //! **Levels** (measured with speech on the board). The speaker's
 //! volume is digital: `audiokit::volume` (+12 dB at 100 %, unity at 63 %, the look-ahead
@@ -46,7 +52,7 @@ use es8311::{self, Es8311, SampleRate};
 use esp_hal::{
     Async,
     dma::{DmaRxStreamBuf, DmaTxStreamBuf},
-    gpio::{AnyPin, Output},
+    gpio::AnyPin,
     i2s::master::{
         Channels, DataFormat, I2s, I2sRx, I2sRxDmaTransfer, I2sTx, I2sTxDmaTransfer, TdmConfig,
         TdmUnitConfig,
@@ -57,19 +63,32 @@ use station::platform::{
     AudioDir, AudioError, AudioIn, AudioOut, DuplexLease, DuplexLock, MicStream, SpeakerStream,
 };
 
-use super::{I2cDev, desc, set_line};
+use super::{I2cDev, desc, lines::Switch};
 
 /// The I2S and codec rate, fixed.
 pub const I2S_RATE: u32 = desc::CODEC_RATE;
 /// What the microphone delivers (the echo canceller's rate).
 pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
+/// The captured frame: its slots, the microphone's and the reference's (callaudio's `EchoRef`).
+#[cfg_attr(not(board_adc = "es7210"), allow(dead_code))]
+const SLOTS: usize = desc::ECHO_SLOTS.0 as usize;
+/// The receiver keeps only these two slots, in slot order: two samples a frame in the ring.
+const MIC_SLOT: usize = (desc::ECHO_SLOTS.1 > desc::ECHO_SLOTS.2) as usize;
+const REF_SLOT: usize = 1 - MIC_SLOT;
+/// Bytes of a frame in the receive ring.
+const FRAME: usize = 4;
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
 /// front of it. Read when the codec is set up (the bring-up console can change it).
 pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
 /// Microphone gains, dB: analog PGA (0..=30, 3 dB steps) and digital (0..=42, 6 dB steps).
 /// Read when the codec is set up (the bring-up console can change them for the next start).
+#[cfg(not(board_adc = "es7210"))]
 pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(desc::MIC_PGA_DB);
+#[cfg(not(board_adc = "es7210"))]
 pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
+/// The ADC's microphone gain, dB.
+#[cfg(board_adc = "es7210")]
+pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_DB);
 /// The digital gain for a loud source (`AudioIn::open_loud`: the sound modem, a phone at full
 /// volume held to the board), dB: 18 dB more headroom than [`MIC_ADC_DB`]. At 18 dB the
 /// modem's tones clip from a source as loud as this board's own speaker at its loudest
@@ -77,11 +96,14 @@ pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
 /// at 0 dB the room's noise (−73 dBFS) is still far above the 16-bit floor, so a distant
 /// phone decodes as before. Applied while such a stream is open, also to a codec that is
 /// already up.
+#[cfg(not(board_adc = "es7210"))]
 pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_LOUD_DB);
+#[cfg(board_adc = "es7210")]
+pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_LOUD_DB);
 /// The open microphone stream is for a loud source.
 static MIC_LOUD: AtomicBool = AtomicBool::new(false);
 
-/// The digital microphone gain the open stream wants.
+/// The microphone gain the open stream wants (the codec's digital gain, or the ADC's).
 fn adc_gain_db() -> u8 {
     if MIC_LOUD.load(Relaxed) {
         MIC_ADC_LOUD_DB.load(Relaxed)
@@ -93,8 +115,8 @@ fn adc_gain_db() -> u8 {
 /// Transmit ring: descriptors of 10.7 ms (256 mono samples), 170 ms in all.
 const TX_DESC: usize = 512;
 const TX_RING: usize = 16 * TX_DESC;
-/// Receive ring: descriptors of 10.7 ms (256 stereo frames), 170 ms in all.
-const RX_DESC: usize = 1024;
+/// Receive ring: descriptors of 10.7 ms (256 frames), 170 ms in all.
+const RX_DESC: usize = 256 * FRAME;
 const RX_RING: usize = 16 * RX_DESC;
 /// The engine's period.
 const TICK_MS: u64 = 4;
@@ -215,8 +237,8 @@ pub struct Parts {
     pub dout: AnyPin<'static>,
     pub din: AnyPin<'static>,
     /// The codec's and the amplifier's supply, the amplifier's enable.
-    pub supply: Output<'static>,
-    pub amp: Output<'static>,
+    pub supply: desc::AudioSupplyLine,
+    pub amp: desc::AmpLine,
 }
 
 /// The hardware, owned by [`engine_task`].
@@ -226,8 +248,8 @@ pub struct Engine {
     tbuf: Option<DmaTxStreamBuf>,
     rbuf: Option<DmaRxStreamBuf>,
     i2c: I2cDev,
-    supply: Output<'static>,
-    amp: Output<'static>,
+    supply: desc::AudioSupplyLine,
+    amp: desc::AmpLine,
 }
 
 /// What the board runs on the APP core besides the station's tasks: the audio engine.
@@ -244,14 +266,21 @@ pub fn spawn_app_core(spawner: embassy_executor::Spawner, parts: AppCore) {
 /// directions.
 pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Speaker, AppCore) {
     // Philips, 16-bit samples in 16-bit slots, MCLK = 256 fs (what the codec is set up for),
-    // the transmitter mono (the sample in both slots), the receiver stereo (microphone left,
-    // DAC reference right) on the transmitter's BCLK and WS
+    // WS at half the frame, the transmitter's one sample in every slot, the receiver's every
+    // slot (stereo: microphone left, DAC reference right) on the transmitter's BCLK and WS
     let unit = TdmUnitConfig::new_tdm_philips()
         .with_sample_rate(Rate::from_hz(I2S_RATE))
         .with_data_format(DataFormat::Data16Channel16);
+    #[cfg(not(board_adc = "es7210"))]
+    let (tx_ch, rx_ch) = (Channels::MONO, Channels::STEREO);
+    #[cfg(board_adc = "es7210")]
+    let (tx_ch, rx_ch) = (
+        Channels::new(SLOTS as u8, 0b1, None),
+        Channels::new(SLOTS as u8, 1 << desc::ECHO_SLOTS.1 | 1 << desc::ECHO_SLOTS.2, None),
+    );
     let cfg = TdmConfig::new_tdm_philips()
-        .with_tx_config(unit.with_channels(Channels::MONO))
-        .with_rx_config(unit.with_channels(Channels::STEREO))
+        .with_tx_config(unit.with_channels(tx_ch))
+        .with_rx_config(unit.with_channels(rx_ch))
         .with_signal_loopback(true);
     let i2s = I2s::new(p.i2s, p.dma, cfg)
         .unwrap()
@@ -283,8 +312,8 @@ type Rx = I2sRxDmaTransfer<'static, Async, DmaRxStreamBuf>;
 struct Run {
     tt: Tx,
     rt: Rx,
-    /// The part of a stereo frame a read ended in.
-    chunk: [u8; RX_DESC + 4],
+    /// The part of a frame a read ended in.
+    chunk: [u8; RX_DESC + FRAME],
     carry: usize,
     dec_mic: Resampler,
     dec_ref: Resampler,
@@ -334,33 +363,105 @@ impl Engine {
     fn codec(&self) -> Es8311<I2cDev> {
         Es8311::new(
             self.i2c,
-            desc::ADDR_CODEC,
+            desc::CODEC_ADDR,
             es8311::Config {
+                #[cfg(not(board_adc = "es7210"))]
                 mic_pga_db: MIC_PGA_DB.load(Relaxed),
+                #[cfg(not(board_adc = "es7210"))]
                 adc_gain_db: adc_gain_db(),
+                // (its ADC unused: the ES7210 takes the microphones)
+                #[cfg(board_adc = "es7210")]
+                mic_pga_db: 0,
+                #[cfg(board_adc = "es7210")]
+                adc_gain_db: 0,
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
-                dac_reference_on_right: true,
+                dac_reference_on_right: cfg!(not(board_adc = "es7210")),
                 reset_first: true,
             },
         )
     }
 
-    /// Supply, clocks, codec.
-    async fn start(&mut self) -> Option<Run> {
-        set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, true);
-        Timer::after(Duration::from_millis(20)).await;
-        let Some((tt, rt)) = self.start_dma() else {
-            set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
-            return None;
+    /// The ES7210: the microphones' inputs at their gain, the reference's at its own, TDM.
+    #[cfg(board_adc = "es7210")]
+    fn adc(&self) -> es7210::Es7210<I2cDev> {
+        let mut gain_db = [0; 4];
+        for (k, g) in gain_db.iter_mut().enumerate() {
+            if desc::ADC_REF_INPUTS & (1 << k) != 0 {
+                *g = desc::ADC_REF_DB;
+            } else {
+                *g = adc_gain_db();
+            }
+        }
+        es7210::Es7210::new(
+            self.i2c,
+            desc::MIC_ADDR,
+            es7210::Config {
+                inputs: desc::ADC_MIC_INPUTS | desc::ADC_REF_INPUTS,
+                gain_db,
+                tdm: SLOTS == 4,
+                mclk_ratio: 256,
+            },
+        )
+    }
+
+    /// The microphone's gain while the codec is up (a stream for a loud source opened or
+    /// closed).
+    async fn set_mic_gain(&self, db: u8) {
+        #[cfg(not(board_adc = "es7210"))]
+        let r = self.codec().set_adc_gain_db(db).await.map_err(|_| ());
+        #[cfg(board_adc = "es7210")]
+        let r = {
+            let mut adc = self.adc();
+            let mut r = Ok(());
+            for k in 0..4u8 {
+                if desc::ADC_MIC_INPUTS & (1 << k) != 0 {
+                    r = r.and(adc.set_gain_db(k + 1, db).await.map_err(|_| ()));
+                }
+            }
+            r
         };
-        // (the codec needs MCLK while it is set up: it runs now)
+        if r.is_err() {
+            log::warn!("audio: microphone gain not set");
+        }
+    }
+
+    /// The codec (and the ADC), with MCLK running.
+    async fn codec_up(&self) -> bool {
         let mut codec = self.codec();
         if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
             log::warn!("audio: codec: {e:?}");
+            return false;
+        }
+        #[cfg(board_adc = "es7210")]
+        {
+            // the ES8311 as the speaker's DAC only (the vendor's DAC mode)
+            if let Err(e) = codec.set_mic_mute(true).await {
+                log::warn!("audio: codec: {e:?}");
+                return false;
+            }
+            if let Err(e) = self.adc().init().await {
+                log::warn!("audio: ADC: {e:?}");
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Supply, clocks, codec.
+    async fn start(&mut self) -> Option<Run> {
+        self.supply.set(true).await;
+        Timer::after(Duration::from_millis(20)).await;
+        let Some((tt, rt)) = self.start_dma() else {
+            self.supply.set(false).await;
+            return None;
+        };
+        // (the codec needs MCLK while it is set up: it runs now)
+        if !self.codec_up().await {
             self.stop_dma(tt, rt);
-            set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+            self.supply.set(false).await;
             return None;
         }
+        #[cfg(not(board_adc = "es7210"))]
         log::info!(
             "audio: codec up at {I2S_RATE} Hz (microphone PGA {} dB + ADC {} dB, DAC -{}.{} dB)",
             MIC_PGA_DB.load(Relaxed),
@@ -368,10 +469,18 @@ impl Engine {
             DAC_ATT_HALF_DB.load(Relaxed) / 2,
             DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
         );
+        #[cfg(board_adc = "es7210")]
+        log::info!(
+            "audio: codec and ADC up at {I2S_RATE} Hz, {SLOTS} slots (microphone {} dB, reference {} dB, DAC -{}.{} dB)",
+            adc_gain_db(),
+            desc::ADC_REF_DB,
+            DAC_ATT_HALF_DB.load(Relaxed) / 2,
+            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+        );
         Some(Run {
             tt,
             rt,
-            chunk: [0; RX_DESC + 4],
+            chunk: [0; RX_DESC + FRAME],
             carry: 0,
             dec_mic: Resampler::new(I2S_RATE, MIC_RATE)?,
             dec_ref: Resampler::new(I2S_RATE, MIC_RATE)?,
@@ -380,10 +489,12 @@ impl Engine {
     }
 
     async fn stop(&mut self, run: Run) {
-        set_line(&mut self.amp, desc::AMP_ENABLE_ACTIVE_HIGH, false);
+        self.amp.set(false).await;
         let _ = self.codec().power_down().await;
+        #[cfg(board_adc = "es7210")]
+        let _ = self.adc().power_down().await;
         self.stop_dma(run.tt, run.rt);
-        set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+        self.supply.set(false).await;
         log::info!("audio: codec down");
     }
 }
@@ -403,17 +514,20 @@ fn pump(run: &mut Run) {
             break;
         }
         let have = run.carry + got;
-        let whole = have & !3;
+        let whole = have - have % FRAME;
         if mic_on {
-            let frames = whole / 4;
-            let (mut l, mut r) = ([0i16; RX_DESC / 4 + 1], [0i16; RX_DESC / 4 + 1]);
-            for (k, f) in run.chunk[..whole].chunks_exact(4).enumerate() {
-                l[k] = i16::from_le_bytes([f[0], f[1]]);
-                r[k] = i16::from_le_bytes([f[2], f[3]]);
+            let frames = whole / FRAME;
+            let (mut l, mut r) = ([0i16; RX_DESC / FRAME + 1], [0i16; RX_DESC / FRAME + 1]);
+            for (k, f) in run.chunk[..whole].chunks_exact(FRAME).enumerate() {
+                l[k] = i16::from_le_bytes([f[2 * MIC_SLOT], f[2 * MIC_SLOT + 1]]);
+                r[k] = i16::from_le_bytes([f[2 * REF_SLOT], f[2 * REF_SLOT + 1]]);
             }
             let mute = run.settle.min(frames);
             l[..mute].fill(0);
-            let (mut m16, mut r16) = ([0i16; RX_DESC / 6 + 4], [0i16; RX_DESC / 6 + 4]);
+            let (mut m16, mut r16) = (
+                [0i16; RX_DESC / FRAME * 2 / 3 + 4],
+                [0i16; RX_DESC / FRAME * 2 / 3 + 4],
+            );
             let (mut at, mut n) = (0, 0);
             while at < frames {
                 let (c, p) = run.dec_mic.process(&l[at..frames], &mut m16[n..]);
@@ -435,7 +549,7 @@ fn pump(run: &mut Run) {
                 MIC_DATA.signal(());
             }
         }
-        run.settle -= run.settle.min(whole / 4);
+        run.settle -= run.settle.min(whole / FRAME);
         run.chunk.copy_within(whole..have, 0);
         run.carry = have - whole;
     }
@@ -520,14 +634,12 @@ pub async fn engine_task(mut e: Engine) {
             // a stream for a loud source opened or closed while the codec was up
             if adc_gain_db() != adc_db {
                 adc_db = adc_gain_db();
-                if let Err(err) = e.codec().set_adc_gain_db(adc_db).await {
-                    log::warn!("audio: microphone gain: {err:?}");
-                }
+                e.set_mic_gain(adc_db).await;
             }
             let spk = SPK_ON.load(Relaxed);
             if spk != amp {
                 amp = spk;
-                set_line(&mut e.amp, desc::AMP_ENABLE_ACTIVE_HIGH, amp);
+                e.amp.set(amp).await;
             }
             if run.tt.is_done() || run.rt.is_done() {
                 // a ring ran dry or full: start both again (the codec keeps its set-up)
@@ -548,7 +660,7 @@ pub async fn engine_task(mut e: Engine) {
                 run = Run {
                     tt,
                     rt,
-                    chunk: [0; RX_DESC + 4],
+                    chunk: [0; RX_DESC + FRAME],
                     carry: 0,
                     dec_mic: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
                     dec_ref: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
@@ -569,8 +681,8 @@ pub async fn engine_task(mut e: Engine) {
         };
         if failed {
             STATE.store(FAILED, Relaxed);
-            set_line(&mut e.amp, desc::AMP_ENABLE_ACTIVE_HIGH, false);
-            set_line(&mut e.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+            e.amp.set(false).await;
+            e.supply.set(false).await;
             while MIC_ON.load(Relaxed) || SPK_ON.load(Relaxed) {
                 Timer::after(Duration::from_millis(50)).await;
             }

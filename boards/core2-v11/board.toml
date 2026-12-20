@@ -1,0 +1,178 @@
+# M5Stack Core2 v1.1: the Core2 v1.3's wiring with an AXP2101 (and an INA3221) in place of the
+# AXP192, and an MPU6886. Format: docs/decisions/board-descriptor.md.
+# Sources: M5Stack's Core2 v1.1 schematic, M5Unified (the AXP2101's rails on the Core2),
+# m5emu's `devices/m5stack/src/core2`. Emulator-verified only.
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack Core2 v1.1"
+m5emu = "core2-v1.1"
+
+[chip]
+soc = "esp32"
+package = "ESP32-D0WDQ6-V3"
+flash_mb = 16
+psram_mb = 8
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 21
+scl = 22
+khz = 400
+
+[bus.spi]
+kind = "spi"
+port = 3
+sck = 18
+mosi = 23
+miso = 38
+mhz = 40
+
+[bus.i2s_mic]
+kind = "i2s"
+port = 0
+mode = "pdm-rx"
+clk = 0
+din = 34
+
+[bus.i2s_spk]
+kind = "i2s"
+port = 1
+mode = "tx"
+bclk = 12
+ws = 0
+dout = 2
+
+[bus.uart]
+kind = "uart"
+port = 0
+tx = 1
+rx = 3
+
+# GPIO0 is the speaker's LRCK and the microphone's PDM clock: one direction at a time.
+[shared_pins]
+0 = ["i2s_mic.clk", "i2s_spk.ws"]
+
+[part.pmic]
+chip = "axp2101"
+bus = "i2c"
+addr = 0x34
+
+[part.monitor]
+chip = "ina3221"
+bus = "i2c"
+addr = 0x40
+
+[part.touch]
+chip = "ft6336u"
+bus = "i2c"
+addr = 0x38
+int = { pin = 39, active = "low" }
+reset = "lcd_reset"
+
+[part.rtc]
+chip = "bm8563"
+bus = "i2c"
+addr = 0x51
+
+[part.imu]
+chip = "mpu6886"
+bus = "i2c"
+addr = 0x68
+
+[part.lcd]
+chip = "ili9342c"
+bus = "spi"
+cs = 5
+dc = 15
+reset = "lcd_reset"
+supply = "lcd_supply"
+
+[part.mic]
+chip = "spm1423"
+bus = "i2s_mic"
+
+[part.amp]
+chip = "ns4168"
+bus = "i2s_spk"
+enable = "speaker_enable"
+
+[part.sd]
+chip = "sdcard"
+bus = "spi"
+cs = 4
+
+# Lines: a GPIO of the SoC or a pin of a part (`part.pin`), with the level that means "on".
+# The AXP2101's rails: ALDO2 holds the LCD and the touch panel in reset while it is off.
+[line]
+lcd_reset = { at = "pmic.aldo2", active = "low" }
+speaker_enable = { at = "pmic.aldo3" }
+lcd_supply = { at = "pmic.aldo4" }
+backlight = { at = "pmic.bldo1", mv = [2500, 3300] }
+boost = { at = "pmic.bldo2" }               # the 5 V boost of the bus connector
+vibration = { at = "pmic.dldo1" }
+
+# The power-up sequence, in order, before any other part is touched. DCDC1 is the ESP32's
+# own supply.
+[power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x93, write = 28 },                   # ALDO2 = 3.3 V (reset)
+  { part = "pmic", reg = 0x94, write = 28 },                   # ALDO3 = 3.3 V (speaker enable)
+  { part = "pmic", reg = 0x95, write = 28 },                   # ALDO4 = 3.3 V (LCD + SD)
+  { part = "pmic", reg = 0x96, write = 28 },                   # BLDO1 = 3.3 V (backlight)
+  { part = "pmic", reg = 0x97, write = 28 },                   # BLDO2 = 3.3 V (boost enable)
+  { part = "pmic", reg = 0x99, write = 15 },                   # DLDO1 = 2.0 V (motor)
+  { line = "speaker_enable", on = false },
+  { line = "vibration", on = false },
+  { line = "boost", on = true },
+  { line = "lcd_supply", on = true },
+  { line = "lcd_reset", on = true },                           # reset pulse: LCD and touch
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+# IPS glass in the controller's own orientation, BGR filters (M5GFX)
+bgr = true
+invert = true
+
+[input]
+touch = "touch"
+# The touch panel is taller than the screen: rows 240..279 are three keys, by thirds.
+touch_area = [320, 280]
+touch_keys = ["A", "B", "C"]
+
+[audio]
+mic = "mic"
+speaker = "amp"
+duplex = "half"
+echo_ref = "none"
+
+[console]
+uart = "uart"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "core2-v11"
+name = "M5Stack Core2 v1.1"
+# what the audio drivers are set up for (Hz)
+mic_rates = [16000]
+speaker_rates = [16000, 24000]

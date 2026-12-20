@@ -288,7 +288,7 @@ fn a_station_updates_from_the_latest_github_release() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The boards by their ids (`BoardCaps.id`, from `boards/<id>/board.toml`).
+/// The boards the CI releases, by their ids (`BoardCaps.id`, from `boards/<id>/board.toml`).
 const BOARDS: [&str; 2] = ["core2-v13", "epaper-1in54-v2"];
 
 /// The firmware asks where release.sh publishes, under the names release.sh gives: every name
@@ -317,23 +317,23 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     );
 
     let cargo = read("firmware/Cargo.toml");
+    // the scripts take any id and read the board's chip and flash from its descriptor
     let build = read("firmware/build.sh");
+    assert!(build.contains("DESC=../boards/$BOARD/board.toml"), "build.sh");
+    assert!(script.contains("DESC=../boards/$ID/board.toml"), "release.sh");
     let ci = read(".github/workflows/ci.yml");
     for id in BOARDS {
         // the descriptor names the board by its directory (firmware/build.rs reads it by the feature)
         let desc = read(&format!("boards/{id}/board.toml"));
         assert!(desc.contains(&format!("\n[station]\nid = \"{id}\"\n")), "boards/{id}/board.toml: station.id");
         assert!(cargo.contains(&format!("\nboard-{id} = [")), "feature board-{id}");
-        // the scripts take the id, and the CI builds every board
-        assert!(script.contains(&format!("\n    {id}) ")), "release.sh {id}");
-        assert!(build.contains(&format!("\n{id})\n")), "build.sh {id}");
         assert!(fwupdate::image::chip_of_board(id).is_some(), "chip of {id}");
         assert!(BoardId::new(id).is_some(), "{id} fits a package header");
     }
     let ids = BOARDS.join(", ");
     assert!(
         ci.contains(&format!("board: [{ids}]")),
-        ".github/workflows/ci.yml: the matrix builds {ids}"
+        ".github/workflows/ci.yml: the matrix builds and releases {ids}"
     );
 }
 

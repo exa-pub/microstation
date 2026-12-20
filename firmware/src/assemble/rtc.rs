@@ -1,9 +1,11 @@
-//! The real-time clock as a source and sink of Unix time: a BM8563 or a PCF85063A.
+//! The real-time clock as a source and sink of Unix time: a BM8563 or a PCF85063A (or none).
+#[allow(unused_imports)]
 use super::{I2cBus, desc};
 
 /// The RTC as a source and sink of Unix time.
 #[derive(Clone, Copy)]
 pub struct Rtc {
+    #[allow(dead_code)] // (a board without a clock)
     pub(super) bus: &'static I2cBus,
 }
 
@@ -67,4 +69,14 @@ impl Rtc {
             log::warn!("rtc: write: {e}");
         }
     }
+}
+
+#[cfg(not(any(board_rtc = "bm8563", board_rtc = "pcf85063a")))]
+impl Rtc {
+    /// No clock on the board: the time comes from the network.
+    pub async fn read(&self) -> Option<u64> {
+        None
+    }
+
+    pub async fn write(&self, _unix: u64) {}
 }

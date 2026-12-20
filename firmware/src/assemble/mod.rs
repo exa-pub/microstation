@@ -6,10 +6,11 @@
 //! | Function | Modules (by cfg) |
 //! | --- | --- |
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
-//! | power | `power_axp192` (`board_pmic`), `power_adc` (`board_battery = "adc"`) |
-//! | screen | `display_ili9342c`, `display_ssd1681` (`board_display`) |
-//! | input | `input_ft6336u` (`board_touch`), `input_keys` (`board_keys`) |
-//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`) |
+//! | lines, power-up | `lines` (`board_lines_on`: PMIC and expander lines; `board_pmic`) |
+//! | power | `power` (`board_backlight`, `board_pmic`), `power_adc` (`board_battery = "adc"`) |
+//! | screen | `display_dcs`, `display_ssd1681` (`board_display`) |
+//! | input | `input_touch` (`board_touch`), `input_keys` (`board_keys`) |
+//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`, `board_adc`) |
 //! | clock | `rtc` (`board_rtc`) |
 //! | UI | `ui-touch-rect`, `ui-epaper` (`ui_profile`, from the screen's and the input's class) |
 //!
@@ -53,15 +54,16 @@ mod soc;
 mod soc;
 pub use soc::{CHIP_ID, ConsoleRx, MMU_TABLE, early_init};
 
-#[cfg(board_pmic = "axp192")]
-#[path = "power_axp192.rs"]
+pub mod lines;
+
+#[cfg(not(board_battery = "adc"))]
 mod power;
 #[cfg(board_battery = "adc")]
 #[path = "power_adc.rs"]
 mod power;
 
-#[cfg(board_display = "ili9342c")]
-#[path = "display_ili9342c.rs"]
+#[cfg(board_display = "dcs-spi")]
+#[path = "display_dcs.rs"]
 mod display;
 #[cfg(board_display = "ssd1681")]
 #[path = "display_ssd1681.rs"]
@@ -70,8 +72,13 @@ mod display;
 pub use display::{LCD_FB_BYTES, LCD_XFERS};
 pub use display::{LCD_LOST, crash_screen};
 
-#[cfg(board_touch = "ft6336u")]
-#[path = "input_ft6336u.rs"]
+#[cfg(any(
+    board_touch = "ft6336u",
+    board_touch = "cst816",
+    board_touch = "gt911",
+    board_touch = "tt21100"
+))]
+#[path = "input_touch.rs"]
 mod input;
 #[cfg(board_keys = "gpio")]
 #[path = "input_keys.rs"]
@@ -224,25 +231,23 @@ pub async fn init() -> Board {
     .with_scl(desc::pin!(p, i2c_scl))
     .into_async();
     let bus: &'static I2cBus = mk_static!(I2cBus, Mutex::new(i2c));
+    lines::set_bus(bus);
 
-    // ---- the PMIC's power-up sequence: rails, resets, backlight
-    #[cfg(board_pmic = "axp192")]
-    let power = {
-        let power = power::Axp { bus };
-        power.power_up().await;
-        power
-    };
+    // ---- the power-up sequence: PMIC rails, lines, resets (a GT911's INT picks its address
+    // while its reset ends)
+    #[cfg(all(board_touch = "gt911", board_touch_int = "gpio"))]
+    let touch_int = input::strap(desc::pin!(p, touch_int));
+    lines::power_up(&mut lines).await;
 
     // ---- screen
-    #[cfg(board_display = "ili9342c")]
+    #[cfg(board_display = "dcs-spi")]
     let display = display::init(
-        desc::periph!(p, spi),
-        desc::periph!(p, spi dma),
-        desc::pin!(p, spi_sck),
-        desc::pin!(p, spi_mosi),
-        desc::pin!(p, spi_miso),
-        desc::pin!(p, lcd_cs),
-        desc::pin!(p, lcd_dc),
+        desc::periph!(p, screen),
+        desc::periph!(p, screen dma),
+        desc::pin!(p, screen_sck),
+        desc::pin!(p, screen_mosi),
+        desc::pin!(p, screen_cs),
+        desc::pin!(p, screen_dc),
     )
     .await;
     #[cfg(board_display = "ssd1681")]
@@ -259,8 +264,27 @@ pub async fn init() -> Board {
     .await;
 
     // ---- input
-    #[cfg(board_touch = "ft6336u")]
-    let input = input::Touch::new(bus, desc::pin!(p, touch_int));
+    #[cfg(all(board_touch = "gt911", board_touch_int = "gpio"))]
+    let input = input::Touch::new(bus, touch_int);
+    #[cfg(all(
+        any(
+            board_touch = "ft6336u",
+            board_touch = "cst816",
+            board_touch = "tt21100"
+        ),
+        board_touch_int = "gpio"
+    ))]
+    let input = input::Touch::new(bus, esp_hal::gpio::Flex::new(desc::pin!(p, touch_int)));
+    #[cfg(all(
+        any(
+            board_touch = "ft6336u",
+            board_touch = "cst816",
+            board_touch = "gt911",
+            board_touch = "tt21100"
+        ),
+        not(board_touch_int = "gpio")
+    ))]
+    let input = input::Touch::new(bus);
     #[cfg(board_keys = "gpio")]
     let input = input::Buttons::new(
         desc::pin!(p, key_nav),
@@ -284,21 +308,22 @@ pub async fn init() -> Board {
             bclk: desc::pin!(p, i2s_spk_bclk).into(),
             dout: desc::pin!(p, i2s_spk_dout).into(),
         },
-        power,
+        // (one for each direction: the microphone switches it off)
+        [desc::role_line!(lines, amp), desc::role_line!(lines, amp)],
         lock,
     );
     #[cfg(board_audio = "codec")]
     let (mic, speaker, app_core) = audio::init(
         audio::Parts {
-            i2s: desc::periph!(p, i2s),
-            dma: desc::periph!(p, i2s dma),
-            mclk: desc::pin!(p, i2s_mclk).into(),
-            bclk: desc::pin!(p, i2s_bclk).into(),
-            ws: desc::pin!(p, i2s_ws).into(),
-            dout: desc::pin!(p, i2s_dout).into(),
-            din: desc::pin!(p, i2s_din).into(),
-            supply: lines.audio_supply,
-            amp: lines.amp_enable,
+            i2s: desc::periph!(p, audio),
+            dma: desc::periph!(p, audio dma),
+            mclk: desc::pin!(p, audio_mclk).into(),
+            bclk: desc::pin!(p, audio_bclk).into(),
+            ws: desc::pin!(p, audio_ws).into(),
+            dout: desc::pin!(p, audio_dout).into(),
+            din: desc::pin!(p, audio_din).into(),
+            supply: desc::role_line!(lines, audio_supply),
+            amp: desc::role_line!(lines, amp),
         },
         I2cDev(bus),
         lock,
@@ -307,6 +332,13 @@ pub async fn init() -> Board {
     // ---- battery without a PMIC: an ADC behind a divider
     #[cfg(board_battery = "adc")]
     let power = power::BoardPower::new(desc::periph!(p, adc), desc::pin!(p, battery_adc));
+    #[cfg(not(board_battery = "adc"))]
+    let power = power::BoardPower {
+        bus,
+        vibration: desc::role_line!(lines, vibration),
+        #[cfg(board_backlight = "pwm")]
+        backlight: power::backlight_pwm(p.LEDC, desc::pin!(p, screen_backlight)),
+    };
 
     #[cfg(board_console = "uart")]
     let console =

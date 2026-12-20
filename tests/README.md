@@ -1,7 +1,8 @@
 # tests
 
-The host test runner (`host.py`) and the m5emu end-to-end suites (`run.sh`, `e2e_*.py`) that
-drive the real Core2 image like a person.
+The host test runner (`host.py`), the m5emu end-to-end suites (`run.sh`, `e2e_*.py`) that
+drive the real Core2 image like a person, and the per-board emulator smoke test (`boards.py`:
+boot, I2C, first screen, microphone, echo reference; seconds per board).
 
 **Not here:** crate tests (each crate's `tests/`), the Waveshare board (`tools/hostsim`).
 

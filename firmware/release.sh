@@ -4,7 +4,7 @@
 #
 #   ./release.sh BOARD VERSION OUTDIR
 #
-#   BOARD     the board's id (`BoardCaps.id`): core2-v13 or epaper-1in54-v2
+#   BOARD     the board's id (`BoardCaps.id`, its directory under boards/)
 #   VERSION   0.3.1 (a release), 0.3.1-rc.2 (a candidate) or 0.3.1-g1a2b3c4 (a pull request: a
 #             development build); a leading v is dropped
 #   OUTDIR    receives, with ID the board id and V the version:
@@ -26,13 +26,18 @@ ID=$1 VERSION=${2#v}
 OUT=$(mkdir -p "$3" && cd "$3" && pwd)
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
-case $ID in
-    core2-v13) TABLE=partitions.csv
-        ELF=${CARGO_TARGET_DIR:-target}/xtensa-esp32-none-elf/release/station-fw ;;
-    epaper-1in54-v2) TABLE=partitions-8mb.csv
-        ELF=${CARGO_TARGET_DIR:-target/$ID}/xtensa-esp32s3-none-elf/release/station-fw ;;
-    *) echo "release.sh: board core2-v13 or epaper-1in54-v2" >&2; exit 2 ;;
+DESC=../boards/$ID/board.toml
+[ -f "$DESC" ] || { echo "release.sh: no board $ID (boards/<id>/board.toml)" >&2; exit 2; }
+SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
+case $(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC") in
+    8) TABLE=partitions-8mb.csv ;;
+    *) TABLE=partitions.csv ;;
 esac
+if [ "$ID" = core2-v13 ]; then
+    ELF=${CARGO_TARGET_DIR:-target}/xtensa-$SOC-none-elf/release/station-fw
+else
+    ELF=${CARGO_TARGET_DIR:-target/$ID}/xtensa-$SOC-none-elf/release/station-fw
+fi
 for var in $(env | sed -n 's/^\(STATION_[A-Z0-9_]*\)=.*/\1/p'); do
     [ "$var" = STATION_BUILD_UNIX ] || unset "$var"
 done

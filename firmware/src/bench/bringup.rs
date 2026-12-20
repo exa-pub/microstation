@@ -907,7 +907,7 @@ pub async fn exec(line: &str) -> bool {
             );
         }
         // Waveshare: `duplex SECS [VOLUME] [USER_DBFS] [tone|rec|noise] [dump]`: the uploaded
-        // clip (`clip`) through the speaker for SECS while the microphone records through the
+        // clip (`clip`; none: 1 kHz) through the speaker for SECS while the microphone records through the
         // audio task's echo control; with USER_DBFS a sound of that level (RMS, e.g. 30 for
         // -30 dBFS) is added to the microphone from 3 s on (a user talking over the bot): a
         // voiced test sound for 2 s (`tone`), a recorded voice for 2.5 s (`rec`), or 300 ms of
@@ -948,7 +948,7 @@ pub async fn exec(line: &str) -> bool {
         }
         // Waveshare: `micgain PGA ADC [LOUD]`: the microphone's gains from the codec's next
         // start (LOUD: the digital gain for a loud source, the sound receiver's)
-        #[cfg(board_audio = "codec")]
+        #[cfg(all(board_audio = "codec", not(board_adc = "es7210")))]
         "micgain" => {
             use assemble::audio::{MIC_ADC_DB, MIC_ADC_LOUD_DB, MIC_PGA_DB};
             if let (Some(pga), Some(adc)) = (dec(w.next()), dec(w.next())) {
@@ -1756,10 +1756,12 @@ async fn duplex(secs: u32, vol: u8, user: Option<(u32, Sound)>, dump: bool) {
     use assemble::audio::tap;
     use callaudio::echo::pregate;
     let sh = &SHARED;
-    let clip = clip::BUF.lock(|b| b.borrow().0.clone());
+    let mut clip = clip::BUF.lock(|b| b.borrow().0.clone());
     if clip.is_empty() {
-        log::warn!("bringup: duplex: upload a 16 kHz clip first (`clip`)");
-        return;
+        // no clip uploaded (`clip`): a second of 1 kHz at -12 dBFS
+        clip = (0..16_000)
+            .map(|i| (libm::sinf(core::f32::consts::TAU * i as f32 / 16.0) * 8192.0) as i16)
+            .collect();
     }
     if sh.audio_state.load(Relaxed) != station::AudioState::Idle as u8 {
         log::warn!("bringup: duplex: the audio task is busy");
