@@ -366,6 +366,39 @@ fn call_half_duplex_controls() {
 }
 
 #[test]
+fn without_keys_the_dock_does_their_work() {
+    let desc = ScreenDesc::touch_only(240, 320);
+    let mut s = Sim::new(desc, Lang::En);
+    s.check = true;
+    s.go(Route::Home);
+    let bot = s.find("Bot").expect("the dock's bot button");
+    assert_eq!(s.tap(bot.cx(), bot.cy()), Some(Action::OpenMainChat));
+    let chats = s.find("Chats").expect("the dock's chats button");
+    assert_eq!(s.tap(chats.cx(), chats.cy()), Some(Action::LoadBots));
+    assert_eq!(s.ui.route(), Route::Bots);
+    s.back();
+    // The home app sits above the dock, whatever its manifest asks for: where the
+    // frontend says it does.
+    s.model(Model::Home(HomeModel {
+        app: Some(HomeApp {
+            name: "Часы".into(),
+            fullscreen: true,
+        }),
+        unread: 0,
+    }));
+    let surf = s.ui.app_surface().unwrap();
+    assert_eq!(
+        Some(surf.rect),
+        <ui_touch_rect::Ui as Frontend>::app_areas(&desc).home
+    );
+    assert_eq!(surf.rect, Rect::new(0, 28, 240, 232));
+    let bot = s.find("Bot").expect("the dock stays");
+    assert_eq!(s.tap(bot.cx(), bot.cy()), Some(Action::OpenMainChat));
+    // The status bar over the app opens the chats, as on the Core2.
+    assert_eq!(s.tap(60, 14), Some(Action::LoadBots));
+}
+
+#[test]
 fn call_full_duplex_has_no_interrupt() {
     let mut s = Sim::new(ScreenDesc::touch_only(480, 320), Lang::En);
     s.check = true;

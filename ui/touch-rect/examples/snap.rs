@@ -107,6 +107,23 @@ fn avatar_sheet() {
     sheet.save(&artifacts_dir().join("ui-avatars.png"));
 }
 
+/// The sheets show a screen as its glass does: what a rounded corner hides is greyed out.
+fn glass(d: &uimodel::ScreenDesc, mut rgb: Vec<u8>) -> Vec<u8> {
+    let (w, h, r) = (d.width as i64, d.height as i64, d.corner_radius as i64);
+    for y in 0..h {
+        for x in 0..w {
+            // The distance to the nearest corner's centre, where inside a corner square.
+            let dx = (r - x).max(x - (w - 1 - r)).max(0);
+            let dy = (r - y).max(y - (h - 1 - r)).max(0);
+            if r > 0 && dx * dx + dy * dy > r * r {
+                let i = ((y * w + x) * 3) as usize;
+                rgb[i..i + 3].copy_from_slice(&[0x30, 0x30, 0x30]);
+            }
+        }
+    }
+    rgb
+}
+
 fn main() {
     avatar_sheet();
     for (dir, desc, set) in boards() {
@@ -120,7 +137,7 @@ fn main() {
                 sim.fb.h,
                 &rgb,
             );
-            shots.push((scene.name, rgb));
+            shots.push((scene.name, glass(&desc, rgb)));
         }
         let (w, h) = (desc.width as usize, desc.height as usize);
         let cols = if w >= 400 { 2 } else { 4 };

@@ -12,7 +12,7 @@ use uikit::text::{draw_para, label, measure_para, Align, Colors, Para};
 use uikit::util::{clock, truncate};
 use uimodel::{Action, CallEnd, CallModel, CallPhase, Caption, Speaker};
 
-use crate::layout::{is_wide, M};
+use crate::layout::M;
 use crate::widgets::{
     button, icon_row, spinner, spinner_rect, Chrome, Env, Inp, Meter, Nav, Out, Tone, Zones,
     SPIN_MS,
@@ -149,7 +149,7 @@ impl Call {
     fn parts(&self, env: &Env) -> Parts {
         let a = env.lay.body();
         let (content, buttons) = icon_row(a, 2, &env.lay);
-        if is_wide(content) {
+        if env.lay.wide(content) {
             let side = (content.h - 52).clamp(64, 104);
             let ind = Rect::new(content.x + M + 2, content.y + 2, side, side);
             let tx = ind.right() + 12;
@@ -394,7 +394,7 @@ impl Screen for Call {
                 CallPhase::Thinking => (t.call_thinking, th.text_dim, ""),
                 CallPhase::Speaking => (
                     // (the long form does not fit the state line of a small screen)
-                    if env.lay.full.w < 260 {
+                    if env.lay.narrow() {
                         t.call_speaking_short
                     } else {
                         t.call_speaking

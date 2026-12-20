@@ -184,17 +184,51 @@ impl Set {
     }
 }
 
-/// The boards the snapshot sets are rendered for: the full set on the
-/// Core2 and a few sanity shots at 480x320. (The e-paper board's screens
-/// are `ui/epaper`'s, with their own snapshots.)
+/// What every screen class shows in its snapshot set: one of each kind of screen.
+pub const CLASS_SET: &[&str] = &[
+    "home_clock",
+    "home_app",
+    "bots_list",
+    "chat",
+    "dictate_recording",
+    "call_listening",
+    "call_speaking",
+    "settings",
+    "wifi_list",
+    "wifi_sonic_waiting",
+    "wifi_failed",
+    "signin_code",
+    "signin_failed",
+    "permission",
+    "update_install",
+];
+
+/// A touch screen without keys, its corners rounded by `radius`.
+const fn touch(w: u16, h: u16, radius: u16) -> uimodel::ScreenDesc {
+    uimodel::ScreenDesc {
+        corner_radius: radius,
+        ..uimodel::ScreenDesc::touch_only(w, h)
+    }
+}
+
+/// The boards the snapshot sets are rendered for: the full set on the Core2, and one of each
+/// kind of screen on the touch screens of the other classes (without keys: the S3 boards'
+/// keys are BOOT and the like). (The e-paper board's screens are `ui/epaper`'s, with their
+/// own snapshots.)
 pub fn boards() -> Vec<(&'static str, uimodel::ScreenDesc, Set)> {
     vec![
         ("core2", uimodel::ScreenDesc::CORE2_V13, Set::All),
-        (
-            "wide",
-            uimodel::ScreenDesc::touch_only(480, 320),
-            Set::Named(&["wifi_sonic_waiting", "bots_list", "chat", "call_listening"]),
-        ),
+        // compact: 1.54" square
+        ("240x240", touch(240, 240, 0), Set::Named(CLASS_SET)),
+        // portrait: 1.83" with rounded corners, 2.0"/2.8"
+        ("240x284-r40", touch(240, 284, 40), Set::Named(CLASS_SET)),
+        ("240x320", touch(240, 320, 0), Set::Named(CLASS_SET)),
+        // landscape: the S3-BOX family
+        ("320x240", touch(320, 240, 0), Set::Named(CLASS_SET)),
+        // large: 3.5" both ways, and a square
+        ("320x480", touch(320, 480, 0), Set::Named(CLASS_SET)),
+        ("480x320", touch(480, 320, 0), Set::Named(CLASS_SET)),
+        ("360x360", touch(360, 360, 0), Set::Named(CLASS_SET)),
     ]
 }
 

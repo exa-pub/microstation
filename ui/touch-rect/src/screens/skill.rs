@@ -72,7 +72,7 @@ impl Skill {
     fn placard<'a>(&self, env: &Env) -> Placard<'a> {
         let t = env.t;
         let th = env.th;
-        let narrow = env.lay.safe.w < 260;
+        let narrow = env.lay.narrow();
         match self.state {
             SkillState::NotInstalled => Placard {
                 icon: Some((Icon::Bot, th.accent)),
