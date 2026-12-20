@@ -34,6 +34,36 @@ const SETUP: [dcs_spi::Cmd; SETUP_LEN] = {
     out
 };
 
+/// The panel's chip select: a GPIO, or none where the board ties it active or a line holds it
+/// (the panel alone on its bus: `board_screen_cs = "none"`).
+#[cfg(not(board_screen_cs = "none"))]
+pub type Cs = Output<'static>;
+#[cfg(board_screen_cs = "none")]
+pub type Cs = NoCs;
+
+/// The chip select of `pin`, inactive.
+#[cfg(not(board_screen_cs = "none"))]
+pub(super) fn cs(pin: impl esp_hal::gpio::OutputPin + 'static) -> Cs {
+    Output::new(pin, Level::High, OutputConfig::default())
+}
+
+/// No chip select pin: the panel is selected whenever the bus carries anything.
+#[cfg(board_screen_cs = "none")]
+pub struct NoCs;
+#[cfg(board_screen_cs = "none")]
+impl embedded_hal::digital::ErrorType for NoCs {
+    type Error = core::convert::Infallible;
+}
+#[cfg(board_screen_cs = "none")]
+impl embedded_hal::digital::OutputPin for NoCs {
+    fn set_low(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn set_high(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
 /// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32): two descriptors
 const LCD_BOUNCE: usize = 2 * 4092;
 
@@ -44,7 +74,7 @@ pub(super) async fn init(
     dma: desc::ScreenDma,
     sck: impl esp_hal::gpio::OutputPin + 'static,
     mosi: impl esp_hal::gpio::OutputPin + 'static,
-    cs: impl esp_hal::gpio::OutputPin + 'static,
+    cs: Cs,
     dc: impl esp_hal::gpio::OutputPin + 'static,
 ) -> Lcd {
     let (dma_rx, dma_tx) = (
@@ -61,7 +91,6 @@ pub(super) async fn init(
     .with_dma(dma)
     .with_buffers(dma_rx, dma_tx)
     .into_async();
-    let cs = Output::new(cs, Level::High, OutputConfig::default());
     let dc = Output::new(dc, Level::High, OutputConfig::default());
     let mut lcd = Lcd {
         drv: DcsSpi::new(LcdSpi(spi), cs, dc, &PANEL),
@@ -72,7 +101,7 @@ pub(super) async fn init(
 }
 
 pub struct Lcd {
-    pub(super) drv: DcsSpi<LcdSpi, Output<'static>, Output<'static>>,
+    pub(super) drv: DcsSpi<LcdSpi, Cs, Output<'static>>,
     pub(super) fb: FrameBuf,
 }
 
@@ -251,6 +280,8 @@ impl Display for Lcd {
 /// allocates.
 pub fn crash_screen(title: &str, text: &str) {
     use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Rgb565, prelude::*};
+    #[cfg(board_screen_cs = "none")]
+    use embedded_hal::digital::OutputPin as _;
     // a small strip framebuffer on the stack (big-endian RGB565, as the panel takes it), drawn
     // and sent band by band
     const BAND: usize = 8;
@@ -291,11 +322,10 @@ pub fn crash_screen(title: &str, text: &str) {
     let mut spi = spi
         .with_sck(desc::pin!(p, screen_sck))
         .with_mosi(desc::pin!(p, screen_mosi));
-    let mut cs = Output::new(
-        desc::pin!(p, screen_cs),
-        Level::High,
-        OutputConfig::default(),
-    );
+    #[cfg(not(board_screen_cs = "none"))]
+    let mut cs = cs(desc::pin!(p, screen_cs));
+    #[cfg(board_screen_cs = "none")]
+    let mut cs = NoCs;
     let mut dc = Output::new(
         desc::pin!(p, screen_dc),
         Level::High,
@@ -324,21 +354,21 @@ pub fn crash_screen(title: &str, text: &str) {
             ),
         ];
         for (c, data) in window {
-            cs.set_low();
+            let _ = cs.set_low();
             dc.set_low();
             let _ = spi.write(&[c]);
             dc.set_high();
             let _ = spi.write(&data);
-            cs.set_high();
+            let _ = cs.set_high();
         }
         // RAMWR, then the band's rows in one chip-select
-        cs.set_low();
+        let _ = cs.set_low();
         dc.set_low();
         let _ = spi.write(&[RAMWR]);
         dc.set_high();
         for row in strip.px.chunks_exact(W * 2) {
             let _ = spi.write(row);
         }
-        cs.set_high();
+        let _ = cs.set_high();
     }
 }

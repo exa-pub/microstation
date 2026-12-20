@@ -22,7 +22,7 @@ the table we propose to m5emu, whose `device.toml` has the same `[chip]`:
 | `[chip]` | `soc`, `package`, `module`, `flash_mb`, `psram_mb`, `psram` |
 | `[bus.<id>]` | `kind` (i2c, spi, i2s, uart, sdmmc, usb-serial-jtag), `port`, pins, clock |
 | `[shared_pins]` | a GPIO used by several bus pins on purpose |
-| `[part.<id>]` | `chip` (m5emu's chip id), `bus`, `addr`, `cs`/`dc`, lines: `reset`, `int`, `busy`, `supply`, `enable`; an ADC's `inputs` (`mic`, `ref`, `none`) |
+| `[part.<id>]` | `chip` (m5emu's chip id), `bus`, `addr`, `cs`/`dc` (no `cs`: tied active, the panel alone on its bus), lines: `reset`, `int`, `busy`, `supply`, `enable`; an ADC's `inputs` (`mic`, `ref`, `none`) |
 | `[line]` | named lines: `pin` (a SoC GPIO) or `at = "part.pin"` (a PMIC rail or pin, an expander's `p<n>` or `pwm`), `active`, rail `mv` |
 | `[power]` | `pmic`, `keep_on`, `latch`, `battery`, `up`: register writes and modifies, lines on/off, delays, in order |
 | `[screen]` | `part`, `pixels`, `color`, `refresh`, `backlight`, `corner_radius`; a DCS panel's `offset`, `swap_xy`, `mirror_x`, `mirror_y`, `bgr`, `invert` |
