@@ -32,6 +32,8 @@ fn every_board_reads_and_writes_out() {
             "core2-v11",
             "core2-v13",
             "epaper-1in54-v2",
+            "es3c28p",
+            "es3c40p",
             "esp32-s3-box",
             "esp32-s3-box-3",
             "rymcu-bigsmart",
@@ -39,7 +41,8 @@ fn every_board_reads_and_writes_out() {
             "spotpear-tv",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
-            "touch-lcd-3in5"
+            "touch-lcd-3in5",
+            "xingzhi-metal"
         ]
     );
     for (id, b) in &all {

@@ -50,6 +50,12 @@ board-cam-lcd-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-touch-lcd-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Waveshare ESP32-S3-Touch-LCD-3.5 (ESP32-S3). Emulator-verified only.
 board-touch-lcd-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Nologo Xingzhi Metal 1.54" (ESP32-S3). Emulator-verified only.
+board-xingzhi-metal = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCDWIKI ES3C28P 2.8" (ESP32-S3). Emulator-verified only.
+board-es3c28p = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCDWIKI ES3C40P 4.0" (ESP32-S3). Emulator-verified only.
+board-es3c40p = ["chip-esp32s3", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.

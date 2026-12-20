@@ -1,0 +1,132 @@
+# LCDWIKI ES3C40P (also Freenove's FNK0104 4.0"): a 320 × 480 ST7796S (IPS) on SPI, an FT6336U,
+# an ES8311 with an SC8002B amplifier and an analog microphone. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/quandong/esp32-s3-spi-4.0` (config.h, the `.cc`), the vendor's
+# schematic (in m5emu's README), m5emu's `devices/lcdwiki/src/es3c40p`. Emulator-verified only.
+# Not used: the WS2812B (GPIO42), the microSD slot (SDIO).
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "LCDWIKI"
+title = "LCDWIKI ES3C40P 4.0\" ESP32-S3 Display"
+m5emu = "es3c40p"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 12
+mosi = 11
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 16
+scl = 15
+khz = 400
+
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 4
+bclk = 5
+ws = 7
+dout = 8                                    # to the codec's DSDIN
+din = 6                                     # from the codec's ASDOUT
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+# no reset line
+[part.lcd]
+chip = "st7796"
+bus = "spi"
+cs = 10
+dc = 46
+
+[part.touch]
+chip = "ft6336u"
+bus = "i2c"
+addr = 0x38
+int = { pin = 17, active = "low" }
+reset = "touch_reset"
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+
+[part.amp]
+chip = "sc8002b"
+enable = "amp_enable"
+
+[line]
+backlight = { pin = 45, active = "high" }
+amp_enable = { pin = 1, active = "low" }    # the SC8002B's SHUTDOWN
+touch_reset = { pin = 18, active = "low" }
+
+[power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[screen]
+part = "lcd"
+pixels = [320, 480]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+# IPS glass, BGR, mirrored in X (xiaozhi)
+mirror_x = true
+bgr = true
+invert = true
+
+[input]
+touch = "touch"
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "es3c40p"
+name = "LCDWIKI ES3C40P 4.0\" ESP32-S3 Display"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

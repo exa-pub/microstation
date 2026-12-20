@@ -1,0 +1,134 @@
+# Nologo Xingzhi Metal 1.54" (Wi-Fi): a 240 × 240 ST7789 (IPS) on SPI, a CST816D, an ES8311 with
+# an amplifier and one analog microphone, a power latch. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/nologo/xingzhi-metal-1.54-wifi` (config.h, the `.cc`,
+# cst816x.cc, power_manager.h, README.md), m5emu's `devices/nologo/src/xingzhi_metal_1_54`.
+# Emulator-verified only. The CST816D's sensor reaches below the glass for three touch keys,
+# which it reports at fixed points ((20, 600), (40, 600), (60, 600)); xiaozhi reads only those,
+# so whether the glass itself answers touches on the board is not known. Not used: the touch
+# keys, the power key's sense (GPIO47), the USB and battery sense (GPIO1, GPIO7: dividers not
+# published). xiaozhi drives the panel in SPI mode 3 (here mode 0: both sample on the rising
+# edge).
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Nologo"
+title = "Nologo Xingzhi Metal 1.54\""
+m5emu = "xingzhi-metal-1.54"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 9
+mosi = 10
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 41
+scl = 42
+khz = 400
+
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 5
+bclk = 6
+ws = 4
+dout = 15                                   # to the codec's DSDIN
+din = 17                                    # from the codec's ASDOUT
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+[part.lcd]
+chip = "st7789"
+bus = "spi"
+cs = 14
+dc = 8
+reset = { pin = 18, active = "low" }
+
+# polled: no interrupt or reset line
+[part.touch]
+chip = "cst816d"
+bus = "i2c"
+addr = 0x15
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+
+# not named: an amplifier with an enable line
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+
+[line]
+latch = { pin = 48, active = "high" }       # Power_Control: keeps the battery connected
+backlight = { pin = 13, active = "high" }
+amp_enable = { pin = 21, active = "high" }
+
+# On battery the board runs only while the power key is held, until the latch is on: it comes
+# first.
+[power]
+latch = "latch"
+up = [
+  { line = "latch", on = true },
+  { line = "amp_enable", on = false },
+]
+
+[screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+invert = true
+
+[input]
+touch = "touch"
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "xingzhi-metal"
+name = "Nologo Xingzhi Metal 1.54\""
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
