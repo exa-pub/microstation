@@ -37,6 +37,7 @@ fn every_board_reads_and_writes_out() {
             "es3c40p",
             "esp32-s3-box",
             "esp32-s3-box-3",
+            "p4-func-ev-v16",
             "rymcu-bigsmart",
             "s3-box-3-tt21100",
             "spotpear-tv",
@@ -103,6 +104,17 @@ fn caps_and_choices_follow_the_wiring() {
     ));
     assert!(fw.contains("($p:ident, i2s dma) => { $p.DMA_CH0 }"));
     assert!(fw.contains("($p:ident, key_power) => { $p.GPIO18 }"));
+}
+
+#[test]
+fn a_board_without_a_screen_has_no_ui_profile() {
+    let p4 = board("p4-func-ev-v16");
+    assert_eq!(p4.ui_profile().unwrap(), "none");
+    let c = p4.caps("p");
+    for want in ["chip: \"ESP32-P4\"", "width: 0", "psram_bytes: 33554432", "mic: false"] {
+        assert!(c.contains(want), "p4: {want}\n{c}");
+    }
+    assert!(p4.firmware().unwrap().contains("($p:ident, uart) => { $p.UART0 }"));
 }
 
 fn paper_with(from: &str, to: &str) -> Result<Board, String> {
@@ -241,4 +253,26 @@ fn an_adc_battery_has_no_backlight_yet() {
     let t = text("touch-lcd-1in54").replacen("[power]\n", "[power]\nbattery = { adc = 1, divider = 3 }\n", 1);
     let e = Board::parse(&t).err().unwrap();
     assert!(e.contains("an ADC battery with a backlight"), "{e}");
+}
+
+#[test]
+fn the_ui_profile_follows_the_glass_and_the_input_or_the_station() {
+    let touch = text("touch-lcd-1in83");
+    // a round glass
+    let round = touch
+        .replace("pixels = [240, 284]", "pixels = [240, 240]")
+        .replace("corner_radius = 40", "corner_radius = 120");
+    assert_eq!(Board::parse(&round).unwrap().ui_profile().unwrap(), "round");
+    // keys and no touch: compact, with the key class of the count
+    let keys = touch
+        .replace("touch = \"touch\"\n", "")
+        .replace("[part.touch]", "[part.touchpad]");
+    let b = Board::parse(&keys).unwrap();
+    assert_eq!(b.ui_profile().unwrap(), "compact");
+    assert!(b.caps("p").contains("keys: p::KeyClass::One"));
+    // the station names it
+    let named = touch.replace("[station]\n", "[station]\nui = \"round\"\n");
+    assert_eq!(Board::parse(&named).unwrap().ui_profile().unwrap(), "round");
+    let wrong = touch.replace("[station]\n", "[station]\nui = \"oval\"\n");
+    assert!(Board::parse(&wrong).is_err());
 }

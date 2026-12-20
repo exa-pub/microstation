@@ -48,7 +48,9 @@ MEMORY
      header. Setting this offset makes it simple to meet the flash cache MMU's
      constraint that (paddr % 64KB == vaddr % 64KB).)
   */
-  irom_seg ( RX )        : ORIGIN = 0x400D0020, len = 3M - 0x20
+  /* 0x400D0000..0x40400000: what the flash MMU maps for instructions (ESP-IDF's
+     iram0_2_seg, the IROM region of esp-metadata) */
+  irom_seg ( RX )        : ORIGIN = 0x400D0020, len = 0x330000 - 0x20
   drom_seg ( R )         : ORIGIN = 0x3F400020, len = 4M - 0x20
 
 

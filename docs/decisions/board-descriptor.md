@@ -8,7 +8,8 @@
   `firmware/src/assemble`. Static dispatch; unused drivers are not linked.
 - What data cannot say lives in `boards/<id>/quirks.rs` (the Core2's GPIO0, shared by the
   microphone's clock and the speaker's word select). Most boards should have none.
-- The UI profile follows the screen's and the input's class, never the board's id.
+- The UI profile follows the screen's and the input's class, never the board's id;
+  `[station] ui` names it where the class does not say it.
 - Host tests get every board's `BoardCaps` from `stationsim::boards`, generated the same way.
 
 ## Format
@@ -43,9 +44,10 @@ The runtime:
 - A GT911's INT holds its `addr`'s level through `up`, whose reset straps the address.
 
 **MicroStation's choices** are in `[station]`: the id, the name, the audio rates its drivers
-are set up for, the key roles, tuning measured on the board (codec levels, settle times).
+are set up for, the key roles, the UI profile where needed, tuning measured on the board
+(codec levels, settle times).
 The caps derive from both halves: a part of kind `rtc` gives `rtc: true`, three touch keys give
-`KeyClass::Abc`.
+`KeyClass::Abc`, one key without touch `KeyClass::One`.
 
 ## Why
 

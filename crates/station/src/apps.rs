@@ -675,8 +675,9 @@ pub fn board(caps: &crate::platform::BoardCaps, areas: uimodel::AppAreas) -> app
         caps: appsvc::Caps {
             keys: match caps.input.keys {
                 KeyClass::None => 0,
+                KeyClass::One => 1,
                 KeyClass::Two => 3,
-                KeyClass::Abc => 7,
+                KeyClass::Abc | KeyClass::Three | KeyClass::Knob => 7,
             },
             speaker: audio.speaker,
             mic: audio.mic,

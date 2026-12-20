@@ -20,6 +20,7 @@ when it changes, the record is rewritten.
 | [esp-hal-pinned.md](esp-hal-pinned.md) | esp-hal stays at 1.2.3 with rustc 1.97 |
 | [vendored-crates.md](vendored-crates.md) | which upstream crates we patch, and why |
 | [board-descriptor.md](board-descriptor.md) | boards as data, drivers as crates, quirks only where data cannot say it |
+| [ui-profiles.md](ui-profiles.md) | four UI profiles by screen and input; compact and round share one focus state machine |
 | [image-size.md](image-size.md) | opt-levels, IRAM placement, flash limits |
 | [wasm-runtime.md](wasm-runtime.md) | apps run in wasmi, interpreted, validated on the device |
 | [wake-word-training-data.md](wake-word-training-data.md) | the wake word's training data and its licences |

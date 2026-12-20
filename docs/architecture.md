@@ -12,17 +12,18 @@ From the bottom up; a crate depends only on crates in rows above its own.
 | SoC | `firmware/vendor` (esp-hal, the radio), `firmware/netrun` |
 | Chip drivers | `drivers/<function>/<chip>`: one crate per chip family, over `embedded-hal`, no board knowledge |
 | Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
-| UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`) |
-| UI profiles | `ui/touch-rect`, `ui/epaper`: screens for a class of screen and input |
+| UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`), `uifocus` (the state machine and widgets of the focus-driven profiles) |
+| UI profiles | `ui/touch-rect`, `ui/epaper`, `ui/compact`, `ui/round`: screens for a class of screen and input |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |
 | Product core | `station`: the tasks, the flows, the `platform` traits, the `BoardCaps` type; wires the rows above but the UI profiles |
 | Boards | `boards/<id>/board.toml` (data), `quirks.rs` where data cannot say it |
 | Board runtime | `firmware` (`src/assemble`: the board built from its descriptor; the binary) |
-| Host only | `stationsim` (the station with a mock platform, every board's caps and both UI profiles, in virtual time), `tools/boarddesc` (reads descriptors) |
+| Host only | `stationsim` (the station with a mock platform, every board's caps and every UI profile, in virtual time), `tools/boarddesc` (reads descriptors) |
 
 The contract and the toolkit are shared; a UI profile assembles screens from them for one
 class of screen and input. The firmware picks the profile from the board's screen and input
-class at compile time (`Platform::Frontend`). `station` speaks only the contract.
+class at compile time (`Platform::Frontend`), or the board names it
+([profiles](decisions/ui-profiles.md)). `station` speaks only the contract.
 
 `firmware` sits at both ends: it implements `station::platform` on the hardware and starts
 `station`'s tasks. Host tools (`tools/`) and the SDK (`sdk/`) are outside the image.
@@ -30,7 +31,8 @@ class at compile time (`Platform::Frontend`). `station` speaks only the contract
 ## Boards
 
 Each board has one id, `BoardCaps.id`: the model and its hardware revision, `core2-v13`
-(M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2). A later
+(M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2);
+`p4-func-ev-v16` (ESP32-P4X-Function-EV-Board) builds only a bring-up image. A later
 revision that needs other code gets its own id. The id names everything of the board: the
 cargo feature `board-<id>`, the directory `boards/<id>/`, the build argument, the update
 packages and release files, and what apps see. People read the board's name (`BoardCaps.name`).

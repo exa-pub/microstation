@@ -2,7 +2,7 @@
 name = "stationsim"
 version = "0.1.0"
 edition = "2021"
-description = "MicroStation on the host: virtual time, a mock platform and both boards' screens"
+description = "MicroStation on the host: virtual time, a mock platform and every UI profile"
 license = "MIT"
 
 [dependencies]
@@ -12,6 +12,8 @@ uimodel = { path = "../uimodel" }
 uikit = { path = "../uikit" }
 ui-touch-rect = { path = "../../ui/touch-rect" }
 ui-epaper = { path = "../../ui/epaper" }
+ui-compact = { path = "../../ui/compact" }
+ui-round = { path = "../../ui/round" }
 sonic = { path = "../sonic", default-features = false, features = ["std"] }
 # (the mock connections are offloadable as the firmware's are)
 grokvoice = { path = "../grokvoice", default-features = false }

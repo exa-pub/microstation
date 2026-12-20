@@ -204,7 +204,13 @@ fn input_text(caps: &BoardCaps) -> String {
     let keys = match caps.input.keys {
         KeyClass::None => "no keys",
         KeyClass::Abc => "three keys A, B, C below the screen",
-        KeyClass::Two => "two keys: A up, B down; twice quickly: A back, B select; hold A: home",
+        KeyClass::Two if caps.screen.color == ColorClass::Mono => {
+            "two keys: A up, B down; twice quickly: A back, B select; hold A: home"
+        }
+        KeyClass::Two => "two keys: A next, B select; A twice quickly: back; hold A: home",
+        KeyClass::One => "one key A: press for next, twice quickly to select; hold: home",
+        KeyClass::Three => "three keys: A next, B select, C back; hold A: home",
+        KeyClass::Knob => "a knob: turn for next or previous, push to select, twice to go back; hold: home",
     };
     if caps.input.touch {
         format!(

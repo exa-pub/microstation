@@ -1,0 +1,14 @@
+[package]
+name = "uifocus"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation: the state machine of the focus-driven UI profiles (compact, round): what the backend said, where the user is, and what keys, a knob or a tap on an item do (no_std + alloc)"
+license = "MIT"
+
+[features]
+# the sample screens both profiles' snapshot tests and contact sheets are made of
+scenes = []
+
+[dependencies]
+uimodel = { path = "../uimodel" }
+uikit = { path = "../uikit" }

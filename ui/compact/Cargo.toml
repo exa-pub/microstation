@@ -1,0 +1,23 @@
+[package]
+name = "ui-compact"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation UI profile for a small colour screen without touch, driven by one to three keys: its screens, laid out for the screen's size from the focus profiles' shared state machine (no_std + alloc)"
+license = "MIT"
+
+[dependencies]
+uimodel = { path = "../../crates/uimodel" }
+uikit = { path = "../../crates/uikit" }
+uifocus = { path = "../../crates/uifocus" }
+embedded-graphics-core = "0.4"
+
+[dev-dependencies]
+uifocus = { path = "../../crates/uifocus", features = ["scenes"] }
+png = "0.17"
+
+# The snapshot harness wants optimised code even in `cargo test` (profiles only apply at a
+# workspace root; copy when joining one).
+[profile.dev]
+opt-level = 1
+[profile.test]
+opt-level = 2
