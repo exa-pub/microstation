@@ -1,0 +1,142 @@
+# CHD ESP32-S3-BOX (2.8"): a 320 × 240 ST7789 (not IPS) on SPI, an FT5x06, an ES8311 with an
+# amplifier, an ES7210. Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/chd/chd-esp32s3-box` (config.h, chd_esp32s3_box_board.cc),
+# m5emu's `devices/chd/src/esp32_s3_box`. No schematic is published. Emulator-verified only.
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "CHD"
+title = "CHD ESP32-S3-BOX (2.8\")"
+m5emu = "chd-esp32-s3-box"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 7
+mosi = 6
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 8
+scl = 18
+khz = 400
+
+# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 2
+bclk = 17
+ws = 45
+dout = 15                                   # to the ES8311
+din = 16                                    # from the ES7210's SDOUT1 (TDM)
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+# no reset line (xiaozhi: GPIO_NUM_NC)
+[part.lcd]
+chip = "st7789"
+bus = "spi"
+cs = 5
+dc = 4
+
+# polled: no interrupt or reset line (xiaozhi probes a GT911 at 0x5D if the FT5x06 is absent)
+[part.touch]
+chip = "ft5x06"
+bus = "i2c"
+addr = 0x38
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+
+# MIC1, MIC2: the microphones; MIC3: the speaker's signal (xiaozhi sets AUDIO_INPUT_REFERENCE and
+# takes it from TDM slot 1; unverified without a schematic)
+[part.adc]
+chip = "es7210"
+bus = "i2c"
+addr = 0x40
+i2s = "i2s"
+inputs = ["mic", "mic", "ref", "none"]
+
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+
+[line]
+backlight = { pin = 47, active = "high" }
+amp_enable = { pin = 46, active = "high" }
+
+[power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+[screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+# the 240 × 320 glass mounted landscape (xiaozhi: X and Y exchanged, X mirrored)
+swap_xy = true
+mirror_x = true
+
+# the touch panel's axes are the glass's portrait ones (xiaozhi's touch flags, landscape mode)
+[input]
+touch = "touch"
+touch_area = [240, 320]
+touch_swap_xy = true
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "chd-box-2in8"
+name = "CHD ESP32-S3-BOX (2.8\")"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30

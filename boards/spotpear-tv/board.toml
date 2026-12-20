@@ -1,0 +1,143 @@
+# Spotpear ESP32-S3 3.5" LCD TV (ESP32S3-MAX35-TV): a 480 × 320 ST7796S (IPS) on SPI, a GT911,
+# an ES8311 with an NS4150B, an ES7210 with two microphones. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: Spotpear's schematic `ESP32S3-3.5inch-AI-1.pdf`, the factory firmware (MADCTL E8h),
+# RealDeco's ESPHome `spotpear-tv_hw.yaml`, m5emu's `devices/spotpear/src/tv`.
+# Emulator-verified only. Not used: the camera (OV5640 at 0x3C), the microSD slot, the battery's
+# ADC (GPIO6). The panel's and the touch panel's resets are RC circuits; GPIO43 (the amplifier)
+# is U0TXD's pin: the console is on USB.
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Spotpear"
+title = "Spotpear ESP32-S3 3.5\" LCD TV"
+m5emu = "spotpear-tv"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 46
+mosi = 48
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 15
+scl = 14
+khz = 400
+
+# one port for both directions: MCLK, BCLK and LRCK to the ES8311 and the ES7210
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 16
+bclk = 9
+ws = 45
+dout = 8                                    # to the ES8311
+din = 10                                    # from the ES7210's SDOUT1 (TDM)
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+[part.lcd]
+chip = "st7796"
+bus = "spi"
+cs = 5
+dc = 47
+
+# polled: INT and RST reach only its connector; it comes up at 0x5D
+[part.touch]
+chip = "gt911"
+bus = "i2c"
+addr = 0x5d
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's OUTP through the AEC divider (R44, C106)
+[part.adc]
+chip = "es7210"
+bus = "i2c"
+addr = 0x40
+i2s = "i2s"
+inputs = ["mic", "mic", "ref", "none"]
+
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+
+[line]
+backlight = { pin = 42, active = "low" }    # the gate of a P-MOSFET (APM2307)
+amp_enable = { pin = 43, active = "high" }
+
+[power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+# The portrait glass mounted landscape and half a turn (MADCTL E8h: MX, MY, MV, BGR), IPS.
+[screen]
+part = "lcd"
+pixels = [480, 320]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+swap_xy = true
+mirror_x = true
+mirror_y = true
+bgr = true
+invert = true
+
+[input]
+touch = "touch"
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "spotpear-tv"
+name = "Spotpear ESP32-S3 3.5\" LCD TV"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30

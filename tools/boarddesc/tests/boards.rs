@@ -23,10 +23,17 @@ fn every_board_reads_and_writes_out() {
     assert_eq!(
         ids,
         [
+            "assistcore-2in0",
+            "chd-box-2in8",
+            "chd-box-3in5",
             "core2-v11",
             "core2-v13",
             "epaper-1in54-v2",
+            "esp32-s3-box",
             "esp32-s3-box-3",
+            "rymcu-bigsmart",
+            "s3-box-3-tt21100",
+            "spotpear-tv",
             "touch-lcd-1in83"
         ]
     );
@@ -200,3 +207,5 @@ fn lines_on_an_expander() {
     let e = Board::parse(&t.replacen("at = \"io.p1\"", "at = \"io.p9\"", 1)).err().unwrap();
     assert!(e.contains("p0..p7"), "{e}");
 }
+
+

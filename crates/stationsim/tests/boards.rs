@@ -5,7 +5,7 @@ use stationsim::boards::{
 
 #[test]
 fn presets_map_to_the_ui_presets() {
-    assert_eq!(ALL.len(), 5);
+    assert_eq!(ALL.len(), 12);
     assert_eq!(CORE2_V13.screen_desc(), uimodel::ScreenDesc::CORE2_V13);
     assert_eq!(EPAPER_1IN54_V2.screen_desc(), uimodel::ScreenDesc::EPAPER_1IN54_V2);
     // full duplex needs the reference for the echo control: without it, turns

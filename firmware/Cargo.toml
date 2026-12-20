@@ -26,6 +26,20 @@ board-core2-v11 = ["chip-esp32"]
 board-esp32-s3-box-3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Waveshare ESP32-S3-Touch-LCD-1.83 (ESP32-S3). Emulator-verified only.
 board-touch-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-S3-BOX (ESP32-S3). Emulator-verified only.
+board-esp32-s3-box = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-S3-BOX-3 with the TT21100 touch panel (ESP32-S3). Emulator-verified only.
+board-s3-box-3-tt21100 = ["chip-esp32s3", "audiokit/ram-hot"]
+# CHD ESP32-S3-BOX (2.8") (ESP32-S3). Emulator-verified only.
+board-chd-box-2in8 = ["chip-esp32s3", "audiokit/ram-hot"]
+# CHD ESP32-S3-BOX (3.5") (ESP32-S3). Emulator-verified only.
+board-chd-box-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Assistant Core 2.0" Touch (ESP32-S3). Emulator-verified only.
+board-assistcore-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
+# RYMCU BigSmart (ESP32-S3). Emulator-verified only.
+board-rymcu-bigsmart = ["chip-esp32s3", "audiokit/ram-hot"]
+# Spotpear ESP32-S3 3.5" LCD TV (ESP32-S3). Emulator-verified only.
+board-spotpear-tv = ["chip-esp32s3", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.

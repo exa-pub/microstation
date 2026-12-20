@@ -28,7 +28,9 @@ pub const MAX_SEGMENTS: u8 = 16;
 pub fn chip_of_board(board: &str) -> Option<u16> {
     match board {
         "core2-v13" | "core2-v11" => Some(CHIP_ESP32),
-        "epaper-1in54-v2" | "esp32-s3-box-3" | "touch-lcd-1in83" => Some(CHIP_ESP32S3),
+        "epaper-1in54-v2" | "esp32-s3-box-3" | "touch-lcd-1in83" | "esp32-s3-box"
+        | "s3-box-3-tt21100" | "chd-box-2in8" | "chd-box-3in5" | "assistcore-2in0"
+        | "rymcu-bigsmart" | "spotpear-tv" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }
