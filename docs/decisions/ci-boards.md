@@ -35,3 +35,4 @@
 - Built in CI from the pinned commit of `tools/ci/m5emu.sh` with the patches beside it,
   the mask ROMs built in; cached by the script's hash. The pin moves when a board needs a
   newer m5emu.
+
