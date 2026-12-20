@@ -43,7 +43,9 @@ def build(id, soc):
     env = dict(os.environ, OUT=os.path.join(OUT, f"{id}.bin"))
     env.setdefault("CARGO_TARGET_DIR", os.path.join(OUT, f"fw-{soc}"))
     t0 = time.time()
-    subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id, "--features", "bringup"],
+    # (the P4's image is the bare bring-up image already: firmware/README.md)
+    extra = [] if soc == "esp32p4" else ["--features", "bringup"]
+    subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id] + extra,
                    env=env, check=True, stdout=subprocess.DEVNULL)
     return time.time() - t0
 
@@ -131,8 +133,10 @@ def run(id, image):
         out.append(f"boot: {m.group(1)} up at {m.group(2)} ms")
     else:
         errs.append("no boot line")
-    # ---- I2C: every part with an address on the I2C bus answered
-    want = {v["address"] for v in parts.values() if v.get("bus") == "i2c" and "address" in v}
+    # ---- I2C: every part with an address on the I2C bus answered (the bare image of a chip
+    # without the station's radio drives none)
+    bare = soc == "esp32p4"
+    want = {v["address"] for v in parts.values() if v.get("bus") == "i2c" and "address" in v and not bare}
     # (`--debug i2c`: every start condition; an address nobody holds is "(no device)")
     acked = {int(a, 16) for a in re.findall(r"\[i2c\] start addr 0x([0-9a-f]{2}) [RW] \(pins", report)}
     missing = sorted(want - acked)
