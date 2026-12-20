@@ -1,132 +1,67 @@
 //! A board's descriptor, `boards/<id>/board.toml`: parsed, checked, and written out as Rust.
 //!
-//! Two halves (docs/decisions/board-descriptor.md): the *wiring* (SoC, buses, parts, lines,
-//! power-up, screen, input, audio, console) says what the board is and knows nothing of
-//! MicroStation; `[station]` holds the firmware's choices for it. [`Board::caps`] writes the
-//! `BoardCaps` the station sees, [`Board::firmware`] the constants and macros the firmware's
-//! board runtime is built from, [`Board::cfgs`] the cfg flags that pick its drivers.
+//! Two halves (docs/decisions/board-descriptor.md): the *wiring* (`[chip]`, `[wiring]`: m5emu's
+//! schema, [`format`]) says what the board is and knows nothing of MicroStation; `[station]`
+//! holds the firmware's choices for it. [`Board::caps`] writes the `BoardCaps` the station sees,
+//! [`Board::firmware`] the constants and macros the firmware's board runtime is built from,
+//! [`Board::cfgs`] the cfg flags that pick its drivers.
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Deserialize;
 
-// ------------------------------------------------------------------------------------------
-// The format
+pub mod format;
 
-/// The whole descriptor.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+pub use format::{Chip, Meta};
+
+// ------------------------------------------------------------------------------------------
+// The board as the generator reads it (`format` makes it from the file)
+
+/// A board: its wiring with the station's choices laid on it.
+#[derive(Debug)]
 pub struct Board {
     pub board: Meta,
     pub chip: Chip,
-    #[serde(default)]
+    /// The buses as the firmware runs them, the console's included.
     pub bus: BTreeMap<String, Bus>,
     /// GPIO number → the bus pins that share it (`"bus.pin"`).
-    #[serde(default)]
     pub shared_pins: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
     pub part: BTreeMap<String, Part>,
-    #[serde(default)]
+    /// The named lines the firmware can switch.
     pub line: BTreeMap<String, Line>,
-    #[serde(default)]
+    /// SoC pins the board drives: (GPIO, what).
+    pub driven: Vec<(u8, String)>,
     pub power: Power,
     pub screen: Option<Screen>,
-    #[serde(default)]
     pub input: Input,
-    #[serde(default)]
     pub audio: Audio,
-    #[serde(default)]
     pub console: Console,
     pub station: Station,
+    /// The wiring as written.
+    pub wiring: format::Wiring,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Meta {
-    pub vendor: String,
-    pub title: String,
-    /// The device's id in m5emu's catalog.
-    pub m5emu: Option<String>,
-}
-
-/// m5emu's `chip` table.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Chip {
-    pub soc: String,
-    pub package: String,
-    pub module: Option<String>,
-    pub flash_mb: u32,
-    #[serde(default)]
-    pub psram_mb: u32,
-    pub psram: Option<String>,
-}
-
-/// A bus and its pins. Which fields a kind has: i2c `sda scl khz`, spi `sck mosi miso mhz`,
-/// i2s `mode mclk bclk ws dout din clk`, uart `tx rx`, sdmmc `width clk cmd d0`,
-/// usb-serial-jtag `dm dp`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A bus: its peripheral, clock and pins (name, GPIO, driven by the SoC).
+#[derive(Debug)]
 pub struct Bus {
     pub kind: String,
     pub port: Option<u8>,
-    pub mode: Option<String>,
     pub khz: Option<u32>,
     pub mhz: Option<u32>,
-    pub width: Option<u8>,
-    pub sda: Option<u8>,
-    pub scl: Option<u8>,
-    pub sck: Option<u8>,
-    pub mosi: Option<u8>,
-    pub miso: Option<u8>,
-    pub mclk: Option<u8>,
-    pub bclk: Option<u8>,
-    pub ws: Option<u8>,
-    pub dout: Option<u8>,
-    pub din: Option<u8>,
-    pub clk: Option<u8>,
-    pub cmd: Option<u8>,
-    pub d0: Option<u8>,
-    pub tx: Option<u8>,
-    pub rx: Option<u8>,
-    pub dm: Option<u8>,
-    pub dp: Option<u8>,
+    pub pins: Vec<(&'static str, u8, bool)>,
 }
 
 impl Bus {
-    /// (name, GPIO, driven by the SoC) of every pin.
     fn pins(&self) -> Vec<(&'static str, u8, bool)> {
-        let all = [
-            ("sda", self.sda, true),
-            ("scl", self.scl, true),
-            ("sck", self.sck, true),
-            ("mosi", self.mosi, true),
-            ("miso", self.miso, false),
-            ("mclk", self.mclk, true),
-            ("bclk", self.bclk, true),
-            ("ws", self.ws, true),
-            ("dout", self.dout, true),
-            ("din", self.din, false),
-            ("clk", self.clk, true),
-            ("cmd", self.cmd, true),
-            ("d0", self.d0, true),
-            ("tx", self.tx, true),
-            ("rx", self.rx, false),
-            ("dm", self.dm, true),
-            ("dp", self.dp, true),
-        ];
-        all.into_iter()
-            .filter_map(|(n, p, o)| p.map(|p| (n, p, o)))
-            .collect()
+        self.pins.clone()
     }
 }
 
 /// A chip on the board.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct Part {
-    /// The chip's id, as m5emu names it (`axp192`, `es8311`).
+    /// m5emu's model (`axp192`, `es8311`); empty for a part the firmware has no model of.
     pub chip: String,
     pub bus: Option<String>,
     pub addr: Option<u8>,
@@ -139,59 +74,53 @@ pub struct Part {
     pub busy: Option<LineRef>,
     pub supply: Option<LineRef>,
     pub enable: Option<LineRef>,
+    pub backlight: Option<LineRef>,
     /// An ADC's inputs MIC1.. in order: `mic`, `ref` (the speaker's signal) or `none`.
-    #[serde(default)]
     pub inputs: Vec<String>,
 }
 
-/// A line by name (`[line]`) or a GPIO given in place.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+/// A part's line: a named line, a SoC pin of its own, or one the firmware cannot switch.
+#[derive(Debug)]
 pub enum LineRef {
     Named(String),
     Pin(PinLine),
+    Unusable(String),
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct PinLine {
     pub pin: u8,
-    pub active: String,
-    pub pull: Option<String>,
+    pub high: bool,
+    pub pull_up: bool,
 }
 
 /// A named line: a GPIO of the SoC (`pin`) or a pin of a part (`at = "part.pin"`).
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct Line {
     pub pin: Option<u8>,
     pub at: Option<String>,
-    /// The level that means "on": `high` (default) or `low`.
-    pub active: Option<String>,
+    /// The level that asserts it.
+    pub high: bool,
     /// A regulated rail's range in millivolts (a backlight).
     pub mv: Option<[u16; 2]>,
 }
 
 impl Line {
     fn active_high(&self) -> bool {
-        self.active.as_deref() != Some("low")
+        self.high
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct Power {
     pub pmic: Option<String>,
-    #[serde(default)]
     pub keep_on: Vec<String>,
     pub latch: Option<String>,
     pub battery: Option<Battery>,
-    #[serde(default)]
     pub up: Vec<PowerStep>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub enum Battery {
     /// A part measures it (a PMIC).
     Part(String),
@@ -200,7 +129,7 @@ pub enum Battery {
 }
 
 /// One step of the power-up sequence.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum PowerStep {
     Write {
@@ -223,65 +152,51 @@ pub enum PowerStep {
     },
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct Screen {
     pub part: String,
     pub pixels: [u16; 2],
     pub color: String,
     pub refresh: String,
+    /// The named line of the screen part's backlight.
     pub backlight: Option<String>,
-    #[serde(default)]
     pub corner_radius: u16,
     /// A DCS panel: the picture's first column and row in the controller's RAM.
-    #[serde(default)]
     pub offset: [u16; 2],
     /// A DCS panel's mounting (MADCTL MV, MX, MY) and colour filter order (BGR).
-    #[serde(default)]
     pub swap_xy: bool,
-    #[serde(default)]
     pub mirror_x: bool,
-    #[serde(default)]
     pub mirror_y: bool,
-    #[serde(default)]
     pub bgr: bool,
     /// INVON: normally-black (IPS) glass.
-    #[serde(default)]
     pub invert: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct Input {
     pub touch: Option<String>,
     /// The touch chip's range in its own axes (default: the screen's).
     pub touch_area: Option<[u16; 2]>,
     /// From the chip's axes to the screen's: mirror, then swap, then scale to `touch_size`
     /// (default: the area, swapped).
-    #[serde(default)]
     pub touch_mirror_x: bool,
-    #[serde(default)]
     pub touch_mirror_y: bool,
-    #[serde(default)]
     pub touch_swap_xy: bool,
     pub touch_size: Option<[u16; 2]>,
-    #[serde(default)]
     pub touch_keys: Vec<String>,
-    #[serde(default)]
+    /// Keys on SoC pins.
     pub keys: Vec<Key>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct Key {
     pub id: String,
     pub pin: u8,
-    pub active: String,
-    pub pull: Option<String>,
+    /// Driven high while held (else: to ground, with the SoC's pull-up).
+    pub high: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct Audio {
     pub codec: Option<String>,
     pub mic: Option<String>,
@@ -298,16 +213,14 @@ pub struct Audio {
     pub ref_slot: Option<u8>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct Console {
     pub uart: Option<String>,
     pub usb: Option<String>,
 }
 
 /// MicroStation's choices for the board.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct Station {
     pub id: String,
     pub name: String,
@@ -342,8 +255,7 @@ pub struct CodecTuning {
 
 /// A microphone ADC's gains (dB): the microphone's, for a loud source (the sound modem), and
 /// the speaker's signal on a reference input.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub struct AdcTuning {
     pub mic_db: u8,
     pub mic_loud_db: u8,
@@ -371,7 +283,7 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         "es8311" => "codec",
         "es7210" => "adc",
         "ns4168" | "ns4150b" => "amp",
-        "spm1423" => "pdm-mic",
+        "microphone" => "pdm-mic",
         "shtc3" => "env",
         "ina3221" => "monitor",
         "eta6098" => "charger",
@@ -469,7 +381,8 @@ impl Board {
     }
 
     pub fn parse(text: &str) -> Result<Board, String> {
-        let b: Board = toml::from_str(text).map_err(|e| e.to_string())?;
+        let f: format::File = toml::from_str(text).map_err(|e| e.to_string())?;
+        let b = f.into_board()?;
         b.check()?;
         Ok(b)
     }
@@ -526,8 +439,11 @@ impl Board {
         for key in &self.input.keys {
             out.push((key.pin, format!("key.{}", key.id), false));
         }
-        if let Some(Battery::Adc { adc, .. }) = &self.power.battery {
-            out.push((*adc, "battery.adc".into(), false));
+        if let Some(b) = &self.wiring.battery {
+            out.push((b.pin, "battery".into(), false));
+        }
+        for (gpio, what) in &self.driven {
+            out.push((*gpio, format!("input.{what}"), false));
         }
         out
     }
@@ -561,7 +477,7 @@ impl Board {
                 users.sort();
                 if shared != users {
                     return Err(format!(
-                        "GPIO{gpio} used by {users:?}: list them in [shared_pins] if they share it"
+                        "GPIO{gpio} used by {users:?}"
                     ));
                 }
             }
@@ -569,8 +485,6 @@ impl Board {
         // ---- names resolve, chips are known, one address per bus
         let mut addrs: BTreeMap<(&str, u8), &str> = BTreeMap::new();
         for (name, part) in &self.part {
-            chip_kind(&part.chip)
-                .ok_or_else(|| format!("part.{name}: unknown chip {:?}", part.chip))?;
             for bus in [&part.bus, &part.i2s].into_iter().flatten() {
                 if !self.bus.contains_key(bus) {
                     return Err(format!("part.{name}: no bus {bus:?}"));
@@ -676,10 +590,9 @@ impl Board {
                 continue;
             }
             if part.chip != "es7210" || part.inputs.len() > 4 {
-                return Err(format!("part.{name}: inputs: MIC1..MIC4 of an es7210"));
-            }
-            if let Some(bad) = part.inputs.iter().find(|i| !["mic", "ref", "none"].contains(&i.as_str())) {
-                return Err(format!("part.{name}: input {bad:?}: mic, ref or none"));
+                return Err(format!(
+                    "part.{name}: echo_inputs, station.adc.mic_inputs: MIC1..MIC4 of an es7210"
+                ));
             }
             if self.audio.mic.as_ref() == Some(name) && self.audio.echo_ref.as_deref() == Some("board-loopback") {
                 // the ES7210's slots: TDM carries MIC1, MIC3, MIC2, MIC4; I2S MIC1 and MIC2
@@ -953,6 +866,7 @@ impl Board {
         match r {
             LineRef::Pin(p) => Some(p.pin),
             LineRef::Named(n) => self.line.get(n).and_then(|l| l.pin),
+            LineRef::Unusable(_) => None,
         }
     }
 
@@ -1391,21 +1305,17 @@ impl Board {
             ] {
                 if let Some(LineRef::Pin(p)) = r {
                     let up = format!("{}_{}", name.to_uppercase(), pin.to_uppercase());
-                    let _ = writeln!(w, "pub const {up}_ACTIVE_HIGH: bool = {};\npub const {up}_PULL_UP: bool = {};", p.active != "low", p.pull.as_deref() == Some("up"));
+                    let _ = writeln!(w, "pub const {up}_ACTIVE_HIGH: bool = {};\npub const {up}_PULL_UP: bool = {};", p.high, p.pull_up);
                 }
             }
         }
         if let Some(k) = &self.station.keys {
             for (role, id) in [("NAV", &k.nav), ("POWER", &k.power)] {
                 let key = self.input.keys.iter().find(|key| &key.id == id).unwrap();
-                if key.active != "low" {
+                if key.high {
                     return Err(format!("input.keys: {id:?} is active high: the firmware reads keys as low = pressed"));
                 }
-                let _ = writeln!(
-                    w,
-                    "pub const KEY_{role}_PULL_UP: bool = {};",
-                    key.pull.as_deref() == Some("up")
-                );
+                let _ = writeln!(w, "pub const KEY_{role}_PULL_UP: bool = true;");
             }
         }
         // ---- audio: the captured frame and the station's tuning
@@ -1585,6 +1495,7 @@ impl Board {
             });
             match r {
                 Some(LineRef::Named(n)) => out.push((role, Some(n))),
+                Some(LineRef::Unusable(e)) => return Err(format!("audio: the {role} line: {e}")),
                 Some(LineRef::Pin(_)) => {
                     return Err(format!("audio: the {role} line must be a named [line]"))
                 }

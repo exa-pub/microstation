@@ -1,0 +1,923 @@
+//! The file: `boards/<id>/board.toml` as written, and how it becomes the [`Board`] the
+//! generator reads.
+//!
+//! The wiring half (`[chip]`, `[wiring]`) has m5emu's schema (its `docs/wiring.md`): the keys
+//! the firmware reads, with m5emu's names and line syntax, so that `tools/boarddesc/m5emu.py
+//! import` can write it from `m5emu --wiring`. `[station]` holds MicroStation's choices.
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+use crate::{
+    chip_kind, line_host, Audio, Battery, Board, Bus, Console, Input, Key, Line as Named, LineRef,
+    Part, PinLine, Power, Screen, Station,
+};
+
+/// The whole file.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    pub board: Meta,
+    pub chip: Chip,
+    #[serde(default)]
+    pub wiring: Wiring,
+    pub station: StationFile,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Meta {
+    pub vendor: String,
+    pub title: String,
+    /// The device's id in m5emu's catalog.
+    pub m5emu: Option<String>,
+    /// The touch panel's range (m5emu's look `touch`): what a touch part without `size` reports.
+    pub touch: Option<[u16; 2]>,
+}
+
+/// m5emu's `chip` table.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chip {
+    pub soc: String,
+    pub package: String,
+    pub module: Option<String>,
+    pub flash_mb: u32,
+    #[serde(default)]
+    pub psram_mb: u32,
+    pub psram: Option<String>,
+}
+
+/// m5emu's `wiring`, the keys the firmware reads.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wiring {
+    #[serde(default)]
+    pub bus: Vec<WBus>,
+    #[serde(default)]
+    pub part: Vec<WPart>,
+    #[serde(default)]
+    pub lines: BTreeMap<String, Line>,
+    #[serde(default)]
+    pub key: Vec<WKey>,
+    /// Levels the board drives into SoC pins (an RTC's INT): pins the firmware leaves alone.
+    #[serde(default)]
+    pub input: Vec<WInput>,
+    pub battery: Option<WBattery>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WBus {
+    pub id: String,
+    pub kind: String,
+    pub sda: Option<u8>,
+    pub scl: Option<u8>,
+    pub sclk: Option<u8>,
+    pub mosi: Option<u8>,
+    pub miso: Option<u8>,
+    pub mclk: Option<u8>,
+    pub bclk: Option<u8>,
+    pub ws: Option<u8>,
+    pub dout: Option<u8>,
+    pub din: Option<u8>,
+    pub tx: Option<u8>,
+    pub rx: Option<u8>,
+    pub clk: Option<u8>,
+    pub cmd: Option<u8>,
+    /// sdmmc DAT0..3 (255: not wired).
+    #[serde(default)]
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WPart {
+    pub id: String,
+    /// m5emu's model (`axp192`, `es8311`; `microphone` for a PDM microphone).
+    pub chip: Option<String>,
+    /// The part on the board where `chip` is a generic model (`spm1423`).
+    pub part: Option<String>,
+    pub variant: Option<String>,
+    /// A part m5emu writes in Rust (a flip-flop): the firmware has nothing to do with it.
+    pub hook: Option<String>,
+    pub bus: Option<String>,
+    pub address: Option<u8>,
+    /// A chip that takes one of several addresses (a GT911: by INT during its reset).
+    #[serde(default)]
+    pub addresses: Vec<u8>,
+    pub cs: Option<Line>,
+    pub dc: Option<u8>,
+    pub busy: Option<u8>,
+    pub int: Option<u8>,
+    pub reset: Option<Line>,
+    pub supply: Option<Line>,
+    pub enable: Option<Line>,
+    pub backlight: Option<Line>,
+    pub i2s: Option<String>,
+    pub din: Option<u8>,
+    pub dout: Option<u8>,
+    /// An analog stage after another part (an amplifier after the codec).
+    pub after: Option<String>,
+    /// An ADC whose inputs `echo_inputs` (from 1) hear part `echo_of`'s output.
+    pub echo_of: Option<String>,
+    #[serde(default)]
+    pub echo_inputs: Vec<u8>,
+    pub channel: Option<String>,
+    /// A touch panel's range in its own axes, and how it is mounted.
+    pub size: Option<[u16; 2]>,
+    pub mount: Option<Mount>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    #[serde(default)]
+    pub swap_xy: bool,
+    #[serde(default)]
+    pub mirror_x: bool,
+    #[serde(default)]
+    pub mirror_y: bool,
+}
+
+/// A line: a SoC pin (a number), a named line or a source (`gpioN`, `high`, `low`,
+/// `<part>.<output>`), or a table.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Line {
+    Pin(u8),
+    Name(String),
+    Spec(LineSpec),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineSpec {
+    pub from: Option<String>,
+    /// The level that asserts it (default high); a rail is high while on.
+    pub active: Option<Level>,
+    /// The level while nothing drives it.
+    pub pull: Option<Level>,
+    /// Asserted while all of these are.
+    #[serde(default)]
+    pub all: Vec<Line>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    #[serde(alias = "up")]
+    High,
+    #[serde(alias = "down")]
+    Low,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WKey {
+    pub id: String,
+    /// Between the pin and ground, or `active = "high"`: driven high while held.
+    pub pin: Option<u8>,
+    pub active: Option<Level>,
+    pub touch_key: Option<u8>,
+    pub hook: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WInput {
+    pub to: String,
+    pub from: Line,
+}
+
+/// A cell's voltage on an ADC pad: the pad's share of it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WBattery {
+    pub pin: u8,
+    pub ratio: f32,
+}
+
+// ------------------------------------------------------------------------------------------
+// MicroStation's half
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationFile {
+    pub id: String,
+    pub name: String,
+    pub mic_rates: Vec<u32>,
+    pub speaker_rates: Vec<u32>,
+    /// `uart` (UART0 on the SoC's default pins) or `usb-serial-jtag`.
+    pub console: Option<String>,
+    pub keys: Option<crate::KeyRoles>,
+    pub power_off_ms: Option<u32>,
+    /// The UI profile, where the screen's and the input's class do not say it.
+    pub ui: Option<String>,
+    /// How the firmware runs each bus: its peripheral and clock.
+    #[serde(default)]
+    pub bus: BTreeMap<String, BusUse>,
+    #[serde(default)]
+    pub power: PowerFile,
+    pub screen: Option<ScreenFile>,
+    #[serde(default)]
+    pub input: InputFile,
+    #[serde(default)]
+    pub audio: AudioFile,
+    pub codec: Option<crate::CodecTuning>,
+    pub adc: Option<AdcFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BusUse {
+    pub port: Option<u8>,
+    pub khz: Option<u32>,
+    pub mhz: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PowerFile {
+    pub pmic: Option<String>,
+    #[serde(default)]
+    pub keep_on: Vec<String>,
+    pub latch: Option<String>,
+    /// `pmic` (its gauge) or `adc` (the wiring's `battery`).
+    pub battery: Option<String>,
+    #[serde(default)]
+    pub up: Vec<crate::PowerStep>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenFile {
+    pub part: String,
+    pub pixels: [u16; 2],
+    pub color: String,
+    pub refresh: String,
+    #[serde(default)]
+    pub corner_radius: u16,
+    #[serde(default)]
+    pub offset: [u16; 2],
+    #[serde(default)]
+    pub swap_xy: bool,
+    #[serde(default)]
+    pub mirror_x: bool,
+    #[serde(default)]
+    pub mirror_y: bool,
+    #[serde(default)]
+    pub bgr: bool,
+    #[serde(default)]
+    pub invert: bool,
+    /// A backlight on a PMIC rail: the voltages the firmware dims it across (mV).
+    pub backlight_mv: Option<[u16; 2]>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputFile {
+    pub touch: Option<String>,
+    pub touch_size: Option<[u16; 2]>,
+    #[serde(default)]
+    pub touch_keys: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioFile {
+    pub codec: Option<String>,
+    pub mic: Option<String>,
+    pub speaker: Option<String>,
+    pub duplex: Option<String>,
+    pub echo_ref: Option<String>,
+    pub tdm: Option<u8>,
+    pub mic_slot: Option<u8>,
+    pub ref_slot: Option<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdcFile {
+    /// The ADC's inputs (from 1) with a microphone on them.
+    pub mic_inputs: Vec<u8>,
+    pub mic_db: u8,
+    pub mic_loud_db: u8,
+    pub ref_db: u8,
+}
+
+// ------------------------------------------------------------------------------------------
+// Lines as the firmware takes them
+
+/// What a line comes to: a SoC pin, a pin or rail of a part, or a fixed level; `high` is the
+/// level that asserts it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resolved {
+    Soc { pin: u8, high: bool },
+    At { at: String, high: bool },
+    Fixed(bool),
+}
+
+impl Wiring {
+    /// A line down to one thing the firmware can switch. In `all`, a power chip's `on` and
+    /// `high` are dropped: they hold while the firmware runs.
+    pub fn resolve(&self, line: &Line) -> Result<Resolved, String> {
+        self.resolve_in(line, 0)
+    }
+
+    fn resolve_in(&self, line: &Line, depth: u8) -> Result<Resolved, String> {
+        if depth > 8 {
+            return Err("lines name each other in a loop".into());
+        }
+        match line {
+            Line::Pin(p) => Ok(Resolved::Soc {
+                pin: *p,
+                high: true,
+            }),
+            Line::Name(n) => self.source(n, depth),
+            Line::Spec(s) => {
+                let inner = match (&s.from, s.all.as_slice()) {
+                    (Some(f), []) => self.source(f, depth)?,
+                    (None, all) if !all.is_empty() => {
+                        let mut terms = Vec::new();
+                        for l in all {
+                            match self.resolve_in(l, depth + 1)? {
+                                Resolved::Fixed(true) => {}
+                                r => terms.push(r),
+                            }
+                        }
+                        match terms.len() {
+                            0 => Resolved::Fixed(true),
+                            1 => terms.remove(0),
+                            _ => {
+                                return Err(
+                                    "all of several lines: name each one the firmware switches"
+                                        .into(),
+                                )
+                            }
+                        }
+                    }
+                    _ => return Err("a line table has `from` or `all`".into()),
+                };
+                Ok(if s.active == Some(Level::Low) {
+                    invert(inner)
+                } else {
+                    inner
+                })
+            }
+        }
+    }
+
+    fn source(&self, name: &str, depth: u8) -> Result<Resolved, String> {
+        if let Some(l) = self.lines.get(name) {
+            return self.resolve_in(l, depth + 1);
+        }
+        if let Some(n) = name.strip_prefix("gpio").and_then(|n| n.parse::<u8>().ok()) {
+            return Ok(Resolved::Soc { pin: n, high: true });
+        }
+        match name {
+            "high" => return Ok(Resolved::Fixed(true)),
+            "low" => return Ok(Resolved::Fixed(false)),
+            _ => {}
+        }
+        let (part, out) = name
+            .split_once('.')
+            .ok_or_else(|| format!("no line {name:?}"))?;
+        let p = self
+            .part
+            .iter()
+            .find(|p| p.id == part)
+            .ok_or_else(|| format!("{name:?}: no part {part:?}"))?;
+        // (the SoC runs only while its power chip is on)
+        if out == "on"
+            && p.chip
+                .as_deref()
+                .is_some_and(|c| chip_kind(c) == Some("pmic"))
+        {
+            return Ok(Resolved::Fixed(true));
+        }
+        Ok(Resolved::At {
+            at: name.into(),
+            high: true,
+        })
+    }
+}
+
+fn invert(r: Resolved) -> Resolved {
+    match r {
+        Resolved::Soc { pin, high } => Resolved::Soc { pin, high: !high },
+        Resolved::At { at, high } => Resolved::At { at, high: !high },
+        Resolved::Fixed(v) => Resolved::Fixed(!v),
+    }
+}
+
+// ------------------------------------------------------------------------------------------
+// From the file to the generator's board
+
+/// UART0's pins, the SoC's own (its USB bridge), and the USB Serial/JTAG's.
+fn console_pins(soc: &str, console: &str) -> Result<Vec<(&'static str, u8, bool)>, String> {
+    Ok(match (soc, console) {
+        ("esp32", "uart") => vec![("tx", 1, true), ("rx", 3, false)],
+        ("esp32s3", "uart") => vec![("tx", 43, true), ("rx", 44, false)],
+        ("esp32p4", "uart") => vec![("tx", 37, true), ("rx", 38, false)],
+        ("esp32s3", "usb-serial-jtag") => vec![("dm", 19, true), ("dp", 20, true)],
+        _ => return Err(format!("station.console {console:?} on a {soc}")),
+    })
+}
+
+impl File {
+    pub fn into_board(self) -> Result<Board, String> {
+        let File {
+            board,
+            chip,
+            wiring,
+            station,
+        } = self;
+        let st = &station;
+        // ---- buses: the wiring's, run as the station says; a PDM microphone and an amplifier
+        // on one I2S bus are two of the ESP32's ports (PDM input only on I2S0)
+        let mut bus = BTreeMap::new();
+        let mut shared_pins: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for id in st.bus.keys() {
+            if !wiring.bus.iter().any(|b| &b.id == id) {
+                return Err(format!("station.bus.{id}: no bus {id:?} in the wiring"));
+            }
+        }
+        for b in &wiring.bus {
+            let use_ = st.bus.get(&b.id);
+            let mut pins: Vec<(&'static str, u8, bool)> = Vec::new();
+            let mut add = |name, pin: Option<u8>, drives| {
+                if let Some(p) = pin {
+                    pins.push((name, p, drives));
+                }
+            };
+            let pdm = wiring
+                .part
+                .iter()
+                .find(|p| p.i2s.as_ref() == Some(&b.id) && p.chip.as_deref() == Some("microphone"));
+            if b.kind == "i2s" {
+                if let Some(mic) = pdm {
+                    let ws =
+                        b.ws.ok_or_else(|| format!("bus {}: a PDM clock needs ws", b.id))?;
+                    let din = mic
+                        .din
+                        .or(b.din)
+                        .ok_or_else(|| format!("part.{}: no din", mic.id))?;
+                    let (m, s) = (format!("{}_mic", b.id), format!("{}_spk", b.id));
+                    bus.insert(
+                        m.clone(),
+                        Bus {
+                            kind: "i2s".into(),
+                            port: Some(0),
+                            khz: None,
+                            mhz: None,
+                            pins: vec![("clk", ws, true), ("din", din, false)],
+                        },
+                    );
+                    let mut spk = Vec::new();
+                    for (n, p) in [("bclk", b.bclk), ("ws", b.ws), ("dout", b.dout)] {
+                        if let Some(p) = p {
+                            spk.push((n, p, true));
+                        }
+                    }
+                    bus.insert(
+                        s.clone(),
+                        Bus {
+                            kind: "i2s".into(),
+                            port: Some(1),
+                            khz: None,
+                            mhz: None,
+                            pins: spk,
+                        },
+                    );
+                    shared_pins.insert(ws.to_string(), vec![format!("{m}.clk"), format!("{s}.ws")]);
+                    continue;
+                }
+            }
+            add("sda", b.sda, true);
+            add("scl", b.scl, true);
+            add("sclk", b.sclk, true);
+            add("mosi", b.mosi, true);
+            add("miso", b.miso, false);
+            add("mclk", b.mclk, true);
+            add("bclk", b.bclk, true);
+            add("ws", b.ws, true);
+            add("dout", b.dout, true);
+            add("din", b.din, false);
+            add("tx", b.tx, true);
+            add("rx", b.rx, false);
+            add("clk", b.clk, true);
+            add("cmd", b.cmd, true);
+            for (k, d) in b.data.iter().enumerate() {
+                if *d != 255 {
+                    add(
+                        ["d0", "d1", "d2", "d3"]
+                            .get(k)
+                            .copied()
+                            .ok_or("sdmmc: four data lines")?,
+                        Some(*d),
+                        true,
+                    );
+                }
+            }
+            bus.insert(
+                b.id.clone(),
+                Bus {
+                    kind: b.kind.clone(),
+                    port: use_.and_then(|u| u.port),
+                    khz: use_.and_then(|u| u.khz),
+                    mhz: use_.and_then(|u| u.mhz),
+                    pins,
+                },
+            );
+        }
+        let mut console = Console::default();
+        if let Some(c) = &st.console {
+            let name = if c == "uart" { "uart" } else { "usb" };
+            if bus.contains_key(name) {
+                return Err(format!(
+                    "station.console: the wiring has a bus {name:?} already"
+                ));
+            }
+            bus.insert(
+                name.into(),
+                Bus {
+                    kind: c.clone(),
+                    port: Some(0),
+                    khz: None,
+                    mhz: None,
+                    pins: console_pins(&chip.soc, c)?,
+                },
+            );
+            if name == "uart" {
+                console.uart = Some(name.into());
+            } else {
+                console.usb = Some(name.into());
+            }
+        }
+        // ---- named lines: those the firmware can switch; the others only if nothing it uses
+        // names them
+        let mut line: BTreeMap<String, Named> = BTreeMap::new();
+        let mut unusable: BTreeMap<String, String> = BTreeMap::new();
+        let take = |name: &str,
+                    l: &Line,
+                    line: &mut BTreeMap<String, Named>,
+                    unusable: &mut BTreeMap<String, String>| {
+            match wiring
+                .resolve(l)
+                .and_then(|r| usable(&wiring, &r).map(|_| r))
+            {
+                Ok(Resolved::Soc { pin, high }) => {
+                    line.insert(
+                        name.into(),
+                        Named {
+                            pin: Some(pin),
+                            at: None,
+                            high,
+                            mv: None,
+                        },
+                    );
+                }
+                Ok(Resolved::At { at, high }) => {
+                    line.insert(
+                        name.into(),
+                        Named {
+                            pin: None,
+                            at: Some(at),
+                            high,
+                            mv: None,
+                        },
+                    );
+                }
+                Ok(Resolved::Fixed(v)) => {
+                    unusable.insert(
+                        name.into(),
+                        format!("always {}", if v { "on" } else { "off" }),
+                    );
+                }
+                Err(e) => {
+                    unusable.insert(name.into(), e);
+                }
+            }
+        };
+        for (name, l) in &wiring.lines {
+            take(name, l, &mut line, &mut unusable);
+        }
+        // ---- parts; a line written in place on a part: its own pin (the part's driver
+        // drives it), or a line the board switches
+        let mut part = BTreeMap::new();
+        for p in &wiring.part {
+            let mut lref = |field: &str, l: &Option<Line>| -> Result<Option<LineRef>, String> {
+                let Some(l) = l.as_ref() else { return Ok(None) };
+                if let Line::Name(n) = l {
+                    if line.contains_key(n) {
+                        return Ok(Some(LineRef::Named(n.clone())));
+                    }
+                    if let Some(e) = unusable.get(n) {
+                        return Ok(Some(LineRef::Unusable(format!("line {n:?}: {e}"))));
+                    }
+                }
+                let at = format!("part.{}.{field}", p.id);
+                Ok(match wiring.resolve(l) {
+                    Ok(Resolved::Soc { pin, high }) if field != "backlight" => {
+                        Some(LineRef::Pin(PinLine {
+                            pin,
+                            high,
+                            pull_up: false,
+                        }))
+                    }
+                    Ok(Resolved::Fixed(true)) => None,
+                    Ok(Resolved::Fixed(false)) if field == "backlight" => None,
+                    Err(e) if matches!(l, Line::Name(_)) => return Err(format!("{at}: {e}")),
+                    _ => {
+                        // (a line in place the board switches: named after the part's pin)
+                        let name = format!("{}_{field}", p.id);
+                        if line.contains_key(&name) || unusable.contains_key(&name) {
+                            return Err(format!("{at}: name it, or rename the line {name:?}"));
+                        }
+                        take(&name, l, &mut line, &mut unusable);
+                        Some(match unusable.get(&name) {
+                            Some(e) => LineRef::Unusable(format!("{at}: {e}")),
+                            None => LineRef::Named(name),
+                        })
+                    }
+                })
+            };
+            let cs = match &p.cs {
+                None => None,
+                Some(Line::Pin(n)) => Some(*n),
+                Some(_) => return Err(format!("part.{}: cs on a SoC pin only", p.id)),
+            };
+            let reset = lref("reset", &p.reset)?;
+            let supply = lref("supply", &p.supply)?;
+            let enable = lref("enable", &p.enable)?;
+            let backlight = lref("backlight", &p.backlight)?;
+            // an ES7210's inputs: the microphones the station names, the reference the wiring's
+            let mut inputs = Vec::new();
+            let mics = match (&st.adc, &st.audio.mic) {
+                (Some(a), Some(m)) if m == &p.id => a.mic_inputs.clone(),
+                _ => vec![],
+            };
+            let top = mics
+                .iter()
+                .chain(&p.echo_inputs)
+                .copied()
+                .max()
+                .unwrap_or(0);
+            for k in 1..=top {
+                inputs.push(
+                    if p.echo_inputs.contains(&k) {
+                        "ref"
+                    } else if mics.contains(&k) {
+                        "mic"
+                    } else {
+                        "none"
+                    }
+                    .to_string(),
+                );
+            }
+            let pdm_bus = |dir: &str| {
+                p.i2s
+                    .as_ref()
+                    .filter(|b| bus.contains_key(&format!("{b}_{dir}")))
+                    .map(|b| format!("{b}_{dir}"))
+            };
+            let (pbus, i2s) = match p.chip.as_deref() {
+                Some("microphone") => (pdm_bus("mic"), None),
+                _ if p.dout.is_some() && p.bus.is_none() && pdm_bus("spk").is_some() => {
+                    (pdm_bus("spk"), None)
+                }
+                _ => (p.bus.clone(), p.i2s.clone()),
+            };
+            part.insert(
+                p.id.clone(),
+                Part {
+                    chip: p.chip.clone().unwrap_or_default(),
+                    bus: pbus,
+                    addr: p.address,
+                    i2s,
+                    cs,
+                    dc: p.dc,
+                    reset,
+                    // a chip's INT is low while asserted; BUSY gets the SoC's pull-up (a panel
+                    // without power reads busy)
+                    int: p.int.map(|pin| {
+                        LineRef::Pin(PinLine {
+                            pin,
+                            high: false,
+                            pull_up: false,
+                        })
+                    }),
+                    busy: p.busy.map(|pin| {
+                        LineRef::Pin(PinLine {
+                            pin,
+                            high: true,
+                            pull_up: true,
+                        })
+                    }),
+                    supply,
+                    enable,
+                    backlight,
+                    inputs,
+                },
+            );
+        }
+        // ---- the power-up's lines: named, or a source written in place
+        for step in &st.power.up {
+            if let crate::PowerStep::Line { line: n, .. } = step {
+                if !line.contains_key(n) && !wiring.lines.contains_key(n) {
+                    take(
+                        &n.replace('.', "_"),
+                        &Line::Name(n.clone()),
+                        &mut line,
+                        &mut unusable,
+                    );
+                }
+            }
+        }
+        let up = st
+            .power
+            .up
+            .iter()
+            .map(|s| match s {
+                crate::PowerStep::Line { line: n, on } if !wiring.lines.contains_key(n) => {
+                    crate::PowerStep::Line {
+                        line: n.replace('.', "_"),
+                        on: *on,
+                    }
+                }
+                other => other.clone(),
+            })
+            .collect::<Vec<_>>();
+        for s in &up {
+            if let crate::PowerStep::Line { line: n, .. } = s {
+                if let Some(e) = unusable.get(n) {
+                    return Err(format!("station.power.up: line {n:?}: {e}"));
+                }
+            }
+        }
+        // ---- the screen and its backlight
+        let screen = match &st.screen {
+            None => None,
+            Some(s) => {
+                let p = part
+                    .get(&s.part)
+                    .ok_or_else(|| format!("station.screen: no part {:?}", s.part))?;
+                let backlight = match &p.backlight {
+                    None => None,
+                    Some(LineRef::Named(n)) => Some(n.clone()),
+                    Some(LineRef::Unusable(e)) => {
+                        return Err(format!("the screen's backlight: {e}"))
+                    }
+                    Some(LineRef::Pin(_)) => unreachable!(),
+                };
+                match (&backlight, s.backlight_mv) {
+                    (Some(n), Some(mv)) => line.get_mut(n).unwrap().mv = Some(mv),
+                    (None, Some(_)) => {
+                        return Err("station.screen.backlight_mv: no backlight".into())
+                    }
+                    _ => {}
+                }
+                Some(Screen {
+                    part: s.part.clone(),
+                    pixels: s.pixels,
+                    color: s.color.clone(),
+                    refresh: s.refresh.clone(),
+                    backlight,
+                    corner_radius: s.corner_radius,
+                    offset: s.offset,
+                    swap_xy: s.swap_xy,
+                    mirror_x: s.mirror_x,
+                    mirror_y: s.mirror_y,
+                    bgr: s.bgr,
+                    invert: s.invert,
+                })
+            }
+        };
+        // ---- input: the touch panel's range and mounting are the wiring's
+        let mut input = Input::default();
+        if let Some(t) = &st.input.touch {
+            let wp = wiring
+                .part
+                .iter()
+                .find(|p| &p.id == t)
+                .ok_or_else(|| format!("station.input: no part {t:?}"))?;
+            let mount = wp.mount.as_ref();
+            input = Input {
+                touch: Some(t.clone()),
+                touch_area: wp.size.or(board.touch),
+                touch_mirror_x: mount.is_some_and(|m| m.mirror_x),
+                touch_mirror_y: mount.is_some_and(|m| m.mirror_y),
+                touch_swap_xy: mount.is_some_and(|m| m.swap_xy),
+                touch_size: st.input.touch_size,
+                touch_keys: st.input.touch_keys.clone(),
+                keys: vec![],
+            };
+        } else if st.input.touch_size.is_some() || !st.input.touch_keys.is_empty() {
+            return Err("station.input: touch keys without a touch panel".into());
+        }
+        for k in &wiring.key {
+            if let Some(pin) = k.pin {
+                // (a key to ground gets the SoC's pull-up)
+                input.keys.push(Key {
+                    id: k.id.clone(),
+                    pin,
+                    high: k.active == Some(Level::High),
+                });
+            }
+        }
+        // ---- power
+        let battery = match st.power.battery.as_deref() {
+            None => None,
+            Some("pmic") => Some(Battery::Part(
+                st.power
+                    .pmic
+                    .clone()
+                    .ok_or("station.power.battery: no pmic")?,
+            )),
+            Some("adc") => {
+                let b = wiring
+                    .battery
+                    .as_ref()
+                    .ok_or("station.power.battery: no battery in the wiring")?;
+                Some(Battery::Adc {
+                    adc: b.pin,
+                    divider: (1.0 / b.ratio).round() as u32,
+                })
+            }
+            Some(other) => return Err(format!("station.power.battery {other:?}: pmic or adc")),
+        };
+        let power = Power {
+            pmic: st.power.pmic.clone(),
+            keep_on: st.power.keep_on.clone(),
+            latch: st.power.latch.clone(),
+            battery,
+            up,
+        };
+        let a = &st.audio;
+        let audio = Audio {
+            codec: a.codec.clone(),
+            mic: a.mic.clone(),
+            speaker: a.speaker.clone(),
+            duplex: a.duplex.clone(),
+            echo_ref: a.echo_ref.clone(),
+            tdm: a.tdm,
+            mic_slot: a.mic_slot,
+            ref_slot: a.ref_slot,
+        };
+        let driven: Vec<(u8, String)> = wiring
+            .input
+            .iter()
+            .filter_map(|i| Some((i.to.strip_prefix("gpio")?.parse().ok()?, i.to.clone())))
+            .collect();
+        let station = Station {
+            id: station.id,
+            name: station.name,
+            mic_rates: station.mic_rates,
+            speaker_rates: station.speaker_rates,
+            keys: station.keys,
+            power_off_ms: station.power_off_ms,
+            ui: station.ui,
+            codec: station.codec,
+            adc: station.adc.map(|a| crate::AdcTuning {
+                mic_db: a.mic_db,
+                mic_loud_db: a.mic_loud_db,
+                ref_db: a.ref_db,
+            }),
+        };
+        Ok(Board {
+            board,
+            chip,
+            bus,
+            shared_pins,
+            part,
+            line,
+            driven,
+            power,
+            screen,
+            input,
+            audio,
+            console,
+            station,
+            wiring,
+        })
+    }
+}
+
+/// A line on a part the firmware has code for (`<pmic>.on` and a hook's outputs are not).
+fn usable(w: &Wiring, r: &Resolved) -> Result<(), String> {
+    if let Resolved::At { at, .. } = r {
+        let (part, _) = at.split_once('.').unwrap();
+        let chip = w
+            .part
+            .iter()
+            .find(|p| p.id == part)
+            .and_then(|p| p.chip.as_deref());
+        if chip.and_then(line_host).is_none() {
+            return Err(format!(
+                "{at:?}: the firmware switches no lines on {part:?}"
+            ));
+        }
+    }
+    Ok(())
+}

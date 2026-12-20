@@ -3,16 +3,16 @@
 # `devices/espressif/src/esp32_p4_function_ev_board`.
 #
 # A bring-up board: the firmware has no MIPI-DSI screen, no GT911, no ES8311 path on the P4 and
-# no WiFi through the ESP32-C6 yet, so only what the bring-up image uses is described here.
-# It builds the bring-up image (firmware/README.md), not a station that ships.
-
-# ============================================================================================
-# Wiring: what the board is
+# no WiFi through the ESP32-C6 yet, so `[station]` uses none of the parts. It builds the
+# bring-up image (firmware/README.md), not a station that ships.
 
 [board]
 vendor = "Espressif"
 title = "ESP32-P4X-Function-EV-Board v1.6"
 m5emu = "esp32-p4x-function-ev-board"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
 
 [chip]
 soc = "esp32p4"
@@ -21,15 +21,40 @@ flash_mb = 16
 psram_mb = 32
 psram = "hex"
 
-# the USB-to-UART port (UART0)
-[bus.uart]
-kind = "uart"
-port = 0
-tx = 37
-rx = 38
+# m5emu's SD card on `sd` and BOOT key are left out: the bring-up image has neither.
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 7, scl = 8 },
+  { id = "i2s", kind = "i2s", dout = 9, din = 11 },
+  { id = "dsi", kind = "dsi" },
+  { id = "sd", kind = "sdmmc", clk = 43, cmd = 44, data = [39, 40, 41, 42] },
+]
 
-[console]
-uart = "uart"
+[[wiring.part]]
+id = "lcd"
+chip = "ek79007"
+bus = "dsi"
+
+[[wiring.part]]
+id = "touch"
+chip = "gt911"
+bus = "i2c"
+addresses = [0x5d, 0x14]
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 11
+dout = 9
+
+[[wiring.part]]
+id = "camera"
+chip = "sc2336"
+bus = "i2c"
+address = 0x30
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -39,3 +64,4 @@ id = "p4-func-ev-v16"
 name = "ESP32-P4X-Function-EV-Board"
 mic_rates = []
 speaker_rates = []
+console = "uart"

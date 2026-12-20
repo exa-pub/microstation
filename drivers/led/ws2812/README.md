@@ -10,9 +10,9 @@ computation, testable on the host.
 
 **Descriptor:**
 - `[bus.<id>]`: `kind = "rmt"`, `tx` (the data GPIO).
-- `[part.<id>]`: `chip = "ws2812"` or `"sk6812"`, `bus`, `count`, `order` (`"grb"`, the
+- `[[wiring.part]]`: `chip = "ws2812"` or `"sk6812"`, `bus`, `count`, `order` (`"grb"`, the
   default; `"rgb"`; `"grbw"` for SK6812 RGBW).
-- `[line]`: one LED as `at = "<id>.led<n>"` (n = 0..count−1), lit in the colour the UI picks.
+- `[wiring.lines]`: one LED as `"<id>.led<n>"` (n = 0..count−1), lit in the colour the UI picks.
 
 **RMT glue (esp-hal 1.2, the integration step):**
 - `Rmt::new(RMT, Rate::from_mhz(80))`, a TX channel with `clk_divider(2)` (40 MHz ticks, the

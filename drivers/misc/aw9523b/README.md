@@ -9,8 +9,8 @@ the pins releases it).
 **Layer:** drivers (`drivers/misc`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip = "aw9523b"`, `bus`, `addr` (0x58–0x5B; 0x58 on the CoreS3), `int`.
-- `[line]`: a pin as `at = "<id>.p<n>"` (n = 0..15, P1.x is 8 + x) with `active`. The board
+- `[[wiring.part]]`: `chip = "aw9523b"`, `bus`, `address` (0x58–0x5B; 0x58 on the CoreS3), `int`.
+- `[wiring.lines]`: a pin as `"<id>.p<n>"` (n = 0..15, P1.x is 8 + x) with `active`. The board
   runtime calls `init` with every output line at its off level, then `set_pin`; `pin` and
   `pins` read inputs (the CoreS3's touch interrupt comes in on P1.2).
-- An LED pin: `at = "<id>.p<n>"` with `led = true`; its level is the current step (0..255).
+- An LED pin: `"<id>.p<n>"` with `led = true`; its level is the current step (0..255).

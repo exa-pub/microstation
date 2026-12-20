@@ -12,7 +12,7 @@ the framebuffer. QSPI panels ([dcs-qspi](../dcs-qspi/README.md)), RGB and DSI pa
 **Layer:** drivers (`drivers/display`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:** the panel's part names the chip (which picks the table), its `cs`, `dc` and
-optional `reset` line (none: the runtime calls `soft_reset` first). `[screen]` gives the rest:
+optional `reset` line (none: the runtime calls `soft_reset` first). `[station.screen]` gives the rest:
 
 | Field | Panel | Meaning |
 | --- | --- | --- |

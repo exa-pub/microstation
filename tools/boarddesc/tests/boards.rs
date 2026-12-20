@@ -69,9 +69,7 @@ fn caps_and_choices_follow_the_wiring() {
     assert_eq!(paper.ui_profile().unwrap(), "epaper");
     let fw = core2.firmware().unwrap();
     // the AXP192's GPIO4 resets the panel, active low: on = low
-    assert!(fw.contains(
-        "LINE_LCD_RESET: Remote = Remote { at: At::Axp192Gpio(4), high: false }"
-    ));
+    assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp192Gpio(4), high: false }"));
     assert!(
         fw.contains(
             "PowerOp::Line(LINE_LCD_RESET, true),\n    PowerOp::DelayMs(20),\n    PowerOp::Line(LINE_LCD_RESET, false)"
@@ -95,10 +93,18 @@ fn a_board_without_a_screen_has_no_ui_profile() {
     let p4 = board("p4-func-ev-v16");
     assert_eq!(p4.ui_profile().unwrap(), "none");
     let c = p4.caps("p");
-    for want in ["chip: \"ESP32-P4\"", "width: 0", "psram_bytes: 33554432", "mic: false"] {
+    for want in [
+        "chip: \"ESP32-P4\"",
+        "width: 0",
+        "psram_bytes: 33554432",
+        "mic: false",
+    ] {
         assert!(c.contains(want), "p4: {want}\n{c}");
     }
-    assert!(p4.firmware().unwrap().contains("($p:ident, uart) => { $p.UART0 }"));
+    assert!(p4
+        .firmware()
+        .unwrap()
+        .contains("($p:ident, uart) => { $p.UART0 }"));
 }
 
 fn paper_with(from: &str, to: &str) -> Result<Board, String> {
@@ -114,13 +120,16 @@ fn the_checks_refuse_broken_wiring() {
     let err = |from, to| paper_with(from, to).err().unwrap_or_default();
     assert!(err("cs = 11", "cs = 10").contains("GPIO10 used by"));
     assert!(err("cs = 11", "cs = 30").contains("not usable"));
-    assert!(err("addr = 0x51", "addr = 0x18").contains("both at 0x18"));
+    assert!(err("address = 0x51", "address = 0x18").contains("both at 0x18"));
     assert!(err("supply = \"epd_supply\"", "supply = \"nowhere\"").contains("no line"));
-    assert!(err("chip = \"shtc3\"", "chip = \"xyz\"").contains("unknown chip"));
+    // (a chip the firmware has no driver for is fine until a role takes it)
+    assert!(paper_with("chip = \"shtc3\"", "chip = \"xyz\"").is_ok());
+    assert!(err("chip = \"ssd1681\"", "chip = \"xyz\"").contains("no code for it"));
     assert!(err("bus = \"spi\"", "bus = \"spi9\"").contains("no bus"));
     assert!(err("[station]", "[station]\ncolour = 1").contains("unknown field"));
+    assert!(err("[wiring]", "[wiring]\nload = 1").contains("unknown field"));
     assert!(err("color = \"mono\"", "color = \"rgb565\"").contains("no UI profile"));
-    assert!(paper_with("pull = \"up\" },", "pull = \"up\" },").is_ok());
+    assert!(err("spi = { port = 2", "spi9 = { port = 2").contains("no bus \"spi9\" in the wiring"));
 }
 
 #[test]
@@ -131,10 +140,10 @@ fn an_input_only_pin_is_not_driven() {
         .err()
         .unwrap();
     assert!(e.contains("input only"), "{e}");
-    let e = Board::parse(&text.replacen("0 = [\"i2s_mic.clk\", \"i2s_spk.ws\"]", "", 1))
+    let e = Board::parse(&text.replacen("sclk = 18", "sclk = 21", 1))
         .err()
         .unwrap();
-    assert!(e.contains("GPIO0 used by"), "{e}");
+    assert!(e.contains("GPIO21 used by"), "{e}");
 }
 
 #[test]
@@ -150,15 +159,54 @@ fn a_pmic_swap_is_data() {
     assert_eq!(
         differ,
         [
-            (("board_pmic", "axp2101".into()), ("board_pmic", "axp192".into())),
-            (("board_lines_on", "axp2101".into()), ("board_lines_on", "axp192".into()))
+            (
+                ("board_pmic", "axp2101".into()),
+                ("board_pmic", "axp192".into())
+            ),
+            (
+                ("board_lines_on", "axp2101".into()),
+                ("board_lines_on", "axp192".into())
+            )
         ]
     );
     let fw = v11.firmware().unwrap();
-    assert!(fw.contains("LINE_SPEAKER_ENABLE: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo3), high: true }"));
+    assert!(fw.contains(
+        "LINE_SPEAKER: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo3), high: true }"
+    ));
     assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo2), high: false }"));
     assert!(fw.contains("pub const BACKLIGHT_RAIL: axp2101::Rail = axp2101::Rail::Bldo1;"));
     assert!(fw.contains("PMIC_KEEP_ON: u8 = axp2101::Rail::Dcdc1.enable().1;"));
+    // a source in place in the power-up: the 5 V boost
+    assert!(fw.contains("PowerOp::Line(LINE_PMIC_BLDO2, true)"), "{fw}");
+}
+
+#[test]
+fn lines_in_m5emus_syntax() {
+    let (v11, v13) = (board("core2-v11"), board("core2-v13"));
+    // the AXP192's `speaker`: all of `pmic.on` (the SoC runs) and GPIO2
+    let fw = v13.firmware().unwrap();
+    assert!(fw.contains("LINE_SPEAKER: Remote = Remote { at: At::Axp192Gpio(2), high: true }"));
+    assert!(fw.contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) };"));
+    // the v1.1's LED is lit while the AXP2101 is on: a line the firmware cannot switch, fine
+    // until something it uses names it
+    assert!(!v11.firmware().unwrap().contains("LINE_LED"));
+    let t = text("core2-v11").replacen(
+        "{ line = \"vibration\", on = false },",
+        "{ line = \"led\", on = false },",
+        1,
+    );
+    let e = Board::parse(&t).err().unwrap();
+    assert!(e.contains("\"led\": always on"), "{e}");
+    // a line of two pins the firmware would have to switch as one
+    let t = text("esp32-s3-box-3").replacen("speaker = 46", "speaker = { all = [46, 45] }", 1);
+    let e = Board::parse(&t).err().unwrap();
+    assert!(e.contains("all of several lines"), "{e}");
+    // a part's line in place: its own pin, or one the board switches
+    let paper = board("epaper-1in54-v2");
+    assert!(paper
+        .firmware()
+        .unwrap()
+        .contains("EPD_RESET_ACTIVE_HIGH: bool = false"));
 }
 
 #[test]
@@ -173,26 +221,45 @@ fn a_board_loopback_reference_and_its_slots() {
         ("board_audio", "codec"),
         ("board_adc", "es7210"),
     ] {
-        assert!(cfgs.iter().any(|(k, v)| (*k, v.as_str()) == want), "{want:?}");
+        assert!(
+            cfgs.iter().any(|(k, v)| (*k, v.as_str()) == want),
+            "{want:?}"
+        );
     }
-    assert!(!cfgs.iter().any(|(k, _)| *k == "board_keys"), "a touch board's keys are not the UI's");
+    assert!(
+        !cfgs.iter().any(|(k, _)| *k == "board_keys"),
+        "a touch board's keys are not the UI's"
+    );
     let fw = b.firmware().unwrap();
     assert!(fw.contains("pub const ECHO_SLOTS: (u8, u8, u8) = (4, 0, 1);"));
-    assert!(fw.contains("pub const ADC_MIC_INPUTS: u8 = 0x03;\npub const ADC_REF_INPUTS: u8 = 0x04;"));
+    assert!(
+        fw.contains("pub const ADC_MIC_INPUTS: u8 = 0x03;\npub const ADC_REF_INPUTS: u8 = 0x04;")
+    );
     assert!(fw.contains("madctl: dcs_spi::madctl::MY | dcs_spi::madctl::MX | dcs_spi::madctl::BGR"));
     // INT low while the shared reset ends: 0x5D
     assert!(fw.contains("pub const TOUCH_STRAP_HIGH: bool = false;"));
     // the reset pulse on a SoC line: its first level at start, then the steps
-    assert!(fw.contains("let lcd_reset = esp_hal::gpio::Output::new($p.GPIO48, esp_hal::gpio::Level::High"));
-    assert!(fw.contains("PowerOp::DelayMs(20),\n    PowerOp::Soc(1, false),\n    PowerOp::DelayMs(120),"), "{fw}");
+    assert!(fw.contains(
+        "let lcd_reset = esp_hal::gpio::Output::new($p.GPIO48, esp_hal::gpio::Level::High"
+    ));
+    assert!(
+        fw.contains(
+            "PowerOp::DelayMs(20),\n    PowerOp::Soc(1, false),\n    PowerOp::DelayMs(120),"
+        ),
+        "{fw}"
+    );
     // the PWM backlight is not a power line
     assert!(!fw.contains("$p.GPIO47, esp_hal::gpio::Level"));
     assert!(fw.contains("($p:ident, screen_backlight) => { $p.GPIO47 };"));
     // the reference where the ADC's inputs put it
     let t = text("esp32-s3-box-3");
-    let e = Board::parse(&t.replacen("ref_slot = 1", "ref_slot = 2", 1)).err().unwrap();
+    let e = Board::parse(&t.replacen("ref_slot = 1", "ref_slot = 2", 1))
+        .err()
+        .unwrap();
     assert!(e.contains("not where part.adc's inputs arrive"), "{e}");
-    let e = Board::parse(&t.replacen("ref_slot = 1\n", "", 1)).err().unwrap();
+    let e = Board::parse(&t.replacen("ref_slot = 1\n", "", 1))
+        .err()
+        .unwrap();
     assert!(e.contains("mic_slot and ref_slot"), "{e}");
 }
 
@@ -200,16 +267,24 @@ fn a_board_loopback_reference_and_its_slots() {
 fn lines_on_an_expander() {
     // the BOX-3's amplifier enable moved to a TCA9554's P1, as on the Korvo-2
     let t = text("esp32-s3-box-3")
-        .replacen("amp_enable = { pin = 46, active = \"high\" }", "amp_enable = { at = \"io.p1\" }", 1)
-        .replacen("[part.amp]", "[part.io]\nchip = \"tca9554\"\nbus = \"i2c\"\naddr = 0x20\n\n[part.amp]", 1);
+        .replacen("speaker = 46", "speaker = \"io.p1\"", 1)
+        .replacen("[[wiring.part]]", "[[wiring.part]]\nid = \"io\"\nchip = \"tca9554\"\nbus = \"i2c\"\naddress = 0x20\n\n[[wiring.part]]", 1);
     let b = Board::parse(&t).unwrap();
-    assert!(b.cfgs().unwrap().contains(&("board_lines_on", "tca9554".into())));
+    assert!(b
+        .cfgs()
+        .unwrap()
+        .contains(&("board_lines_on", "tca9554".into())));
     let fw = b.firmware().unwrap();
-    assert!(fw.contains("LINE_AMP_ENABLE: Remote = Remote { at: At::Tca9554(0x20, 1), high: true }"));
+    assert!(fw.contains("LINE_SPEAKER: Remote = Remote { at: At::Tca9554(0x20, 1), high: true }"));
     assert!(fw.contains("Expander { chip: ExpChip::Tca9554(tca9554::Variant::Tca9554), addr: 0x20, outputs: 0x0002, levels: 0x0000 }"));
     // set up before its first line in the power-up
-    assert!(fw.contains("PowerOp::Expander(0),\n    PowerOp::Line(LINE_AMP_ENABLE, false),"), "{fw}");
-    let e = Board::parse(&t.replacen("at = \"io.p1\"", "at = \"io.p9\"", 1)).err().unwrap();
+    assert!(
+        fw.contains("PowerOp::Expander(0),\n    PowerOp::Line(LINE_SPEAKER, false),"),
+        "{fw}"
+    );
+    let e = Board::parse(&t.replacen("\"io.p1\"", "\"io.p9\"", 1))
+        .err()
+        .unwrap();
     assert!(e.contains("p0..p7"), "{e}");
 }
 
@@ -224,7 +299,7 @@ fn the_ui_profile_follows_the_glass_and_the_input_or_the_station() {
     // keys and no touch: compact, with the key class of the count
     let keys = touch
         .replace("touch = \"touch\"\n", "")
-        .replace("[part.touch]", "[part.touchpad]");
+        .replace("id = \"touch\"", "id = \"touchpad\"");
     let b = Board::parse(&keys).unwrap();
     assert_eq!(b.ui_profile().unwrap(), "compact");
     assert!(b.caps("p").contains("keys: p::KeyClass::One"));

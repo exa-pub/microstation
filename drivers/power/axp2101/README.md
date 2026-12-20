@@ -10,10 +10,11 @@ AXP2101 (as xiaozhi does; its own register map is not published, its chip ID unc
 **Layer:** drivers (`drivers/power`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.pmic]`: `chip = "axp2101"` (or `"tg28"`), `bus`, `addr = 0x34`.
-- `[power]`: `pmic`, `keep_on` (DC-DCs, as `dcdc1`), `battery = "pmic"`, `up`: register
+- the part `pmic`: `chip = "axp2101"` (or `"tg28"`), `bus`, `address = 0x34`.
+- `[station.power]`: `pmic`, `keep_on` (DC-DCs, as `dcdc1`), `battery = "pmic"`, `up`: register
   `write`/`modify` steps. For the battery the steps turn on the ADC (0x30 bit 0), the gauge
   (0x18 bit 3) and battery detection (0x68 bit 0); for the key's presses 0x41 bits 3 and 2.
-- `[line]`: a rail by its name, `at = "pmic.aldo3"` (`dcdc1`..`dcdc5`, `aldo1`..`aldo4`,
+- `[wiring.lines]`: a rail by its name, `"pmic.aldo3"` (`dcdc1`..`dcdc5`, `aldo1`..`aldo4`,
   `bldo1`, `bldo2`, `cpusldo`, `dldo1`, `dldo2`): on = enabled. `active = "low"` for a rail
-  that holds a reset while off; `mv = [lo, hi]` for a rail dimmed by its voltage (a backlight).
+  that holds a reset while off; `[station.screen] backlight_mv = [lo, hi]` for a backlight dimmed
+  by the rail's voltage.

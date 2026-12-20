@@ -10,10 +10,10 @@ wake-up, the hold register.
 **Layer:** drivers (`drivers/power`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.pmic]`: `chip = "m5pm1"`, `bus` (100 kHz: the chip's default speed), `addr = 0x6E`.
-- `[power]`: `pmic`, `keep_on` (switches no write may turn off, as `dcdc`), `battery = "pmic"`.
-- `[line]`: a switch as `at = "pmic.dcdc"`, `"pmic.ldo"`, `"pmic.boost"`, `"pmic.charge"` or
-  `"pmic.led"`; a GPIO as `at = "pmic.p<n>"` (n = 0..4) with `active`. The board runtime calls
+- the part `pmic`: `chip = "m5pm1"`, `bus` (100 kHz: the chip's default speed), `address = 0x6E`.
+- `[station.power]`: `pmic`, `keep_on` (switches no write may turn off, as `dcdc`), `battery = "pmic"`.
+- `[wiring.lines]`: a switch as `"pmic.dcdc"`, `"pmic.ldo"`, `"pmic.boost"`, `"pmic.charge"` or
+  `"pmic.led"`; a GPIO as `"pmic.p<n>"` (n = 0..4) with `active`. The board runtime calls
   `begin`, then `init_pins` with every output line at its off level, then `set_pin`. The
   StickS3: p2 the LCD and audio supply, p3 the amplifier, p0 the charger's status (input).
 

@@ -10,9 +10,9 @@ reset line and supply, touch (`gt911`, `ft6336u`). MIPI-DSI ST7701S (P4) is not 
 **Layer:** drivers (`drivers/display`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[part.<id>]`: `chip` (`st7701s`, `gc9503`, `st7262`), `table` (an `init` constant), `cs`,
+- `[[wiring.part]]`: `chip` (`st7701s`, `gc9503`, `st7262`), `table` (an `init` constant), `cs`,
   `scl`, `sda` as `<gpio>` or `<expander>.p<n>`, optional `reset`.
-- `[screen]`: `pixels`, `colmod` (16 or 18 bits), `madctl` (00h; GC9503 10h).
+- `[station.screen]`: `pixels`, `colmod` (16 or 18 bits), `madctl` (00h; GC9503 10h).
 - `[rgb]`: `pclk_hz`, `hsync`/`vsync` = `[pulse, back, front]`, `pclk_active_neg`, the
   `pclk`, `de`, `hsync`, `vsync` pins and `data` (16 pins, B0 first), `bounce_lines`.
 - On the YuYing 3.13" the 3-wire SCL and SDA are R3 and R4: the set-up runs before LCD_CAM

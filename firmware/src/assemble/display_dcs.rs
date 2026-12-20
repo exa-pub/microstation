@@ -289,7 +289,7 @@ pub fn crash_screen(title: &str, text: &str) {
         return;
     };
     let mut spi = spi
-        .with_sck(desc::pin!(p, screen_sck))
+        .with_sck(desc::pin!(p, screen_sclk))
         .with_mosi(desc::pin!(p, screen_mosi));
     let mut cs = Output::new(
         desc::pin!(p, screen_cs),

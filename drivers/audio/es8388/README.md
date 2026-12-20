@@ -12,9 +12,9 @@ microphone and reference (`callaudio`).
 runtime.
 
 `board.toml`:
-- `[part.<id>] chip = "es8388"`, `bus`, `addr` (0x10, or 0x11 with CE high), `supply` if switched;
+- `[[wiring.part]]` `chip = "es8388"`, `bus`, `address` (0x10, or 0x11 with CE high), `supply` if switched;
   `output` (`out1`, `out2`, `both`: where the amplifier hangs), `inputs` (left and right:
   `in1`, `in2`, `diff`).
-- The I2S bus's `mclk`; the amplifier as a `[line]` with `active`.
-- `[audio] echo_ref`: `board-loopback` with the reference on the right input (Yunliao S3), else
+- The I2S bus's `mclk`; the amplifier as a line in `[wiring.lines]` with `active`.
+- `[station.audio] echo_ref`: `board-loopback` with the reference on the right input (Yunliao S3), else
   `software-only`. `[station]`: microphone and reference PGA, DAC volume.

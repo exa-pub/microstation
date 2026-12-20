@@ -5,6 +5,10 @@ resolves, one address per device on a bus) and writes Rust: the `BoardCaps` and,
 firmware, the pins, addresses, power-up sequence and the cfg flags that pick drivers and the
 UI profile. The format: [board-descriptor.md](../../docs/decisions/board-descriptor.md).
 
+`m5emu.py` holds the wiring half to m5emu's: `import DEVICE` drafts a descriptor from
+`m5emu --wiring`, `verify ID...` compares one with it (`tests/boards.py` runs it).
+
 **Not here:** the board runtime that uses the constants (`firmware/src/assemble`).
 
-**Layer:** host tools; a build-dependency of `firmware` and `stationsim`.
+**Layer:** host tools; a build-dependency of `firmware` and `stationsim`. m5emu is not a
+dependency: only `m5emu.py` calls it.

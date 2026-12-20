@@ -7,5 +7,5 @@ FT5x06/FT5336, FT3168, FT6146): the chip ID, the number of touches and up to fiv
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`ft6336u`, `ft5x06`, `ft3168`, `ft6146`), `addr` (0x38),
+**`board.toml`:** `[[wiring.part]]` `chip` (`ft6336u`, `ft5x06`, `ft3168`, `ft6146`), `address` (0x38),
 `int`, `reset`; the transform fields in [touchpoints](../touchpoints/README.md).

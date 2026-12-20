@@ -8,8 +8,8 @@ chips' mirrors are set in the controller; a quarter turn is done while packing t
 
 **Layer:** drivers (`drivers/display`), over `embedded-hal`; used by the firmware's board runtime.
 
-**Descriptor:** the panel's part names the chip (`ssd1306` or `sh1106`) and its `addr` (0x3C,
-or 0x3D with SA0 high). `[screen]` gives the rest:
+**Descriptor:** the panel's part names the chip (`ssd1306` or `sh1106`) and its `address` (0x3C,
+or 0x3D with SA0 high). `[station.screen]` gives the rest:
 
 | Field | Panel | Meaning |
 | --- | --- | --- |

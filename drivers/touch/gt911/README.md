@@ -9,5 +9,5 @@ INT (low 0x5D, high 0x14), probe, points and touch keys, the configuration and i
 
 **Layer:** drivers (`drivers/touch`), over `embedded-hal`; used by the firmware's board runtime.
 
-**`board.toml`:** `[part.<id>]` `chip` (`gt911`, `gt1151`), `addr` (the one to strap), `int`,
+**`board.toml`:** `[[wiring.part]]` `chip` (`gt911`, `gt1151`), `address` (the one to strap), `int`,
 `reset`. Without a reset line the board's pull on INT decides the address.

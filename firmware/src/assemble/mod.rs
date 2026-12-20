@@ -248,7 +248,7 @@ pub async fn init() -> Board {
     let display = display::init(
         desc::periph!(p, screen),
         desc::periph!(p, screen dma),
-        desc::pin!(p, screen_sck),
+        desc::pin!(p, screen_sclk),
         desc::pin!(p, screen_mosi),
         desc::pin!(p, screen_cs),
         desc::pin!(p, screen_dc),
@@ -257,7 +257,7 @@ pub async fn init() -> Board {
     #[cfg(board_display = "ssd1681")]
     let display = display::init(
         desc::periph!(p, spi),
-        desc::pin!(p, spi_sck),
+        desc::pin!(p, spi_sclk),
         desc::pin!(p, spi_mosi),
         desc::pin!(p, epd_cs),
         desc::pin!(p, epd_dc),
