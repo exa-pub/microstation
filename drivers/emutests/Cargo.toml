@@ -31,3 +31,8 @@ es8388 = { path = "../audio/es8388" }
 es8389 = { path = "../audio/es8389" }
 es7243e = { path = "../audio/es7243e" }
 tca9555 = { path = "../misc/tca9555" }
+dcs-qspi = { path = "../display/dcs-qspi" }
+cst92xx = { path = "../touch/cst92xx" }
+spd2010 = { path = "../touch/spd2010" }
+axs15231b = { path = "../touch/axs15231b" }
+st77922 = { path = "../touch/st77922" }
