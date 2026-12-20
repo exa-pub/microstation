@@ -1,5 +1,5 @@
-# The drivers against m5emu's chip models, in-process. Not in tests/host.py: m5emu is not a
-# dependency of the repository (see README.md).
+# Driver crates against m5emu's chip models, on the host. Needs m5emu cloned at .target/m5emu
+# (README); not part of tests/host.py.
 [package]
 name = "emutests"
 version = "0.0.0"
@@ -11,8 +11,14 @@ publish = false
 [dependencies]
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
-chips = { path = "../../.target/m5emu/crates/chips" }
 esp-periph = { path = "../../.target/m5emu/crates/core/esp-periph" }
+
+[dev-dependencies]
+chips = { path = "../../.target/m5emu/crates/chips" }
+testkit = { path = "../testkit" }
+axp2101 = { path = "../power/axp2101" }
+tca9554 = { path = "../misc/tca9554" }
+ch32v003-io = { path = "../misc/ch32v003-io" }
 cst816 = { path = "../touch/cst816" }
 gt911 = { path = "../touch/gt911" }
 tt21100 = { path = "../touch/tt21100" }
