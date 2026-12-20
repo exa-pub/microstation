@@ -1,8 +1,8 @@
 # emutests
 
-The driver crates against m5emu's chip models, in-process over a virtual I2C bus, without a SoC:
-what a driver writes must put the model into the state the datasheet promises. One file per chip
-in `tests/`.
+The driver crates against m5emu's chip models, in-process (I2C or SPI), without a SoC: what a
+driver writes must put the model into the state the datasheet promises. One file per chip or
+driver in `tests/`.
 
 **Not here:** the drivers' own unit tests (mock buses, in each crate, run by `tests/host.py`);
 board wiring (rails gating parts, resets) and timing, which are board-level tests.
