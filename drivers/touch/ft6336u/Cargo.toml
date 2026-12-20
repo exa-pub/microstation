@@ -2,12 +2,13 @@
 name = "ft6336u"
 version = "0.1.0"
 edition = "2021"
-description = "FT6336U capacitive touch controller over I2C: touch count and first point; no_std, embedded-hal 1.0"
+description = "FT6336U and the FocalTech touch controllers with its report registers (FT5x06, FT6x36, FT3168, FT6146) over I2C: count and points; no_std, embedded-hal 1.0"
 license = "MIT"
 
 [dependencies]
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
+touchpoints = { path = "../touchpoints" }
 
 [dev-dependencies]
 testkit = { path = "../../testkit" }
