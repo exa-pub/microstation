@@ -1,0 +1,147 @@
+# Waveshare ESP32-S3-CAM-OVxxxx with the 2" LCD module: a 240 × 320 ST7789 (IPS), a CST816S; on
+# the board an ES8311 with an NS4150B, an ES7210 with a microphone, a CH32V003 (Waveshare's
+# expander firmware) for the resets, the amplifier and the backlight's PWM. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/waveshare/esp32-s3-cam` (config.h, esp32-s3-cam-xxxx.cc),
+# Waveshare's BSP `ESP32-S3-CAM-OVxxxx` (the backlight's PWM not inverted), the schematic Rev1.1
+# (the AEC divider into MIC3), m5emu's `devices/waveshare/src/esp32_s3_cam`. Emulator-verified
+# only. Not used: the camera, the microSD slot, the PWR key (GPIO15), the CH32V003's battery
+# latch (P5) and LED (P6).
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-CAM with the 2\" LCD"
+m5emu = "esp32-s3-cam-lcd-2"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 5, mosi = 1 },
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  { id = "i2s", kind = "i2s", mclk = 10, bclk = 11, ws = 12, dout = 14, din = 13 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+touch_reset = { from = "io.p0", active = "low" }
+lcd_reset = { from = "io.p1", active = "low" }
+amp_enable = "io.p4"
+backlight = "io.pwm"
+
+[[wiring.part]]
+id = "io"
+chip = "ch32v003"
+bus = "i2c"
+address = 0x24
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 6
+dc = 3
+reset = "lcd_reset"
+backlight = "backlight"
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+int = 9
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 14
+
+# MIC1: the microphone; MIC3: the ES8311's OUTP through the AEC divider
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 13
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "cam-lcd-2in0"
+name = "Waveshare ESP32-S3-CAM with the 2\" LCD"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },                           # reset pulses: LCD and touch
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 320]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1]

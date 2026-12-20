@@ -1,0 +1,159 @@
+# Waveshare ESP32-S3-Touch-LCD-3.5: a 320 × 480 ST7796 (IPS) on SPI without a chip select, an
+# FT6336, an AXP2101, a TCA9554 (the panel's reset, the amplifier), an ES8311 with an NS4150B, a
+# PCF85063A, a QMI8658. Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/waveshare/esp32-s3-touch-lcd-3.5` (config.h, the `.cc`: the
+# AXP2101's rails, the TCA9554's EXIO0/EXIO1 pulse, EXIO7), Waveshare's wiki and factory image
+# (portrait, MADCTL 48h), m5emu's `devices/waveshare/src/esp32_s3_touch_lcd_3_5`.
+# Emulator-verified only. Not used: the camera of the -C kit (its rails BLDO1, BLDO2), the
+# microSD slot.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-3.5"
+m5emu = "esp32-s3-touch-lcd-3.5"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 5, mosi = 1 },
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  { id = "i2s", kind = "i2s", mclk = 12, bclk = 13, ws = 15, dout = 16, din = 14 },  # dout: to the codec's DSDIN; din: from the codec's ASDOUT
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+exio0 = { from = "io.p0", active = "low" }  # pulsed with the panel's reset (use not documented)
+lcd_reset = { from = "io.p1", active = "low" }
+amp_enable = "io.p7"
+backlight = 6
+aldo1 = "pmic.aldo1"
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+# the only device on its bus: chip select tied active
+[[wiring.part]]
+id = "lcd"
+chip = "st7796"
+bus = "spi"
+dc = 3
+reset = "lcd_reset"
+backlight = "backlight"
+
+# polled: no interrupt line
+[[wiring.part]]
+id = "touch"
+chip = "ft6336u"
+bus = "i2c"
+address = 0x38
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 14
+dout = 16
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-3in5"
+name = "Waveshare ESP32-S3-Touch-LCD-3.5"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# DCDC1 is the 3.3 V of the SoC and every chip; the battery's ADC, gauge and detection on
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { line = "aldo1", on = true },
+  { line = "amp_enable", on = false },
+  { line = "exio0", on = true },                               # reset pulse, as xiaozhi's
+  { line = "lcd_reset", on = true },
+  { delay_ms = 100 },
+  { line = "exio0", on = false },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# Portrait, as Waveshare's own image shows it: IPS glass, BGR, mirrored in X.
+[station.screen]
+part = "lcd"
+pixels = [320, 480]
+color = "rgb565"
+refresh = "fast"
+mirror_x = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

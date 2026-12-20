@@ -27,9 +27,13 @@ pub const MAX_SEGMENTS: u8 = 16;
 /// The chip id for a known board id.
 pub fn chip_of_board(board: &str) -> Option<u16> {
     match board {
-        "core2-v13" | "core2-v11" => Some(CHIP_ESP32),
-        "epaper-1in54-v2" | "esp32-s3-box-3" | "touch-lcd-1in83" | "aicoders3" | "magiclick-2p5"
-        | "touch-lcd-1in85c" | "sp-box-1in28" | "sensecap-watcher" => Some(CHIP_ESP32S3),
+        "core2-v13" | "core2-v11" | "core2-v10" => Some(CHIP_ESP32),
+        "epaper-1in54-v2" | "esp32-s3-box-3" | "touch-lcd-1in83" | "esp32-s3-box"
+        | "s3-box-3-tt21100" | "chd-box-2in8" | "chd-box-3in5" | "assistcore-2in0"
+        | "rymcu-bigsmart" | "spotpear-tv" | "cam-lcd-1in83" | "cam-lcd-2in0" | "cam-lcd-3in5"
+        | "touch-lcd-1in54" | "touch-lcd-3in5" | "xingzhi-metal" | "es3c28p" | "es3c40p"
+        | "aicoders3" | "magiclick-2p5" | "touch-lcd-1in85c" | "sp-box-1in28"
+        | "sensecap-watcher" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }

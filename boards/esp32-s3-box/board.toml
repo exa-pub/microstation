@@ -1,0 +1,146 @@
+# Espressif ESP32-S3-BOX (the first BOX). Format: docs/decisions/board-descriptor.md.
+# Sources: esp-bsp `bsp/esp-box` (esp-box.h, esp-box.c), xiaozhi-esp32
+# `boards/espressif/esp32-s3-box`, m5emu's `devices/espressif/src/esp32_s3_box`. The BOX-3's
+# wiring but for the backlight (GPIO45), LRCK (GPIO47), the reset's polarity and the TT21100.
+# Emulator-verified only.
+
+[board]
+vendor = "Espressif"
+title = "Espressif ESP32-S3-BOX"
+m5emu = "esp32-s3-box"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 7, mosi = 6 },
+  { id = "i2c", kind = "i2c", sda = 8, scl = 18 },
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 17, ws = 47, dout = 15, din = 16 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio48", active = "low" }  # the LCD's and the touch panel's
+backlight = 45
+amp_enable = 46
+
+[[wiring.part]]
+id = "lcd"
+chip = "ili9342c"
+bus = "spi"
+cs = 5
+dc = 4
+reset = "lcd_reset"
+backlight = "backlight"
+
+# also the home key under the glass (a CapSense button), not used
+[[wiring.part]]
+id = "touch"
+chip = "tt21100"
+bus = "i2c"
+address = 0x24
+int = 3
+reset = "lcd_reset"
+mount = { mirror_x = true }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 15
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output (R52, sheet "AEC"), the echo reference
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 16
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "imu"
+chip = "icm_42607_p"
+bus = "i2c"
+address = 0x68
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "esp32-s3-box"
+name = "Espressif ESP32-S3-BOX"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes)
+mirror_x = true
+mirror_y = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

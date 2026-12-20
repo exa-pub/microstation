@@ -37,6 +37,38 @@ board-core2-v11 = ["chip-esp32"]
 board-esp32-s3-box-3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Waveshare ESP32-S3-Touch-LCD-1.83 (ESP32-S3). Emulator-verified only.
 board-touch-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-S3-BOX (ESP32-S3). Emulator-verified only.
+board-esp32-s3-box = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-S3-BOX-3 with the TT21100 touch panel (ESP32-S3). Emulator-verified only.
+board-s3-box-3-tt21100 = ["chip-esp32s3", "audiokit/ram-hot"]
+# CHD ESP32-S3-BOX (2.8") (ESP32-S3). Emulator-verified only.
+board-chd-box-2in8 = ["chip-esp32s3", "audiokit/ram-hot"]
+# CHD ESP32-S3-BOX (3.5") (ESP32-S3). Emulator-verified only.
+board-chd-box-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Assistant Core 2.0" Touch (ESP32-S3). Emulator-verified only.
+board-assistcore-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
+# RYMCU BigSmart (ESP32-S3). Emulator-verified only.
+board-rymcu-bigsmart = ["chip-esp32s3", "audiokit/ram-hot"]
+# Spotpear ESP32-S3 3.5" LCD TV (ESP32-S3). Emulator-verified only.
+board-spotpear-tv = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-CAM with the 1.83" LCD (ESP32-S3). Emulator-verified only.
+board-cam-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-CAM with the 2" LCD (ESP32-S3). Emulator-verified only.
+board-cam-lcd-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-CAM with the 3.5" LCD (ESP32-S3). Emulator-verified only.
+board-cam-lcd-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-1.54 (ESP32-S3). Emulator-verified only.
+board-touch-lcd-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-3.5 (ESP32-S3). Emulator-verified only.
+board-touch-lcd-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Nologo Xingzhi Metal 1.54" (ESP32-S3). Emulator-verified only.
+board-xingzhi-metal = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCDWIKI ES3C28P 2.8" (ESP32-S3). Emulator-verified only.
+board-es3c28p = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCDWIKI ES3C40P 4.0" (ESP32-S3). Emulator-verified only.
+board-es3c40p = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack Core2 v1.0 (ESP32): the v1.3 with an MPU6886. Emulator-verified only.
+board-core2-v10 = ["chip-esp32"]
 # AiCoderS3 (ESP32-S3): compact, one key. Emulator-verified only.
 board-aicoders3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # MagiClick 2.5 (ESP32-S3): compact, three keys, 128 x 128. Emulator-verified only.

@@ -1,0 +1,155 @@
+# M5Stack Core2 v1.0: the Core2 v1.3's wiring with an MPU6886 in place of the BMI270. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: M5Stack's Core2 schematic and docs, M5Unified/M5GFX (the AXP192 and panel set-up),
+# m5emu's `devices/m5stack/src/core2`. Emulator-verified only.
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack Core2 v1.0"
+m5emu = "core2-v1.0"
+touch = [320, 280]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32"
+package = "ESP32-D0WDQ6-V3"
+flash_mb = 16
+psram_mb = 8
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 21, scl = 22 },
+  { id = "spi", kind = "spi", sclk = 18, mosi = 23, miso = 38 },
+  { id = "i2s", kind = "i2s", bclk = 12, ws = 0, dout = 2, din = 34 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "pmic.gpio4", active = "low" }
+speaker_enable = "pmic.gpio2"
+led = { from = "pmic.pwm1", active = "low" }
+lcd_supply = "pmic.ldo2"
+backlight = "pmic.dcdc3"
+vibration = "pmic.ldo3"
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp192"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "touch"
+chip = "ft6336u"
+bus = "i2c"
+address = 0x38
+int = 39
+reset = "lcd_reset"
+
+[[wiring.part]]
+id = "rtc"
+chip = "bm8563"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "mpu6886"
+bus = "i2c"
+address = 0x68
+
+[[wiring.part]]
+id = "lcd"
+chip = "ili9342c"
+bus = "spi"
+cs = 5
+dc = 15
+reset = "lcd_reset"
+supply = "lcd_supply"
+backlight = "backlight"
+
+[[wiring.part]]
+id = "mic"
+chip = "microphone"
+part = "spm1423"
+i2s = "i2s"
+din = 34
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4168"
+enable = "speaker_enable"
+i2s = "i2s"
+dout = 2
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "spi"
+cs = 4
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "core2-v10"
+name = "M5Stack Core2 v1.0"
+# what the audio drivers are set up for (Hz)
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+[station.bus]
+i2c = { khz = 400 }
+spi = { port = 3, mhz = 40 }
+
+# The power-up sequence, in order, before any other part is touched (M5Unified's for the Core2).
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]                                             # the ESP32's own supply
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0xff, set = 0x80 },     # VBUS-IPSOUT path: no current limit
+  { part = "pmic", reg = 0x92, write = 0x02 },                 # GPIO1 = PWM1 (LED)
+  { part = "pmic", reg = 0x93, write = 0x00 },                 # GPIO2 = open-drain output (speaker enable)
+  { part = "pmic", reg = 0x95, clear = 0x8c, set = 0x84 },     # GPIO4 = open-drain output (LCD + touch reset)
+  { part = "pmic", reg = 0x35, write = 0xa2 },                 # RTC backup battery charging 3.0 V / 200 uA
+  { part = "pmic", reg = 0x26, write = 106 },                  # DCDC1 = 3.35 V (ESP32)
+  { part = "pmic", reg = 0x27, write = 84 },                   # DCDC3 = 2.8 V (backlight)
+  { part = "pmic", reg = 0x28, write = 0xf2 },                 # LDO2 = 3.3 V (LCD + SD), LDO3 = 2.0 V (motor)
+  { part = "pmic", reg = 0x91, clear = 0xf0, set = 0xf0 },     # GPIO0 = 3.3 V LDO: holds N_VBUSEN high,
+  { part = "pmic", reg = 0x90, clear = 0x07, set = 0x02 },     #   so the 5 V boost is not taken for a supply
+  { part = "pmic", reg = 0x12, clear = 0x4f, set = 0x47 },     # DCDC1, DCDC3, LDO2, EXTEN on; LDO3 off
+  { part = "pmic", reg = 0x33, write = 0xc0 },                 # charge 4.2 V / 100 mA
+  { part = "pmic", reg = 0x82, write = 0xff },                 # ADCs on
+  { part = "pmic", reg = 0x36, write = 0x0c },                 # power key: 1 s on / 4 s off
+  { part = "pmic", reg = 0x31, clear = 0x07, set = 0x04 },     # VOFF 3.0 V
+  { line = "speaker_enable", on = false },
+  { line = "led", on = false },
+  { line = "lcd_reset", on = true },                           # reset pulse: LCD and touch
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+# IPS glass in the controller's own orientation, BGR filters (M5GFX)
+bgr = true
+invert = true
+backlight_mv = [2500, 3300]
+
+[station.input]
+touch = "touch"
+# The touch panel is taller than the screen: rows 240..279 are three keys, by thirds.
+touch_keys = ["A", "B", "C"]
+
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "half"
+echo_ref = "none"

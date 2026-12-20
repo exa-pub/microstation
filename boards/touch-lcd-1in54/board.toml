@@ -1,0 +1,157 @@
+# Waveshare ESP32-S3-Touch-LCD-1.54: a 240 × 240 ST7789 (IPS) on SPI, a CST816, an ES8311 with
+# an NS4150B, an ES7210 with two microphones, a QMI8658, a battery latch. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: the schematic `ESP32-S3-LCD-1.54-Schematic.pdf` (the GPIO table, BAT, Codec, AEC),
+# Waveshare's factory example `01_factory` (`components/esp_bsp`), xiaozhi-esp32
+# `boards/waveshare/esp32-s3-touch-lcd-1.54`, m5emu's
+# `devices/waveshare/src/esp32_s3_touch_lcd_1_54`.
+# Emulator-verified only. Not used: the + and PWR keys (GPIO4, GPIO5), the charger's STAT
+# (GPIO3), the battery's ADC (GPIO1, VBAT / 3: the ADC battery runtime has no backlight yet),
+# the microSD slot. xiaozhi drives the panel in SPI mode 3 (here mode 0: both sample on the
+# rising edge).
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-1.54"
+m5emu = "esp32-s3-touch-lcd-1.54"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 38, mosi = 39 },
+  { id = "i2c", kind = "i2c", sda = 42, scl = 41 },
+  { id = "i2s", kind = "i2s", mclk = 8, bclk = 9, ws = 10, dout = 12, din = 11 },  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+latch = 2  # BAT_EN: keeps the battery connected
+lcd_reset = { from = "gpio40", active = "low" }
+touch_reset = { from = "gpio47", active = "low" }
+backlight = 46
+amp_enable = 7
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 21
+dc = 45
+reset = "lcd_reset"
+backlight = "backlight"
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+int = 48
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 12
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's OUTP through the AEC divider
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 11
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "charger"
+chip = "eta6098"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-1in54"
+name = "Waveshare ESP32-S3-Touch-LCD-1.54"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# On battery the board runs only while PWR is held, until the latch is on: it comes first.
+[station.power]
+latch = "latch"
+up = [
+  { line = "latch", on = true },
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },                           # reset pulses: LCD and touch
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

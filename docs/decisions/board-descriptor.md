@@ -38,6 +38,7 @@ The runtime:
 - Lines on parts go over I2C; only the PMICs and expanders a board uses are linked. An
   expander is set up, outputs off, before its first line in `up`.
 - A SoC line starts at its first level in `up`; later steps run in order.
+- A DCS panel without `cs` (tied active, or held by a line in `up`) must be alone on its bus.
 - Backlight: a SoC pin is PWM, a PMIC rail its voltage (`backlight_mv`), an expander's `pwm`
   its duty, any other line on/off.
 - A GT911's INT holds its `address`'s level through `up`, whose reset straps the address.

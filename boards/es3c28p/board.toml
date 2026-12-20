@@ -1,0 +1,120 @@
+# LCDWIKI ES3C28P (also Freenove's FNK0104 2.8"): a 240 × 320 ILI9341V (IPS) on SPI, an FT6336G,
+# an ES8311 with an SC8002B amplifier and an analog microphone. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/freenove-esp32s3-display-2.8-lcd` (config.h, the `.cc`), the
+# vendor's schematic (in m5emu's README), m5emu's `devices/lcdwiki/src/es3c28p`.
+# Emulator-verified only. Not used: the WS2812B (GPIO42), the microSD slot (SDIO), the battery's
+# ADC (GPIO9, VBAT / 2: the ADC battery runtime has no backlight yet).
+
+[board]
+vendor = "LCDWIKI"
+title = "LCDWIKI ES3C28P 2.8\" ESP32-S3 Display"
+m5emu = "es3c28p"
+touch = [320, 240]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 12, mosi = 11 },
+  { id = "i2c", kind = "i2c", sda = 16, scl = 15 },
+  { id = "i2s", kind = "i2s", mclk = 4, bclk = 5, ws = 7, dout = 8, din = 6 },  # dout: to the codec's DSDIN; din: from the codec's ASDOUT
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+backlight = 45
+amp_enable = { from = "gpio1", active = "low" }  # the SC8002B's SHUTDOWN
+
+# no reset line
+[[wiring.part]]
+id = "lcd"
+chip = "ili9341"
+bus = "spi"
+cs = 10
+dc = 46
+backlight = "backlight"
+
+# polled: no interrupt or reset line
+# the chip's axes are the glass's portrait ones (what xiaozhi's swap implies)
+[[wiring.part]]
+id = "touch"
+chip = "ft6336u"
+bus = "i2c"
+address = 0x38
+size = [240, 320]
+mount = { swap_xy = true }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 6
+dout = 8
+
+[[wiring.part]]
+id = "amp"
+chip = "sc8002b"
+enable = "amp_enable"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "es3c28p"
+name = "LCDWIKI ES3C28P 2.8\" ESP32-S3 Display"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 20 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+# the portrait glass mounted landscape (xiaozhi: X and Y exchanged), IPS, BGR
+swap_xy = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
