@@ -1,0 +1,14 @@
+[package]
+name = "cst816"
+version = "0.1.0"
+edition = "2021"
+description = "Hynitron CST816S/T/D and CST820 touch controllers over I2C: probe, auto-sleep, point and gesture; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+touchpoints = { path = "../touchpoints" }
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

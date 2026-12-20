@@ -19,3 +19,7 @@ testkit = { path = "../testkit" }
 axp2101 = { path = "../power/axp2101" }
 tca9554 = { path = "../misc/tca9554" }
 ch32v003-io = { path = "../misc/ch32v003-io" }
+cst816 = { path = "../touch/cst816" }
+gt911 = { path = "../touch/gt911" }
+tt21100 = { path = "../touch/tt21100" }
+ft6336u = { path = "../touch/ft6336u" }
