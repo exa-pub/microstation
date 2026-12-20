@@ -1,17 +1,13 @@
 # emutests
 
-The driver crates against m5emu's chip models, in-process, without a SoC: a driver's
-commands and register writes reach the model, and the test checks what the model then does
-(paths on, gains, what a panel's glass shows).
+The driver crates against m5emu's chip models, in-process (I2C or SPI), without a SoC: what a
+driver writes must put the model into the state the datasheet promises. One file per chip or
+driver in `tests/`.
 
-**Not here:** command sequences checked against the vendor (each driver's own tests).
+**Not here:** the drivers' own unit tests (mock buses, in each crate, run by `tests/host.py`);
+board wiring (rails gating parts, resets) and timing, which are board-level tests.
 
-**Layer:** host tests of `drivers/`. Not run by `tests/host.py`: m5emu is not a cargo
-dependency (its repository uses SHA-256 objects), so it needs a checkout:
+**Layer:** tests only; not run by `tests/host.py`, as m5emu cannot be a cargo dependency.
 
-```sh
-git clone <m5emu> .target/m5emu        # from the repository root
-cd drivers/emutests && cargo test
-```
-
-One file per chip or driver in `tests/`.
+**Run:** clone m5emu to `.target/m5emu` (in a worktree, link it to `.target/m5emu` there), then
+`cd drivers/emutests && cargo test`.

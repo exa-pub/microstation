@@ -24,6 +24,7 @@ dependencies = [
  "embedded-hal",
  "embedded-hal-async",
  "testkit",
+ "touchpoints",
 ]
 
 [[package]]
@@ -33,3 +34,7 @@ dependencies = [
  "embedded-hal",
  "embedded-hal-async",
 ]
+
+[[package]]
+name = "touchpoints"
+version = "0.1.0"
