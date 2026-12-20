@@ -1,6 +1,7 @@
-//! An ILI9342C LCD on SPI with DMA, and the crash screen.
+//! An ILI9342C LCD on SPI with DMA (the generic DCS driver), and the crash screen.
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+use dcs_spi::DcsSpi;
 use embassy_time::{Duration, Instant};
 use esp_hal::{
     Async,
@@ -9,7 +10,6 @@ use esp_hal::{
     spi::master::{Spi, SpiDma},
     time::Rate,
 };
-use ili9342c::Ili9342c;
 use station::platform::{Display, Rect};
 
 use crate::fb::FrameBuf;
@@ -20,6 +20,20 @@ use super::{
 };
 
 pub type Panel = Lcd;
+
+/// The Core2's IPS glass as M5GFX sets it up: the whole 320 x 240 RAM, inversion on, BGR order;
+/// the power-up sequence resets it.
+const PANEL: dcs_spi::Panel = dcs_spi::Panel {
+    width: W as u16,
+    height: H as u16,
+    x_offset: 0,
+    y_offset: 0,
+    madctl: dcs_spi::madctl::BGR,
+    invert: true,
+};
+/// Its set-up, built at compile time.
+const SETUP: [dcs_spi::Cmd; dcs_spi::sequence_len(dcs_spi::init::ILI9342C)] =
+    dcs_spi::sequence(dcs_spi::init::ILI9342C, &PANEL);
 
 /// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32): two descriptors
 const LCD_BOUNCE: usize = 2 * 4092;
@@ -53,7 +67,7 @@ pub(super) async fn init(
     let cs = Output::new(cs, Level::High, OutputConfig::default());
     let dc = Output::new(dc, Level::High, OutputConfig::default());
     let mut lcd = Lcd {
-        drv: Ili9342c::new(LcdSpi(spi), cs, dc),
+        drv: DcsSpi::new(LcdSpi(spi), cs, dc, &PANEL),
         fb: FrameBuf::new(W, H),
     };
     lcd.init().await;
@@ -61,7 +75,7 @@ pub(super) async fn init(
 }
 
 pub struct Lcd {
-    pub(super) drv: Ili9342c<LcdSpi, Output<'static>, Output<'static>>,
+    pub(super) drv: DcsSpi<LcdSpi, Output<'static>, Output<'static>>,
     pub(super) fb: FrameBuf,
 }
 
@@ -134,7 +148,7 @@ impl Lcd {
 
     /// Panel init as M5GFX does it for the Core2 (IPS glass: inversion on, BGR order).
     async fn init(&mut self) {
-        let _ = self.drv.init(&mut embassy_time::Delay).await;
+        let _ = self.drv.init(&SETUP, &mut embassy_time::Delay).await;
         // black before the panel is switched on (no flash of random memory)
         self.flush_rect(0, 0, W, H).await;
         let _ = self.drv.display_on().await;
@@ -287,7 +301,7 @@ pub fn crash_screen(title: &str, text: &str) {
         px: [0; W * BAND * 2],
     };
     // (plain blocking writes in the driver's order: no second instance of the async driver)
-    use ili9342c::cmd::{CASET, RAMWR, RASET};
+    use dcs_spi::cmd::{CASET, RAMWR, RASET};
     for band in 0..H / BAND {
         strip.y0 = (band * BAND) as i32;
         crate::fb::draw_crash_text(&mut strip, title, text);

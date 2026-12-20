@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "dcs-spi"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "embedded-hal-async",
+ "testkit",
+]
+
+[[package]]
 name = "embedded-hal"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15,15 +24,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c4c685bbef7fe13c3c6dd4da26841ed3980ef33e841cddfa15ce8a8fb3f1884"
 dependencies = [
  "embedded-hal",
-]
-
-[[package]]
-name = "ili9342c"
-version = "0.1.0"
-dependencies = [
- "embedded-hal",
- "embedded-hal-async",
- "testkit",
 ]
 
 [[package]]

@@ -788,6 +788,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcs-spi"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "defmt"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2238,14 +2246,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ili9342c"
-version = "0.1.0"
-dependencies = [
- "embedded-hal 1.0.0",
- "embedded-hal-async",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3389,6 +3389,7 @@ dependencies = [
  "callaudio",
  "chachapoly",
  "critical-section",
+ "dcs-spi",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",
@@ -3417,7 +3418,6 @@ dependencies = [
  "grokvoice",
  "halbus",
  "heapless 0.9.4",
- "ili9342c",
  "libm",
  "lipo-gauge",
  "log",

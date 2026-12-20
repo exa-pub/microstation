@@ -28,7 +28,7 @@ LEAN = {"CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE
 CRATES = {
     "ui/touch-rect": [], "ui/epaper": [],
     "crates/apprt": [], "crates/appsvc": [], "crates/audiokit": [], "crates/callaudio": [],
-    "drivers/audio/es8311": [], "drivers/bus/halbus": [], "drivers/display/ili9342c": [],
+    "drivers/audio/es8311": [], "drivers/bus/halbus": [], "drivers/display/dcs-spi": [],
     "drivers/display/ssd1681": [], "drivers/input/buttons": [], "drivers/misc/bm8563": [],
     "drivers/misc/pcf85063a": [], "drivers/misc/shtc3": [], "drivers/power/axp192": [],
     "drivers/power/lipo-gauge": [], "drivers/touch/ft6336u": [], "drivers/testkit": [],

@@ -1,0 +1,17 @@
+# Driver crates against m5emu's chip models, on the host. Needs m5emu cloned at .target/m5emu
+# (README); not part of tests/host.py.
+[package]
+name = "emutests"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+chips = { path = "../../.target/m5emu/crates/chips" }
+testkit = { path = "../testkit" }
+dcs-spi = { path = "../display/dcs-spi" }
