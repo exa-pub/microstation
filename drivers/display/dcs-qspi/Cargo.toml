@@ -1,0 +1,12 @@
+[package]
+name = "dcs-qspi"
+version = "0.1.0"
+edition = "2021"
+description = "MIPI-DCS panels on a quad SPI bus (ST77916, CO5300, SH8601, SPD2010, AXS15231B, ST77922): set-up tables, windows, pixel writes, AMOLED brightness; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

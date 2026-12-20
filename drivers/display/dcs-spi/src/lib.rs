@@ -1,6 +1,6 @@
 //! A TFT controller with the MIPI DCS command set on a 4-wire SPI bus (CS, DC: low = command,
 //! high = data): ILI9341, ILI9342C, ST7789 (V, V2, P, P3), ST7796, ST7735S, GC9107, GC9309NA,
-//! NV3023, NV3030B, JD9853.
+//! GC9A01, GC9D01N, NV3023, NV3030B, JD9853.
 //!
 //! Every command is one chip select: the command byte with DC low, then its parameters with DC
 //! high. Pixels are RGB565, big-endian, written after RAMWR into the window set by CASET and

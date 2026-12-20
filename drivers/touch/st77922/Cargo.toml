@@ -1,0 +1,14 @@
+[package]
+name = "st77922"
+version = "0.1.0"
+edition = "2021"
+description = "The touch side of the ST77922 display controller over I2C: up to five points; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+touchpoints = { path = "../touchpoints" }
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

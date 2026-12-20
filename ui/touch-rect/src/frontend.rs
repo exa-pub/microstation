@@ -1,4 +1,4 @@
-//! The Core2's screens as the station drives them (`uimodel::Frontend`).
+//! The screens as the station drives them (`uimodel::Frontend`).
 
 use core::convert::Infallible;
 
@@ -43,11 +43,13 @@ impl Frontend for Ui {
         Ui::app_surface(self)
     }
 
-    /// A non-fullscreen app, the home app included, has the body below the status bar.
+    /// A non-fullscreen app has the body below the status bar; so has the home app, minus
+    /// the dock where there is one.
     fn app_areas(screen: &ScreenDesc) -> AppAreas {
+        let lay = Lay::new(screen);
         AppAreas {
-            window: Lay::new(screen).body(),
-            home: None,
+            window: lay.body(),
+            home: (!lay.dock().is_empty()).then(|| crate::screens::home::Home::above_dock(&lay)),
         }
     }
 

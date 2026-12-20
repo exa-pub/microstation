@@ -1,12 +1,12 @@
 //! The simulator's frontend: the screens of the board the world simulates, picked by its
-//! screen as the firmware's board module picks them by type (two keys: the Waveshare
-//! e-paper board's; anything else: the Core2's).
+//! screen and input class as the firmware picks a board's UI profile (no touch: `ui-epaper`;
+//! a touch screen: `ui-touch-rect`).
 
 use core::convert::Infallible;
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
-use uimodel::{Action, AppAreas, AppSurface, Dirty, Event, Frontend, Keys, Qr, Route, ScreenDesc};
+use uimodel::{Action, AppAreas, AppSurface, Dirty, Event, Frontend, Qr, Route, ScreenDesc};
 
 /// One board's screens.
 pub enum SimFrontend {
@@ -17,7 +17,7 @@ pub enum SimFrontend {
 }
 
 fn paper(screen: &ScreenDesc) -> bool {
-    screen.keys == Keys::Two
+    !screen.touch
 }
 
 macro_rules! each {

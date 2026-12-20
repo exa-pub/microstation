@@ -14,10 +14,11 @@ use uikit::util::Buf;
 use uimodel::MAX_LIST_ITEMS;
 use uimodel::{Action, SonicModel, SonicPhase, WifiFail, WifiModel, WifiNet};
 
-use crate::layout::{is_wide, M};
+use crate::layout::M;
 use crate::widgets::{
-    button, button_row, placard, placard_spinner, progress, spinner, spinner_rect, Chrome, Env,
-    Inp, Lead, List, ListEv, Meter, Nav, Out, Placard, Row, Tone, Zones, SPIN_MS, Z_BACK, Z_ROW,
+    button, button_row, button_row_fit, placard, placard_spinner, progress, spinner, spinner_rect,
+    Chrome, Env, Inp, Lead, List, ListEv, Meter, Nav, Out, Placard, Row, Tone, Zones, SPIN_MS,
+    Z_BACK, Z_ROW,
 };
 
 use super::{Dialog, Screen, Z_DIALOG};
@@ -203,7 +204,7 @@ impl Wifi {
             Some(q) => q.fit(self.sonic_box(env)).side,
             None => self.sonic_box(env).min(160),
         };
-        if is_wide(a) {
+        if env.lay.wide(a) {
             let card = Rect::new(a.x + M, a.y + (a.h - side) / 2, side, side);
             let x = card.right() + 10;
             SonicParts {
@@ -349,6 +350,25 @@ impl Wifi {
         }
     }
 
+    /// The labels of the two buttons under a failed connection.
+    fn state_labels(&self, env: &Env) -> [&'static str; 2] {
+        let t = env.t;
+        match self.mode {
+            Mode::Retrying => [t.wifi_retry_now, t.wifi_other],
+            Mode::Rejected => [t.wifi_try_again, t.wifi_enter_password],
+            _ => [t.retry, t.wifi_other],
+        }
+    }
+
+    /// The `n` buttons under the state placard, and the room above them.
+    fn state_rects(&self, a: Rect, env: &Env, n: usize) -> (Rect, [Rect; 3]) {
+        if n == 2 {
+            button_row_fit(a, &self.state_labels(env), &env.lay)
+        } else {
+            button_row(a, n, &env.lay)
+        }
+    }
+
     fn state_placard<'a>(&'a self, env: &Env) -> (Placard<'a>, usize) {
         let th = env.th;
         match self.mode {
@@ -453,7 +473,7 @@ impl Screen for Wifi {
                 }
             }
             Mode::Failed | Mode::Retrying | Mode::Rejected => {
-                let (_, r) = button_row(a, 2, &env.lay);
+                let (_, r) = self.state_rects(a, env, 2);
                 z.add(Z_RETRY, r[0]);
                 z.add(Z_OTHER, r[1]);
             }
@@ -571,7 +591,7 @@ impl Screen for Wifi {
                     }
                     Mode::Connecting if env.stepped(SPIN_MS) => {
                         let (p, n) = self.state_placard(env);
-                        let (content, _) = button_row(a, n, &env.lay);
+                        let (content, _) = self.state_rects(a, env, n);
                         d.add(placard_spinner(content, &p));
                     }
                     _ => {}
@@ -677,14 +697,10 @@ impl Screen for Wifi {
             _ => {
                 c.fill(a, th.bg);
                 let (p, n) = self.state_placard(env);
-                let (content, r) = button_row(a, n, &env.lay);
+                let (content, r) = self.state_rects(a, env, n);
                 placard(c, content, &p, env);
                 if n == 2 {
-                    let (first, second) = match self.mode {
-                        Mode::Retrying => (t.wifi_retry_now, t.wifi_other),
-                        Mode::Rejected => (t.wifi_try_again, t.wifi_enter_password),
-                        _ => (t.retry, t.wifi_other),
-                    };
+                    let [first, second] = self.state_labels(env);
                     button(
                         c,
                         r[0],
@@ -722,10 +738,18 @@ impl Screen for Wifi {
 /// Side of the square the sound receiver's screen has for its QR code.
 fn sonic_box(lay: &crate::layout::Lay) -> i32 {
     let a = lay.body();
-    if is_wide(a) {
+    if lay.wide(a) {
         (a.h - M).min(a.w - 108)
     } else {
-        (a.w - 2 * M).min(a.h - 30)
+        // The lines that explain the code get their room where the code keeps 4 px modules
+        // (a version 6 code, 41 modules, with the narrow quiet zone: 180 px).
+        let full = (a.w - 2 * M).min(a.h - 30);
+        let roomy = (a.w - 2 * M).min(a.h - lay.qr_text_room());
+        if roomy >= full.min(180) {
+            roomy
+        } else {
+            full
+        }
     }
 }
 

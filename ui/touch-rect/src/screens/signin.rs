@@ -11,10 +11,10 @@ use uikit::text::{draw_para, label, measure, Align, Colors, Para};
 use uikit::util::clock;
 use uimodel::{Action, Route, SignInFail, SignInModel};
 
-use crate::layout::{is_wide, M};
+use crate::layout::M;
 use crate::widgets::{
-    button, button_row, placard, placard_spinner, spinner, spinner_rect, Chrome, Env, Inp, Nav,
-    Out, Placard, Tone, Zones, SPIN_MS,
+    button, button_row, button_row_fit, placard, placard_spinner, spinner, spinner_rect, Chrome,
+    Env, Inp, Nav, Out, Placard, Tone, Zones, SPIN_MS,
 };
 
 use super::Screen;
@@ -115,7 +115,7 @@ impl SignIn {
             Some(q) => q.fit(self.qr_box(env)).side,
             None => self.qr_box(env),
         };
-        if is_wide(a) {
+        if env.lay.wide(a) {
             let card = Rect::new(a.x + M, a.y + (a.h - side) / 2, side, side);
             let x = card.right() + 10;
             Parts {
@@ -304,6 +304,12 @@ impl SignIn {
         }
     }
 
+    /// The failure page's buttons: a new code, and Wi-Fi when the network failed.
+    fn fail_rects(&self, a: Rect, env: &Env, f: SignInFail) -> (Rect, [Rect; 3]) {
+        let labels = [env.t.signin_new_code, env.t.wifi];
+        button_row_fit(a, &labels[..self.fail_buttons(f)], &env.lay)
+    }
+
     fn fail_buttons(&self, f: SignInFail) -> usize {
         if f == SignInFail::Network {
             2
@@ -345,7 +351,7 @@ impl Screen for SignIn {
             }
             St::Failed(f) => {
                 let n = self.fail_buttons(f);
-                let (_, r) = button_row(env.lay.body(), n, &env.lay);
+                let (_, r) = self.fail_rects(env.lay.body(), env, f);
                 z.add(Z_NEW, r[0]);
                 if n == 2 {
                     z.add(Z_WIFI, r[1]);
@@ -450,7 +456,7 @@ impl Screen for SignIn {
             St::Failed(f) => {
                 c.fill(a, th.bg);
                 let n = self.fail_buttons(*f);
-                let (content, r) = button_row(a, n, &env.lay);
+                let (content, r) = self.fail_rects(a, env, *f);
                 placard(
                     c,
                     content,
@@ -509,20 +515,15 @@ impl Screen for SignIn {
                     Align::Center,
                 );
                 let y = content.y + 26 + used;
-                let room = (self.status_rect(env).y - y) / SMALL.line_height();
-                if room >= 1 {
-                    let p = Para::plain(t.signin_howto, &SMALL)
-                        .lines(room.min(3) as u16)
-                        .align(Align::Center);
-                    draw_para(
-                        c,
-                        content.x + M,
-                        y,
-                        w,
-                        &p,
-                        &Colors::on(th, th.text_dim, th.bg),
-                    );
-                }
+                let bottom = self.status_rect(env).y;
+                howto(
+                    c,
+                    env,
+                    Rect::new(content.x + M, y, w, bottom - y),
+                    1,
+                    3,
+                    Align::Center,
+                );
                 self.draw_status(c, env);
                 button(
                     c,
@@ -556,24 +557,28 @@ impl Screen for SignIn {
                         Align::Left,
                     );
                     let y = p.info.y + 24 + used;
-                    let room = (self.status_rect(env).y - 4 - y) / SMALL.line_height();
-                    if room >= 2 {
-                        draw_para(
+                    let bottom = self.status_rect(env).y - 4;
+                    let r = Rect::new(p.info.x, y, p.info.w, bottom - y);
+                    howto(c, env, r, 2, i32::MAX, Align::Left);
+                } else {
+                    // A tall screen has the code under the QR and how to use it below.
+                    let i = p.info;
+                    let bottom = self.status_rect(env).y;
+                    let code_h = CODE.line_height() + 4;
+                    let tall = bottom - i.y - code_h - 8 >= 2 * SMALL.line_height();
+                    let h = if tall { code_h } else { bottom - i.y };
+                    let used = self.draw_code(c, Rect::new(i.x, i.y, i.w, h), Align::Center);
+                    if tall {
+                        let y = i.y + used + 8;
+                        howto(
                             c,
-                            p.info.x,
-                            y,
-                            p.info.w,
-                            &Para::plain(t.signin_howto, &SMALL).lines(room as u16),
-                            &Colors::on(th, th.text_dim, th.bg),
+                            env,
+                            Rect::new(i.x, y, i.w, bottom - y),
+                            2,
+                            3,
+                            Align::Center,
                         );
                     }
-                } else {
-                    let st = self.status_rect(env);
-                    self.draw_code(
-                        c,
-                        Rect::new(p.info.x, p.info.y, p.info.w, st.y - p.info.y),
-                        Align::Center,
-                    );
                 }
                 self.draw_status(c, env);
             }
@@ -588,10 +593,22 @@ impl Screen for SignIn {
     }
 }
 
+/// How to use the code, in as many lines of `r` as there are (`min` ..= `max`).
+fn howto(c: &mut Canvas<'_>, env: &Env, r: Rect, min: i32, max: i32, align: Align) {
+    let th = c.th;
+    let room = r.h / SMALL.line_height();
+    if room >= min {
+        let p = Para::plain(env.t.signin_howto, &SMALL)
+            .lines(room.min(max) as u16)
+            .align(align);
+        draw_para(c, r.x, r.y, r.w, &p, &Colors::on(th, th.text_dim, th.bg));
+    }
+}
+
 /// QR box on a single page (beside or above the code).
 fn single_box(lay: &crate::layout::Lay) -> i32 {
     let a = lay.body();
-    if is_wide(a) {
+    if lay.wide(a) {
         (a.h - M).min(a.w - 108)
     } else {
         (a.w - 2 * M).min(a.h - 66)

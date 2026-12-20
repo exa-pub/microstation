@@ -2,7 +2,7 @@
 name = "dcs-spi"
 version = "0.1.0"
 edition = "2021"
-description = "MIPI-DCS TFT controllers on a 4-wire SPI bus (ILI934x, ST77xx, GC9107, NV30xx, JD9853): set-up tables, window and pixel writes; no_std, embedded-hal 1.0"
+description = "MIPI-DCS TFT controllers on a 4-wire SPI bus (ILI934x, ST77xx, GC9107, GC9A01, GC9D01N, NV30xx, JD9853): set-up tables, window and pixel writes; no_std, embedded-hal 1.0"
 license = "MIT"
 
 [dependencies]

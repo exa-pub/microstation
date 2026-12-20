@@ -303,6 +303,28 @@ pub(crate) fn button_in(
 /// are wide enough, stacked otherwise. Returns the remaining content area
 /// and the button rectangles.
 pub(crate) fn button_row(area: Rect, n: usize, lay: &Lay) -> (Rect, [Rect; 3]) {
+    let inner_w = area.w - 2 * M;
+    let n32 = n as i32;
+    button_rows(area, n, lay, inner_w >= n32 * 92 + (n32 - 1) * M)
+}
+
+/// [`button_row`] for buttons with these labels: stacked where side by side would cut one.
+pub(crate) fn button_row_fit(area: Rect, labels: &[&str], lay: &Lay) -> (Rect, [Rect; 3]) {
+    let n = labels.len();
+    let row = button_row(area, n, lay);
+    // (a label is cut below its width plus the button's padding, and wants some air)
+    if labels
+        .iter()
+        .zip(&row.1)
+        .all(|(l, r)| measure(&LABEL, l) + 16 <= r.w)
+    {
+        row
+    } else {
+        button_rows(area, n, lay, false)
+    }
+}
+
+fn button_rows(area: Rect, n: usize, lay: &Lay, side: bool) -> (Rect, [Rect; 3]) {
     let mut out = [Rect::EMPTY; 3];
     if n == 0 {
         return (area, out);
@@ -310,7 +332,7 @@ pub(crate) fn button_row(area: Rect, n: usize, lay: &Lay) -> (Rect, [Rect; 3]) {
     let h = lay.button_h();
     let n32 = n as i32;
     let inner = Rect::new(area.x + M, area.y, area.w - 2 * M, area.h);
-    if inner.w >= n32 * 92 + (n32 - 1) * M {
+    if side {
         let row = Rect::new(inner.x, area.bottom() - h - M, inner.w, h);
         for (i, o) in out.iter_mut().enumerate().take(n) {
             *o = columns(row, n32, M, i as i32);

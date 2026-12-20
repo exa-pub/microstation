@@ -1,5 +1,6 @@
 //! Home: the surface of the running app (screensaver), or a clock when no
-//! app runs.
+//! app runs. Without labelled keys a dock below does the keys' work: the chats
+//! and the main bot (the settings are in the status bar).
 
 use core::fmt::Write;
 
@@ -12,13 +13,15 @@ use uikit::text::{label, measure, Align};
 use uikit::util::Buf;
 use uimodel::{Action, HomeModel, Route, Status, TouchPhase};
 
-use crate::layout::M;
+use crate::layout::{Lay, M};
 use crate::widgets::{button, icon_row, Chrome, Env, Inp, Nav, Out, Tone, Zones, Z_GEAR};
 
 use super::Screen;
 
 const Z_CHATS: u16 = 1;
 const Z_MAIN: u16 = 2;
+/// The status bar over an app (opens the chats as well).
+const Z_BAR: u16 = 3;
 
 /// Height of the strip at the top edge reserved for the system gesture
 /// while a fullscreen app runs.
@@ -53,10 +56,13 @@ impl Home {
         }
     }
 
-    /// The rectangle owned by the running app, if any.
+    /// The rectangle owned by the running app, if any. Above the dock the
+    /// app has the body, whatever its manifest asks for (`Ui::app_areas`).
     pub fn app_rect(&self, env: &Env) -> Option<Rect> {
         self.model.app.as_ref().map(|a| {
-            if a.fullscreen {
+            if !env.lay.dock().is_empty() {
+                Self::above_dock(&env.lay)
+            } else if a.fullscreen {
                 env.lay.full
             } else {
                 env.lay.body()
@@ -64,21 +70,27 @@ impl Home {
         })
     }
 
-    fn fullscreen(&self) -> bool {
-        self.model.app.as_ref().is_some_and(|a| a.fullscreen)
+    /// The app has the whole screen (never above the dock).
+    fn fullscreen(&self, env: &Env) -> bool {
+        self.model.app.as_ref().is_some_and(|a| a.fullscreen) && env.lay.dock().is_empty()
     }
 
-    /// Buttons are drawn where there are no labelled keys to do the job.
-    fn buttons(&self, env: &Env) -> bool {
-        !env.lay.abc
+    /// The body above the dock.
+    pub fn above_dock(lay: &Lay) -> Rect {
+        let b = lay.body();
+        Rect::new(b.x, b.y, b.w, b.h - lay.dock().h)
+    }
+
+    /// The dock's two buttons: the chats and the main bot.
+    fn dock_buttons(env: &Env) -> [Rect; 3] {
+        icon_row(env.lay.body(), 2, &env.lay).1
     }
 
     fn face(&self, env: &Env) -> Rect {
-        let b = env.body(true);
-        if self.buttons(env) {
-            icon_row(b, 1, &env.lay).0
+        if env.lay.dock().is_empty() {
+            env.body(true)
         } else {
-            b
+            Self::above_dock(&env.lay)
         }
     }
 
@@ -92,7 +104,7 @@ impl Screen for Home {
         let t = env.t;
         match &self.model.app {
             Some(app) => Chrome {
-                bar: !app.fullscreen,
+                bar: !self.fullscreen(env),
                 gear: true,
                 keys: [("", Z_CHATS), ("", Z_MAIN), ("", Z_GEAR)],
                 ..Chrome::titled(&app.name)
@@ -111,27 +123,31 @@ impl Screen for Home {
 
     fn zones(&self, env: &Env, z: &mut Zones) {
         match &self.model.app {
-            Some(app) => {
-                if !app.fullscreen {
+            Some(_) => {
+                if !self.fullscreen(env) {
                     // Tapping the status bar (left of the settings button) opens the chats.
                     let b = env.lay.bar();
-                    z.add(Z_CHATS, Rect::new(b.x, b.y, b.w - 48, b.h));
+                    let id = if env.lay.dock().is_empty() {
+                        Z_CHATS
+                    } else {
+                        Z_BAR
+                    };
+                    z.add(id, Rect::new(b.x, b.y, b.w - 48, b.h));
                 }
             }
-            None => {
-                if self.buttons(env) {
-                    let (_, r) = icon_row(env.body(true), 1, &env.lay);
-                    z.add(Z_CHATS, r[0]);
-                } else {
-                    z.add(Z_CHATS, self.face(env));
-                }
-            }
+            None if env.lay.dock().is_empty() => z.add(Z_CHATS, self.face(env)),
+            None => {}
+        }
+        if !env.lay.dock().is_empty() {
+            let r = Self::dock_buttons(env);
+            z.add(Z_CHATS, r[0]);
+            z.add(Z_MAIN, r[1]);
         }
     }
 
     fn activate(&mut self, id: u16, _env: &Env, _d: &mut Dirty) -> Out {
         match id {
-            Z_CHATS => Self::open_chats(),
+            Z_CHATS | Z_BAR => Self::open_chats(),
             Z_MAIN => Out::act(Action::OpenMainChat),
             _ => Out::NONE,
         }
@@ -143,7 +159,7 @@ impl Screen for Home {
                 let Some(area) = self.app_rect(env) else {
                     return Out::NONE;
                 };
-                if self.fullscreen() {
+                if self.fullscreen(env) {
                     // Swipe down from the top edge: system gesture.
                     match phase {
                         TouchPhase::Down if y < env.lay.full.y + EDGE => {
@@ -179,6 +195,7 @@ impl Screen for Home {
 
     fn draw(&self, c: &mut Canvas<'_>, env: &Env) {
         let th = c.th;
+        self.draw_dock(c, env);
         if let Some(area) = self.app_rect(env) {
             // Exposed parts of the app surface are cleared; the app repaints
             // (see `Ui::app_surface`).
@@ -186,8 +203,7 @@ impl Screen for Home {
             return;
         }
         let t = env.t;
-        let body = env.body(true);
-        c.fill(body, th.bg);
+        c.fill(self.face(env), th.bg);
         let face = self.face(env);
         let mut time: Buf<8> = Buf::new();
         let _ = match self.time {
@@ -257,18 +273,22 @@ impl Screen for Home {
                 Align::Center,
             );
         }
-        if self.buttons(env) {
-            // One obvious way in.
-            let (_, r) = icon_row(body, 1, &env.lay);
-            button(
-                c,
-                r[0],
-                t.home_chats,
-                Some(Icon::Chat),
-                Tone::Primary,
-                env.held(Z_CHATS),
-                th.bg,
-            );
+    }
+}
+
+impl Home {
+    fn draw_dock(&self, c: &mut Canvas<'_>, env: &Env) {
+        let dock = env.lay.dock();
+        if dock.is_empty() || !c.visible(dock) {
+            return;
+        }
+        let (th, t) = (c.th, env.t);
+        c.fill(dock, th.bg);
+        let r = Self::dock_buttons(env);
+        let chats = (t.home_chats, Icon::Chat, Tone::Primary, Z_CHATS);
+        let bot = (t.home_bot, Icon::Bot, Tone::Secondary, Z_MAIN);
+        for (r, (text, ic, tone, id)) in r.iter().zip([chats, bot]) {
+            button(c, *r, text, Some(ic), tone, env.held(id), th.bg);
         }
     }
 }

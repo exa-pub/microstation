@@ -1149,7 +1149,7 @@ impl Screen for Chat {
                 Out::both(Action::CloseChat, Nav::Back)
             }
             // Key B: tap latches, hold is push-to-talk.
-            Inp::Key { key: Key::B, down } if env.lay.abc => match (&self.dict, down) {
+            Inp::Key { key: Key::B, down } if env.lay.keys => match (&self.dict, down) {
                 (Dict::Idle, true) => self.start_recording(true, env, d),
                 (Dict::Recording { hold: true, .. }, false) => self.release(env, d),
                 (Dict::Recording { hold: false, .. }, true) => self.stop_recording(env, d),

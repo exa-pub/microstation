@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use chips::display::dcs::Panel as Model;
 use chips::display::{
-    gc9107, gc9309na, ili9341, jd9853, nv3023, nv3030b, st7735s, st7789, st7796, Display,
-    PanelSpec, ILI9342C as ILI9342C_SPEC,
+    gc9107, gc9309na, gc9a01, gc9d01n, ili9341, jd9853, nv3023, nv3030b, st7735s, st7789, st7796,
+    Display, PanelSpec, ILI9342C as ILI9342C_SPEC,
 };
 use dcs_spi::madctl::{BGR, MV, MX, MY};
 use dcs_spi::{init, Cmd, DcsSpi, Panel};
@@ -313,6 +313,28 @@ fn glasses() -> Vec<(&'static str, PanelSpec, Setup)> {
             "JD9853 240x240",
             jd9853::JD9853_240X240,
             panel(JD9853, 240, 240, (0, 80), MX | MY, false),
+        ),
+        // GC9A01 240 x 240 round, normally black (M5Dial, Spotpear, Movecall, ElectronBot)
+        (
+            "GC9A01",
+            gc9a01::GC9A01,
+            panel(GC9A01, 240, 240, (0, 0), 0, true),
+        ),
+        // Spotpear Ball: its glass shows the columns the other way; xiaozhi mirrors X
+        // (devices/spotpear/src/ball, GC9A01_BALL)
+        (
+            "GC9A01 Ball",
+            PanelSpec {
+                cols_reversed: true,
+                ..gc9a01::GC9A01
+            },
+            panel(GC9A01, 240, 240, (0, 0), MX, true),
+        ),
+        // LilyGO T-Circle-S3: 160 x 160 round
+        (
+            "GC9D01N T-Circle-S3",
+            gc9d01n::GC9D01N,
+            panel(GC9D01N, 160, 160, (0, 0), 0, false),
         ),
     ]
 }
