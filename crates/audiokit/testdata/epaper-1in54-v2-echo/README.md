@@ -19,7 +19,7 @@ least-squares FIR fit of the microphone to the played noise; the recordings are 
 
 ## Conditions
 
-ES8311 as set up by `epaper-1in54-v2-bsp`: DAC −20 dB, microphone PGA 30 dB, ADC 24 dB, the DAC
+ES8311 as set up by the `es8311` driver: DAC −20 dB, microphone PGA 30 dB, ADC 24 dB, the DAC
 reference in the right ADC slot; NS4150B amplifier on. Test noise peak −12 dBFS, RMS −17 dBFS.
 
 ## Findings

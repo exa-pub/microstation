@@ -1,0 +1,10 @@
+[package]
+name = "halbus"
+version = "0.1.0"
+edition = "2021"
+description = "embedded-hal bus adapters: an SPI bus and its chip select as a device, blocking buses as async ones, block_on; no_std"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"

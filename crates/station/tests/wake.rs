@@ -15,7 +15,6 @@ use common::*;
 use fakegrok::speech::SttScript;
 use fakegrok::voice::VoiceScript;
 use serde_json::json;
-use station::platform::BoardCaps;
 use stationsim::Ctl;
 use uikit::strings::EN as T;
 use uimodel::{CallModel, CallPhase, Model, WakeAction};
@@ -134,7 +133,7 @@ async fn switch_on(c: &Ctl<'_>) {
 /// A Core2 whose "Hey Grok" is off and set to call (out of the box it is on, as Message):
 /// these tests switch it on as the user does.
 fn lab_switched_off() -> Lab {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     stationsim::run(stationsim::TimeMode::Virtual, async {
         let mut kv = lab.world.kv_dev();
         let mut s = station::settings::Settings::load(&mut kv).await;

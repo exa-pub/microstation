@@ -18,7 +18,7 @@ use fakegrok::computer::{generate_bytes, EnqueueSpec, WatchEnd};
 use fakegrok::skills::SkillsMode;
 use grokclient::computer::frames;
 use serde_json::json;
-use station::platform::{BoardCaps, Key};
+use station::platform::Key;
 use station::settings::{Permission, Settings};
 use stationsim::{log_lines, Ctl, FrameBuf, Outcome, World};
 use station::{skill_text, Exit};
@@ -105,7 +105,7 @@ fn decode_png(bytes: &[u8]) -> (usize, usize, Vec<u16>) {
 
 #[test]
 fn sign_in_then_the_bot_uses_the_shell() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         assert!(c
@@ -182,7 +182,7 @@ fn assert_skill_on(lab: &Lab, bot: &str) -> String {
 
 #[test]
 fn skill_yes_adds_the_skill_to_the_bots() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     let out = lab.go(async |c| {
         lab.sign_in(c, true).await;
         let names: Vec<String> = BOTS.iter().map(|bot| assert_skill_on(&lab, bot)).collect();
@@ -254,7 +254,7 @@ fn skill_yes_adds_the_skill_to_the_bots() {
 
 #[test]
 fn skill_is_added_and_removed_from_settings() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -315,7 +315,7 @@ fn skill_is_added_and_removed_from_settings() {
 
 #[test]
 fn skill_skip_stores_nothing_and_is_not_asked_again() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     let out = lab.go(async |c| {
         lab.sign_in(c, false).await;
         assert!(c
@@ -355,7 +355,7 @@ fn skill_skip_stores_nothing_and_is_not_asked_again() {
 
 #[test]
 fn a_bot_that_refuses_the_skill_is_asked_in_its_chat() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.fake
         .set_skills_mode(BOTS[0], SkillsMode::RefusedPrivate);
     lab.go(async |c| {
@@ -396,7 +396,7 @@ fn a_bot_that_refuses_the_skill_is_asked_in_its_chat() {
 
 #[test]
 fn sign_out_removes_the_skill_and_the_tokens() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         let first_url = lab.login_url(c).await;
         assert_eq!(lab.fake.approve_all(), 1);
@@ -473,7 +473,7 @@ fn sign_out_removes_the_skill_and_the_tokens() {
 
 #[test]
 fn a_big_file_survives_upload_download_and_a_reboot() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     let data = generate_bytes(2 * 1024 * 1024, 7);
     let mut machine = String::new();
     let mut sha = String::new();
@@ -549,7 +549,7 @@ fn a_big_file_survives_upload_download_and_a_reboot() {
 
 #[test]
 fn screenshots_show_the_glass() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -597,7 +597,7 @@ fn screenshots_show_the_glass() {
 
 #[test]
 fn the_bot_taps_and_presses_keys() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -640,7 +640,7 @@ fn the_bot_taps_and_presses_keys() {
 
 #[test]
 fn a_running_command_is_cancelled() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         let machine = lab.machine().await;
@@ -689,7 +689,7 @@ fn a_running_command_is_cancelled() {
 /// what runs too long.
 #[test]
 fn a_command_that_outlives_its_soft_timeout_goes_on_in_the_background() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         let shell = |command: &str, soft: u32, hard: u32| -> EnqueueSpec {
@@ -796,7 +796,7 @@ fn a_command_that_outlives_its_soft_timeout_goes_on_in_the_background() {
 #[test]
 fn local_ask_mode_prompts_on_the_screen() {
     let mut lab = Lab::with(
-        BoardCaps::CORE2_V13,
+        stationsim::boards::CORE2_V13,
         json!({"server_authoritative": false}),
         Permission::Ask,
     );
@@ -962,7 +962,7 @@ async fn set_bot_access(c: &Ctl<'_>, answer: &str) {
 #[test]
 fn bot_access_setting_decides_on_the_server() {
     // production: the server authorises requests with the mode the station pushes
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     let out = lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -1040,7 +1040,7 @@ fn bot_access_setting_decides_on_the_server() {
 fn deny_on_the_device_is_final_whatever_the_backend_approved() {
     // the local veto: with "Deny" nothing runs, reads or is stored, also when the backend
     // (which decides under the production credential) marks the request as authorised
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -1093,7 +1093,7 @@ fn deny_on_the_device_is_final_whatever_the_backend_approved() {
 
 #[test]
 fn the_channel_and_the_tokens_recover() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         assert!(c
@@ -1145,7 +1145,7 @@ fn the_channel_and_the_tokens_recover() {
 
 #[test]
 fn a_revoked_session_leads_back_to_sign_in() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         let first_url = lab.login_url(c).await;
         lab.fake.approve_all();
@@ -1186,7 +1186,7 @@ fn a_revoked_session_leads_back_to_sign_in() {
 
 #[test]
 fn sign_in_waits_for_the_network() {
-    let mut lab = Lab::new(BoardCaps::CORE2_V13);
+    let mut lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.cfg.tuning.time_wait = embassy_time::Duration::from_millis(300);
     lab.offline.set(true);
     lab.go(async |c| {
@@ -1232,7 +1232,7 @@ fn sign_in_waits_for_the_network() {
 
 #[test]
 fn remote_activity_is_shown_while_a_command_runs() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -1276,7 +1276,7 @@ fn remote_activity_is_shown_while_a_command_runs() {
 
 #[test]
 fn device_nodes_and_device_commands() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -1383,7 +1383,7 @@ fn device_nodes_and_device_commands() {
 
 #[test]
 fn epaper_sign_in_and_skill_with_two_keys() {
-    let lab = Lab::new(BoardCaps::EPAPER_1IN54_V2);
+    let lab = Lab::new(stationsim::boards::EPAPER_1IN54_V2);
     lab.go(async |c| {
         // the QR code is read off the 200x200 glass inside
         lab.sign_in(c, true).await;
@@ -1428,7 +1428,7 @@ fn epaper_sign_in_and_skill_with_two_keys() {
 
 #[test]
 fn the_bots_list_and_a_chat_open() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -1476,7 +1476,7 @@ fn the_bots_list_and_a_chat_open() {
 /// ten seconds, awake from the moment a bot's request arrives to ten seconds after its end.
 #[test]
 fn a_bots_request_wakes_the_radio_for_itself_and_ten_seconds() {
-    let lab = Lab::new(BoardCaps::CORE2_V13);
+    let lab = Lab::new(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;

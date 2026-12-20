@@ -9,7 +9,7 @@
   and it is the LTO level. At `"s"` it costs about 120 KB more flash for a few percent fewer
   instructions in a call.
 - DSP and crypto crates (`audiokit`, `sonic`, `chachapoly`, `tlsrec`) and esp-hal at 3;
-  `netrun`, `nettcp`, `uikit`, `core2-v13-ui` and wasmi at `"s"`.
+  `netrun`, `nettcp`, `uikit`, `ui-touch-rect` and wasmi at `"s"`.
 - Hot code that competes with PSRAM data for the cache goes to IRAM by linker pattern
   (`firmware/iram.x`): the record cipher, the network task, our TCP, the radio's receive path,
   MbedTLS's curve arithmetic.

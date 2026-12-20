@@ -18,8 +18,8 @@ default = ["board-core2-v13"]
 # M5Stack Core2 v1.3 (ESP32). Build for --target xtensa-esp32-none-elf (the default target).
 board-core2-v13 = ["chip-esp32"]
 # Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
-# (boards/epaper-1in54-v2/ui; board code in src/board/epaper_1in54_v2/). Build: ./build.sh epaper-1in54-v2
-board-epaper-1in54-v2 = ["chip-esp32s3", "dep:epaper-1in54-v2-bsp", "dep:nb", "audiokit/ram-hot"]
+# (boards/epaper-1in54-v2/board.toml, built by src/assemble). Build: ./build.sh epaper-1in54-v2
+board-epaper-1in54-v2 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.
@@ -59,6 +59,10 @@ bringup = [
     "esp-alloc/alloc-hooks", "dep:enumset",
 ]
 
+[build-dependencies]
+# the board's descriptor (boards/<id>/board.toml) as constants and cfg flags
+boarddesc = { path = "../tools/boarddesc" }
+
 [dependencies]
 station = { path = "../crates/station" }
 # the echo control's storage (main), the bench's level control and gate tap
@@ -69,8 +73,8 @@ grokclient = { path = "../crates/grokclient" }
 uimodel = { path = "../crates/uimodel" }
 uikit = { path = "../crates/uikit" }
 # each board's screens (its `Frontend`; nothing of the other board's is linked into an image)
-core2-v13-ui = { path = "../boards/core2-v13/ui" }
-epaper-1in54-v2-ui = { path = "../boards/epaper-1in54-v2/ui" }
+ui-touch-rect = { path = "../ui/touch-rect" }
+ui-epaper = { path = "../ui/epaper" }
 # firmware self-update: the boot check here, the service in crates/station
 fwupdate = { path = "../crates/fwupdate" }
 
@@ -150,8 +154,18 @@ audiokit = { path = "../crates/audiokit", default-features = false }
 tracehook = { path = "../crates/tracehook", optional = true }
 # Bring-up only: the type of esp-alloc's hooks (`memtag`)
 enumset = { version = "1", optional = true }
-# Waveshare board: its drivers (panel, codec, RTC, sensor, power), and `nb` for the ADC
-epaper-1in54-v2-bsp = { path = "../boards/epaper-1in54-v2/bsp", optional = true }
+# the chips' drivers (drivers/), all of them: a board's constants pick what is linked
+halbus = { path = "../drivers/bus/halbus" }
+ssd1681 = { path = "../drivers/display/ssd1681" }
+es8311 = { path = "../drivers/audio/es8311" }
+pcf85063a = { path = "../drivers/misc/pcf85063a" }
+buttons = { path = "../drivers/input/buttons" }
+lipo-gauge = { path = "../drivers/power/lipo-gauge" }
+ili9342c = { path = "../drivers/display/ili9342c" }
+ft6336u = { path = "../drivers/touch/ft6336u" }
+axp192 = { path = "../drivers/power/axp192" }
+bm8563 = { path = "../drivers/misc/bm8563" }
+# Waveshare board: `nb` for the ADC
 nb = { version = "1", optional = true }
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
@@ -198,7 +212,7 @@ opt-level = 3
 [profile.release.package.uikit]
 opt-level = "s"
 
-[profile.release.package.core2-v13-ui]
+[profile.release.package.ui-touch-rect]
 opt-level = "s"
 
 # glue and protocol code that is big and not hot: smallest code

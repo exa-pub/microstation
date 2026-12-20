@@ -33,9 +33,9 @@ pub async fn task() {
         ];
         let (drops, holds) = (RX_QUEUE_DROPPED.load(Relaxed), TX_QUEUE_FULL.load(Relaxed));
         let lcd = (
-            crate::board::LCD_XFERS.swap(0, Relaxed),
-            crate::board::LCD_FB_BYTES.swap(0, Relaxed),
-            crate::board::FLUSH_COUNT.load(Relaxed),
+            crate::assemble::LCD_XFERS.swap(0, Relaxed),
+            crate::assemble::LCD_FB_BYTES.swap(0, Relaxed),
+            crate::assemble::FLUSH_COUNT.load(Relaxed),
         );
         let line = (
             take(&RD_CALLS),

@@ -727,12 +727,12 @@ fn bots_chat_and_unread(caps: BoardCaps) {
 
 #[test]
 fn bots_chat_and_the_unread_count() {
-    bots_chat_and_unread(BoardCaps::CORE2_V13);
+    bots_chat_and_unread(stationsim::boards::CORE2_V13);
 }
 
 #[test]
 fn bots_chat_and_the_unread_count_with_two_keys_on_paper() {
-    bots_chat_and_unread(BoardCaps::EPAPER_1IN54_V2);
+    bots_chat_and_unread(stationsim::boards::EPAPER_1IN54_V2);
 }
 
 // ------------------------------------------------------------------------------------------
@@ -991,7 +991,7 @@ fn dictation_to_a_streamed_reply(caps: BoardCaps) {
 
 #[test]
 fn dictation_sends_a_message_and_the_reply_streams_in() {
-    dictation_to_a_streamed_reply(BoardCaps::CORE2_V13);
+    dictation_to_a_streamed_reply(stationsim::boards::CORE2_V13);
 }
 
 /// Push-to-talk on the paper board: BOOT held on Home records a
@@ -1003,7 +1003,7 @@ fn push_to_talk_to_a_spoken_reply_on_paper() {
     const INTERIM: &str = "Let me check.";
     const REPLY: &str = "No, it is dry today.";
     let mut lab = lab_with(
-        BoardCaps::EPAPER_1IN54_V2,
+        stationsim::boards::EPAPER_1IN54_V2,
         json!({"reply_delay_ms": 500}),
     );
     // (the replies end 3 s after the last one, not 30)
@@ -1141,7 +1141,7 @@ fn push_to_talk_to_a_spoken_reply_on_paper() {
 /// Cancel, a recording that is too short, and a microphone the shell is using.
 #[test]
 fn dictation_cancelled_too_short_and_a_busy_microphone() {
-    let mut lab = lab(BoardCaps::CORE2_V13);
+    let mut lab = lab(stationsim::boards::CORE2_V13);
     // "too short" must not depend on how fast this machine taps twice: here it is 1.5 s
     lab.cloud().tune_chat = Some(|cfg| {
         cfg.dictation.min_duration = embassy_time::Duration::from_millis(1500);
@@ -1287,7 +1287,7 @@ struct CallAudio {
 
 #[test]
 fn a_call_in_turns_with_an_interruption_and_a_hang_up() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     let audio = lab
         .go(async |c| {
             to_chat(&lab, c, "Grok").await;
@@ -1568,7 +1568,7 @@ fn a_call_in_turns_with_an_interruption_and_a_hang_up() {
     let (rate, played) = audio.played;
     dump("played", &played);
     dump("uplink", &audio.uplink);
-    assert!(BoardCaps::CORE2_V13.audio.speaker_rates.contains(&rate));
+    assert!(stationsim::boards::CORE2_V13.audio.speaker_rates.contains(&rate));
     let reply = resample(&beeps(24_000, 2000), 24_000, rate);
     let second = rate as usize;
     // (the speaker is opened when the answer begins and is fed silence while the playout
@@ -1602,7 +1602,7 @@ fn a_call_in_turns_with_an_interruption_and_a_hang_up() {
 /// at the edge), and so does the uplink.
 #[test]
 fn a_full_duplex_call_with_two_keys_on_paper() {
-    let lab = lab(BoardCaps::EPAPER_1IN54_V2);
+    let lab = lab(stationsim::boards::EPAPER_1IN54_V2);
     let (said, at, uplink, played) = lab
         .go(async |c| {
             to_chat(&lab, c, "Grok").await;
@@ -1739,7 +1739,7 @@ fn a_full_duplex_call_with_two_keys_on_paper() {
 fn a_minute_long_answer_sent_at_once_is_played_whole_and_a_tap_cuts_the_next() {
     const LONG_MS: u32 = 60_000;
     let lab = lab_with(
-        BoardCaps::CORE2_V13,
+        stationsim::boards::CORE2_V13,
         json!({"voice_pace": 1000.0, "voice_delta_ms": 640, "voice_instructions_bytes": 22_000}),
     );
     let (played, cut_after, drained_in) = lab
@@ -1922,7 +1922,7 @@ fn a_minute_long_answer_sent_at_once_is_played_whole_and_a_tap_cuts_the_next() {
 /// cut by a tap two seconds in; the microphone is back and the next turn works.
 #[test]
 fn an_answer_that_has_just_arrived_is_cut_by_a_tap() {
-    let lab = lab_with(BoardCaps::CORE2_V13, json!({"voice_pace": 4.0}));
+    let lab = lab_with(stationsim::boards::CORE2_V13, json!({"voice_pace": 4.0}));
     lab.go(async |c| {
         to_chat(&lab, c, "Grok").await;
         lab.fake.script_voice(turn(
@@ -1967,7 +1967,7 @@ fn an_answer_that_has_just_arrived_is_cut_by_a_tap() {
 /// devices are free, the station goes on.
 #[test]
 fn calls_that_fail_leave_the_station_usable() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         to_chat(&lab, c, "Grok").await;
 
@@ -2124,7 +2124,7 @@ async fn sign_out(c: &Ctl<'_>) {
 
 #[test]
 fn sign_out_forgets_the_bots_and_the_next_sign_in_loads_them_anew() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         to_chat(&lab, c, "Research").await;
         let from = mark(c);
@@ -2254,7 +2254,7 @@ fn sign_out_forgets_the_bots_and_the_next_sign_in_loads_them_anew() {
 
 #[test]
 fn a_revoked_session_mid_chat_leads_back_to_sign_in() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         to_chat(&lab, c, "Grok").await;
         assert!(watchers(&lab) >= 1);
@@ -2304,7 +2304,7 @@ fn a_revoked_session_mid_chat_leads_back_to_sign_in() {
 /// The same while a call is on: the call ends with the session.
 #[test]
 fn a_revoked_session_ends_a_call() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         to_chat(&lab, c, "Grok").await;
         let (from, log) = (mark(c), log_mark());
@@ -2354,7 +2354,7 @@ fn a_revoked_session_ends_a_call() {
 
 #[test]
 fn wifi_drops_while_a_chat_is_open_and_comes_back() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     lab.go(async |c| {
         to_chat(&lab, c, "Grok").await;
         let from = mark(c);
@@ -2448,7 +2448,7 @@ fn wifi_drops_while_a_chat_is_open_and_comes_back() {
 
 #[test]
 fn after_a_reboot_the_bots_load_without_a_sign_in() {
-    let lab = lab(BoardCaps::CORE2_V13);
+    let lab = lab(stationsim::boards::CORE2_V13);
     let rebooted = lab.go(async |c| {
         lab.sign_in(c, false).await;
         lab.machine().await;
@@ -2498,7 +2498,7 @@ fn the_bot_uses_the_shell_while_its_reply_streams() {
     const REPLY: &str = "One two three four five six seven eight nine ten eleven twelve.";
     // a reply that takes a few seconds to arrive
     let lab = lab_with(
-        BoardCaps::CORE2_V13,
+        stationsim::boards::CORE2_V13,
         json!({"reply_delay_ms": 300, "reply_chunk_delay_ms": 300}),
     );
     lab.go(async |c| {

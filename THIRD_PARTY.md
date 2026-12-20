@@ -30,8 +30,8 @@ Zlib) and subsets of the fonts below.
 | What | Where | Source | Licence |
 | --- | --- | --- | --- |
 | Acoustic echo canceller | `crates/audiokit/src/aec.rs` | speexdsp `mdf.c`, © 2003-2008 Jean-Marc Valin (the notice is repeated in the source file) | BSD-3-Clause |
-| ES8311 codec register sequence | `boards/epaper-1in54-v2/bsp/src/es8311.rs` | Espressif `esp_codec_dev` (`device/es8311/es8311.c`), re-implemented | Apache-2.0 |
-| E-paper waveform tables `LUT_FULL`, `LUT_PARTIAL` | `boards/epaper-1in54-v2/bsp/src/epd/lut.rs` | Waveshare's e-Paper library (`EPD_1in54_V2.c`), copied as data | MIT-style permission notice, © Waveshare |
+| ES8311 codec register sequence | `drivers/audio/es8311/src/lib.rs` | Espressif `esp_codec_dev` (`device/es8311/es8311.c`), re-implemented | Apache-2.0 |
+| E-paper waveform tables `LUT_FULL`, `LUT_PARTIAL` | `drivers/display/ssd1681/src/epd/lut.rs` | Waveshare's e-Paper library (`EPD_1in54_V2.c`), copied as data | MIT-style permission notice, © Waveshare |
 
 ## Linked into the firmware images (fetched at build time)
 

@@ -1,5 +1,5 @@
 # A long chat on the Waveshare ESP32-S3-ePaper-1.54 preset (the e-paper frontend
-# `boards/epaper-1in54-v2/ui`) against fakegrok, over TLS: two long replies (paragraphs, a
+# `ui/epaper`) against fakegrok, over TLS: two long replies (paragraphs, a
 # list, a code block taller than a page, a long URL and word, Russian; the last one over 6000
 # bytes, which the station cut until 2026-12-12), read page by page with the keys up to the
 # oldest page and back down to the newest, which ends with the last reply's last line.

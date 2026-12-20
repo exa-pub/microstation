@@ -1,6 +1,6 @@
 # Stage 2 on the Waveshare ESP32-S3-ePaper-1.54 preset (200x200 mono, slow refresh, two keys,
 # no touch) against fakegrok, over TLS: sign-in, the skill ("Not now"), the station as the
-# bot's computer, a power cycle, sign-out. Two buttons, the e-paper frontend (`boards/epaper-1in54-v2/ui`):
+# bot's computer, a power cycle, sign-out. Two buttons, the e-paper frontend (`ui/epaper`):
 # key A = BOOT (upper: up, twice: back, held: Home), key B = PWR (lower: down, twice: select);
 # `choose TEXT` steps the focus down to TEXT and selects it.
 #

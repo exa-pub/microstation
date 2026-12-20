@@ -1,5 +1,5 @@
 # WiFi setup on the Waveshare ESP32-S3-ePaper-1.54 preset: 200x200 mono, slow refresh, two
-# buttons and no touch, with the e-paper frontend (`boards/epaper-1in54-v2/ui`).
+# buttons and no touch, with the e-paper frontend (`ui/epaper`).
 # Key A = BOOT (upper: up, twice: back, held: Home), key B = PWR (lower: down, twice: select).
 # A single press waits for the double-press window (300 ms), hence the `wait 600` after one.
 ap M5EMU m5emu-wifi -40

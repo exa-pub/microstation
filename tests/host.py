@@ -26,14 +26,18 @@ LEAN = {"CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE
 
 # path -> cargo test arguments
 CRATES = {
-    "boards/core2-v13/ui": [], "boards/epaper-1in54-v2/ui": [],
-    "crates/apprt": [], "crates/appsvc": [], "crates/audiokit": [], "crates/callaudio": [], "boards/epaper-1in54-v2/bsp": [],
+    "ui/touch-rect": [], "ui/epaper": [],
+    "crates/apprt": [], "crates/appsvc": [], "crates/audiokit": [], "crates/callaudio": [],
+    "drivers/audio/es8311": [], "drivers/bus/halbus": [], "drivers/display/ili9342c": [],
+    "drivers/display/ssd1681": [], "drivers/input/buttons": [], "drivers/misc/bm8563": [],
+    "drivers/misc/pcf85063a": [], "drivers/misc/shtc3": [], "drivers/power/axp192": [],
+    "drivers/power/lipo-gauge": [], "drivers/touch/ft6336u": [], "drivers/testkit": [],
     "crates/chachapoly": ["--features", "mbedtls"], "crates/convo": [], "crates/fwupdate": [],
     "crates/grokclient": [], "crates/grokpb": [], "crates/grokvoice": [], "crates/nettcp": [],
     "crates/shell": [], "crates/sonic": ["--features", "sim"],
     "crates/station": [], "crates/stationsim": [], "crates/tlsrec": [], "crates/uikit": [],
     "crates/uimodel": [], "crates/vfs": [], "crates/wakeword": [],
-    "tools/buildsrv": [], "tools/callreplay": [], "tools/fakegrok": [], "tools/fwpack": [], "tools/grokctl": [],
+    "tools/boarddesc": [], "tools/buildsrv": [], "tools/callreplay": [], "tools/fakegrok": [], "tools/fwpack": [], "tools/grokctl": [],
     "tools/hostsim": [], "tools/reel": [],
 }
 # A second build of a crate whose default features differ from what the firmware links.

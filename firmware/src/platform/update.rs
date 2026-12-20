@@ -9,7 +9,7 @@ use fwupdate::{BootReport, Channel, Layout, PageBuf, Slot, Version};
 use station::UpdateParts;
 
 use super::flash::SafeFlash;
-use crate::board;
+use crate::assemble;
 
 /// The running firmware's version (`STATION_FW_VERSION`: the release's `0.3.1` or the
 /// candidate's `0.3.1-rc.2` in a CI build, `0.3.1-g1a2b3c4` in a pull request's,
@@ -40,7 +40,7 @@ pub struct Boot {
 }
 
 /// Count a trial boot, undo an update that used up its tries, notice an update the
-/// bootloader refused. The first statement of `main` after `board::early_init()`: one core,
+/// bootloader refused. The first statement of `main` after `assemble::early_init()`: one core,
 /// no interrupt enabled, no heap, nothing that could fail before it.
 ///
 /// `None`: the flash has no A/B layout (a development partition table): the station then
@@ -51,7 +51,7 @@ pub fn boot_check() -> Option<Boot> {
     let layout = Layout::from_partition_table(&mut flash).ok()?;
     // MMU entry 0 = the flash page (64 KiB) the first mapped page of this image comes from
     // SAFETY: a read of a memory-mapped register that the bootloader has set up
-    let paddr = unsafe { ((board::MMU_TABLE as *const u32).read_volatile() & 0xff) << 16 };
+    let paddr = unsafe { ((assemble::MMU_TABLE as *const u32).read_volatile() & 0xff) << 16 };
     let slot = layout.slot_of_address(paddr)?;
     let report = match fwupdate::boot_check(&mut flash, &layout, slot) {
         // the entry is deselected: the bootloader starts the previous image
@@ -113,8 +113,8 @@ impl Boot {
             layout: self.layout,
             slot: self.slot,
             report: self.report,
-            board: board::CAPS.id,
-            chip_id: board::CHIP_ID,
+            board: assemble::CAPS.id,
+            chip_id: assemble::CHIP_ID,
             version: FW_VERSION,
             version_text: FW_VERSION_TEXT,
             device_id,
@@ -139,7 +139,7 @@ pub fn config() -> station::UpdateConfig {
         // this board's manifest per channel (made once, for the life of the station)
         let manifest = |channel: Channel| -> &'static str {
             let mut url = alloc::string::String::new();
-            let _ = channel.manifest_url(releases, board::CAPS.id, &mut url);
+            let _ = channel.manifest_url(releases, assemble::CAPS.id, &mut url);
             alloc::boxed::Box::leak(url.into_boxed_str())
         };
         cfg.url = manifest(Channel::Stable);

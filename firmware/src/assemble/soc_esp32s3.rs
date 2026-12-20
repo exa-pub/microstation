@@ -1,0 +1,70 @@
+//! The ESP32-S3: heaps, octal PSRAM in one mapping, the USB-Serial-JTAG console, the ids of
+//! its images.
+use esp_hal::{
+    peripherals::PSRAM,
+    psram::{Psram, PsramConfig, PsramMode, SpiRamFreq},
+};
+
+use crate::mem;
+
+/// The chip id in the header of an application image.
+pub const CHIP_ID: u16 = fwupdate::image::CHIP_ESP32S3;
+/// Entry 0 of the flash MMU table (`DR_REG_MMU_TABLE`; one table for instruction and data
+/// space on the S3): the flash page the first mapped page of the running image comes from.
+pub const MMU_TABLE: usize = 0x600C_5000;
+/// The debug console's receiver.
+pub type ConsoleRx = esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>;
+
+/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM.
+const HEAP_STATIC: usize = 112 * 1024;
+/// The bootloader's RAM that is free once the application runs (`dram2_seg` of esp-hal's
+/// linker script, 72 kB; a little stays for `.dram2_uninit` statics).
+const HEAP_RECLAIMED: usize = 64 * 1024;
+
+/// Nothing to do on this chip before the runtime starts.
+#[inline(always)]
+pub fn early_init() {}
+
+/// A reset drops the USB-Serial-JTAG port; give the host up to 2 s to see it again (its
+/// start-of-frame packets) and 0.4 s to open it, so that the boot lines are not lost.
+/// (USB_SERIAL_JTAG INT_RAW, bit 1 = SOF received; not on a charger without a host)
+pub(super) fn before_heaps() {
+    let d = esp_hal::delay::Delay::new();
+    let mut sof = false;
+    for _ in 0..200 {
+        if unsafe { (0x6003_8008 as *const u32).read_volatile() } & 2 != 0 {
+            sof = true;
+            break;
+        }
+        d.delay_millis(10);
+    }
+    if sof {
+        d.delay_millis(400);
+    }
+}
+
+/// Heaps: reclaimed bootloader RAM + a static block (internal), then the PSRAM. Returns the
+/// bytes of PSRAM mapped.
+pub(super) fn heaps(psram: PSRAM<'static>) -> usize {
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_RECLAIMED);
+    esp_alloc::heap_allocator!(size: HEAP_STATIC);
+    let psram = Psram::new(
+        psram,
+        PsramConfig {
+            mode: if super::desc::PSRAM_OCTAL {
+                PsramMode::OctalSpi
+            } else {
+                PsramMode::QuadSpi
+            },
+            ram_frequency: SpiRamFreq::Freq80m,
+            ..Default::default()
+        },
+    );
+    let (psram_start, psram_bytes) = psram.raw_parts();
+    esp_alloc::psram_allocator!(&psram);
+    mem::set_external_range(psram_start as usize, psram_bytes);
+    mem::reset_watermarks();
+    #[cfg(feature = "bringup")]
+    mem::tag::init();
+    psram_bytes
+}

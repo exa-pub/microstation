@@ -1,0 +1,21 @@
+[package]
+name = "ui-touch-rect"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation UI profile for a rectangular colour touch screen (M5Stack Core2): its screens, assembled from the shared toolkit, as a pure state machine (no_std + alloc)"
+license = "MIT"
+
+[dependencies]
+uimodel = { path = "../../crates/uimodel" }
+uikit = { path = "../../crates/uikit" }
+embedded-graphics-core = "0.4"
+
+[dev-dependencies]
+png = "0.17"
+
+# The snapshot harness wants optimised code even in
+# `cargo test` (profiles only apply at a workspace root; copy when joining one).
+[profile.dev]
+opt-level = 1
+[profile.test]
+opt-level = 2

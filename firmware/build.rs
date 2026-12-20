@@ -94,6 +94,43 @@ fn main() {
     )
     .unwrap();
 
+    // ---- the board: its descriptor as constants and cfg flags (src/assemble). The board is
+    // the one cargo feature `board-<id>`.
+    let ids: Vec<String> = env::vars()
+        .filter_map(|(k, _)| k.strip_prefix("CARGO_FEATURE_BOARD_").map(|id| id.to_lowercase().replace('_', "-")))
+        .collect();
+    let [id] = ids.as_slice() else {
+        panic!("select exactly one board feature (board-<id>), not {ids:?}");
+    };
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
+    let dir = root.join("boards").join(id);
+    let toml = dir.join("board.toml");
+    println!("cargo:rerun-if-changed={}", toml.display());
+    let board = boarddesc::Board::load(&toml).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        env::var(format!("CARGO_FEATURE_CHIP_{}", board.chip.soc.to_uppercase())).is_ok(),
+        "{}: chip.soc {} is not the chip feature board-{id} selects",
+        toml.display(),
+        board.chip.soc
+    );
+    let mut code = board.firmware().unwrap_or_else(|e| panic!("{}: {e}", toml.display()));
+    let quirks = dir.join("quirks.rs");
+    println!("cargo:rerun-if-changed={}", quirks.display());
+    if quirks.is_file() {
+        code.push_str(&format!(
+            "\n/// What the descriptor cannot say: boards/{id}/quirks.rs.\n#[path = {:?}]\npub mod quirks;\n",
+            quirks.canonicalize().unwrap()
+        ));
+    }
+    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("board.rs"), code).unwrap();
+    for (name, values) in boarddesc::CFG_VALUES {
+        let values: Vec<String> = values.iter().map(|v| format!("{v:?}")).collect();
+        println!("cargo::rustc-check-cfg=cfg({name}, values({}))", values.join(", "));
+    }
+    for (name, value) in board.cfgs().unwrap() {
+        println!("cargo::rustc-cfg={name}={value:?}");
+    }
+
     // ---- the linker script: esp-hal's linkall.x, and on the ESP32 the network core's
     // hottest code in IRAM (iram.x, between the memory regions and esp-hal's sections, so
     // that its patterns come before esp-hal's catch-all; STATION_IRAM_HOT=off: without it)

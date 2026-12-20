@@ -1,6 +1,6 @@
 //! Requests of the bench console to the panel (`colors`, `lcd XX [DATA..]`), served by the
 //! Core2's display driver at its next flush.
-#![cfg_attr(not(feature = "board-core2-v13"), allow(dead_code))]
+#![cfg_attr(not(board_display = "ili9342c"), allow(dead_code))]
 use core::sync::atomic::{AtomicBool, AtomicU8};
 
 /// 0 = nothing, 1 = show the colour test, 2 = end it, 3 = send `CMD`

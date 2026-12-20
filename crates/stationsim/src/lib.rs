@@ -1,6 +1,10 @@
 //! The station on the host (see `README.md`): simulated time, a mock platform and a harness
 //! that runs the station's three tasks next to a test script.
 
+/// The repository's boards as the station sees them (generated from `boards/*/board.toml`).
+pub mod boards {
+    include!(concat!(env!("OUT_DIR"), "/boards.rs"));
+}
 mod clock;
 mod fb;
 mod frontend;

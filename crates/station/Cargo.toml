@@ -67,8 +67,8 @@ libm = "0.2"
 # the simulator (the unit tests run on its clock); the boards' screens and their texts
 stationsim = { path = "../stationsim" }
 uikit = { path = "../uikit" }
-core2-v13-ui = { path = "../../boards/core2-v13/ui" }
-epaper-1in54-v2-ui = { path = "../../boards/epaper-1in54-v2/ui" }
+ui-touch-rect = { path = "../../ui/touch-rect" }
+ui-epaper = { path = "../../ui/epaper" }
 fakegrok = { path = "../../tools/fakegrok" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 sha2 = "0.10"

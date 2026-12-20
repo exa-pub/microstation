@@ -37,7 +37,7 @@ critical-section = { version = "1.2", features = ["std"] }
 convo = { path = ".", default-features = false, features = ["std"] }
 fakegrok = { path = "../../tools/fakegrok" }
 # the scenarios drive the Core2's screens
-core2-v13-ui = { path = "../../boards/core2-v13/ui" }
+ui-touch-rect = { path = "../../ui/touch-rect" }
 uikit = { path = "../uikit" }
 grokpb = { path = "../grokpb" }
 embassy-time = { version = "0.5", features = ["std", "generic-queue-64"] }

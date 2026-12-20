@@ -24,7 +24,7 @@ use uimodel::{Model, UpdateQuestion, UpdateState};
 
 use common::*;
 
-const CORE2_V13: BoardCaps = BoardCaps::CORE2_V13;
+const CORE2_V13: BoardCaps = stationsim::boards::CORE2_V13;
 
 // ------------------------------------------------------------------------------------------
 // The update source: a static web host on a local port
@@ -876,7 +876,7 @@ fn with_bot_access_always_nobody_is_asked() {
 fn packages_that_do_not_belong_here_are_refused() {
     let (lab, _site) = lab(Permission::Ask, OFF, true);
     let good = fw_package(&CORE2_V13, "1.5.0", 5);
-    let other_board = fw_package(&BoardCaps::EPAPER_1IN54_V2, "1.5.0", 5);
+    let other_board = fw_package(&stationsim::boards::EPAPER_1IN54_V2, "1.5.0", 5);
     let truncated = good[..good.len() / 2].to_vec();
     let mut flipped = good.clone();
     let middle = flipped.len() / 2;

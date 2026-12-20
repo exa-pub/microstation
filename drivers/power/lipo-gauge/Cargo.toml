@@ -1,0 +1,7 @@
+[package]
+name = "lipo-gauge"
+version = "0.1.0"
+edition = "2021"
+description = "A single LiPo cell's state of charge from its voltage, with smoothing; no_std"
+license = "MIT"
+

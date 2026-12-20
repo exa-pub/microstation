@@ -1,0 +1,11 @@
+[package]
+name = "testkit"
+version = "0.1.0"
+edition = "2021"
+description = "Test doubles for the driver crates: I2C buses with register files or scripted answers, an SPI bus and pins that record, a counting delay (host only)"
+license = "MIT"
+publish = false
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"

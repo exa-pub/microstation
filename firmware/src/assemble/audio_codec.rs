@@ -1,0 +1,1017 @@
+//! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate.
+//!
+//! The codec's microphone and speaker share one LRCK, so the board runs the I2S at
+//! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
+//! the microphone 24 → 16 kHz, the speaker 16 → 24 kHz
+//! when something plays at 16 kHz (24 kHz plays as it is). The backend sees the Core2's rates.
+//!
+//! **The engine** ([`engine_task`], on the APP core) owns the hardware. While a stream is
+//! open it keeps both DMA rings going: the transmitter is the clock master and the receiver
+//! runs on its clocks (signal loopback), so the transmit ring must never run dry, also while
+//! only the microphone is open. Every [`TICK_MS`] it moves what the speaker stream queued into
+//! the transmit ring (silence when nothing is queued, so that [`SILENCE_LEAD`] stays ahead of
+//! the DMA), and what the receiver got into the microphone queue: the left slot is the
+//! microphone, the right slot the codec's DAC signal (`dac_reference_on_right`: bit for bit
+//! what was played, sample-aligned with the microphone in the same frame), both decimated by
+//! the same filter. A read of the receive ring can end inside a stereo frame; the rest of the
+//! frame is kept for the next read (masking the count to whole frames swapped the channels
+//! every 4 KiB in the bring-up). The codec is set up when the first stream opens and powered
+//! down [`LINGER_MS`] after the last one closed.
+//!
+//! **Levels** (measured with speech on the board). The speaker's
+//! volume is digital: `audiokit::volume` (+12 dB at 100 %, unity at 63 %, the look-ahead
+//! limiter keeps the peaks below full scale) in front of a codec DAC fixed at −16 dB
+//! ([`DAC_ATT_HALF_DB`]). Louder, the small speaker distorts on speech (at DAC −10 dB only
+//! 8–11 dB of the echo is a linear function of what was played, at −16 dB 15–16 dB, the rest
+//! being the room's noise), and no linear canceller removes distortion. The microphone gains
+//! ([`MIC_PGA_DB`] 30 dB, [`MIC_ADC_DB`] 18 dB) leave the echo of the loudest volume at
+//! −13 dBFS peak: no clipping, room for a voice on top. The sound modem's receiver opens the
+//! microphone for a loud source (`AudioIn::open_loud`: a phone held to the board) with the
+//! digital gain at [`MIC_ADC_LOUD_DB`] (0 dB) instead.
+use core::{
+    cell::RefCell,
+    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
+};
+
+use audiokit::{
+    resample::Resampler,
+    volume::{self, DELAY, VolumeLimiter},
+};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs},
+    signal::Signal,
+};
+use embassy_time::{Delay, Duration, Instant, Timer, with_timeout};
+use es8311::{self, Es8311, SampleRate};
+use esp_hal::{
+    Async,
+    dma::{DmaRxStreamBuf, DmaTxStreamBuf},
+    gpio::{AnyPin, Output},
+    i2s::master::{
+        Channels, DataFormat, I2s, I2sRx, I2sRxDmaTransfer, I2sTx, I2sTxDmaTransfer, TdmConfig,
+        TdmUnitConfig,
+    },
+    time::Rate,
+};
+use station::platform::{
+    AudioDir, AudioError, AudioIn, AudioOut, DuplexLease, DuplexLock, MicStream, SpeakerStream,
+};
+
+use super::{I2cDev, desc, set_line};
+
+/// The I2S and codec rate, fixed.
+pub const I2S_RATE: u32 = desc::CODEC_RATE;
+/// What the microphone delivers (the echo canceller's rate).
+pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
+/// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
+/// front of it. Read when the codec is set up (the bring-up console can change it).
+pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
+/// Microphone gains, dB: analog PGA (0..=30, 3 dB steps) and digital (0..=42, 6 dB steps).
+/// Read when the codec is set up (the bring-up console can change them for the next start).
+pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(desc::MIC_PGA_DB);
+pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
+/// The digital gain for a loud source (`AudioIn::open_loud`: the sound modem, a phone at full
+/// volume held to the board), dB: 18 dB more headroom than [`MIC_ADC_DB`]. At 18 dB the
+/// modem's tones clip from a source as loud as this board's own speaker at its loudest
+/// (−7 dBFS RMS), and 12 dB louder they no longer decode (`crates/sonic/README.md`);
+/// at 0 dB the room's noise (−73 dBFS) is still far above the 16-bit floor, so a distant
+/// phone decodes as before. Applied while such a stream is open, also to a codec that is
+/// already up.
+pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_LOUD_DB);
+/// The open microphone stream is for a loud source.
+static MIC_LOUD: AtomicBool = AtomicBool::new(false);
+
+/// The digital microphone gain the open stream wants.
+fn adc_gain_db() -> u8 {
+    if MIC_LOUD.load(Relaxed) {
+        MIC_ADC_LOUD_DB.load(Relaxed)
+    } else {
+        MIC_ADC_DB.load(Relaxed)
+    }
+}
+
+/// Transmit ring: descriptors of 10.7 ms (256 mono samples), 170 ms in all.
+const TX_DESC: usize = 512;
+const TX_RING: usize = 16 * TX_DESC;
+/// Receive ring: descriptors of 10.7 ms (256 stereo frames), 170 ms in all.
+const RX_DESC: usize = 1024;
+const RX_RING: usize = 16 * RX_DESC;
+/// The engine's period.
+const TICK_MS: u64 = 4;
+/// Bytes kept queued in the transmit ring when the speaker has nothing (128 ms, as long as the
+/// microphone's queue): longer than anything else on the APP core keeps the engine waiting.
+/// The transmitter is the clock master: when its ring runs dry both directions stop and the
+/// microphone loses time, which no receiver of the sound modem survives. The sound receiver's
+/// preamble search holds the core for up to 47 ms, with a redraw of its page 58 ms
+/// (`crates/sonic/README.md`; 64 ms of lead were too close).
+const SILENCE_LEAD: usize = 12 * TX_DESC;
+/// The most the speaker's samples fill the transmit ring (128 ms).
+const MAX_LEAD: usize = 12 * TX_DESC;
+/// The speaker's queue in front of the ring, samples at 24 kHz (85 ms).
+const SPK_Q: usize = 2048;
+/// The microphone's queue, samples at 16 kHz (128 ms).
+const MIC_Q: usize = 2048;
+/// Microphone frames (24 kHz) muted after the codec's start: its ADC starts with a click of a
+/// few full-scale samples about 25 ms in (seen on every start), then settles for about 80 ms
+/// more (from −26 dBFS RMS, 3 dB per 10 ms, to the room's −55 dBFS at about 140 ms; measured
+/// on W1 in 17 starts: the session's barge-in detector took it for speech at 130 ms).
+const MIC_SETTLE: usize = (I2S_RATE / 1000 * desc::MIC_SETTLE_MS) as usize;
+/// The codec stays up this long after the last stream closed (the turns of a call, a tone
+/// before a recording).
+const LINGER_MS: u64 = 500;
+
+// ---------------------------------------------------------------------------------------------
+// what the engine and the streams share (all on the APP core; short critical sections)
+
+struct Ring<const N: usize> {
+    buf: [i16; N],
+    head: usize,
+    len: usize,
+}
+
+impl<const N: usize> Ring<N> {
+    const fn new() -> Self {
+        Self {
+            buf: [0; N],
+            head: 0,
+            len: 0,
+        }
+    }
+    fn room(&self) -> usize {
+        N - self.len
+    }
+    /// Appends what fits; returns how many.
+    fn push(&mut self, s: &[i16]) -> usize {
+        let n = s.len().min(self.room());
+        for (k, &v) in s[..n].iter().enumerate() {
+            self.buf[(self.head + self.len + k) % N] = v;
+        }
+        self.len += n;
+        n
+    }
+    /// Takes up to `out.len()`; returns how many.
+    fn pop(&mut self, out: &mut [i16]) -> usize {
+        let n = out.len().min(self.len);
+        for (k, o) in out[..n].iter_mut().enumerate() {
+            *o = self.buf[(self.head + k) % N];
+        }
+        self.head = (self.head + n) % N;
+        self.len -= n;
+        n
+    }
+    fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+
+struct Queues {
+    spk: Ring<SPK_Q>,
+    mic: Ring<MIC_Q>,
+    /// The reference, sample for sample with `mic`.
+    reference: Ring<MIC_Q>,
+    /// Microphone samples dropped at a full queue (nobody read them in time).
+    mic_lost: u32,
+}
+
+static Q: Mutex<Cs, RefCell<Queues>> = Mutex::new(RefCell::new(Queues {
+    spk: Ring::new(),
+    mic: Ring::new(),
+    reference: Ring::new(),
+    mic_lost: 0,
+}));
+
+static MIC_ON: AtomicBool = AtomicBool::new(false);
+static SPK_ON: AtomicBool = AtomicBool::new(false);
+/// A microphone stream opened: the engine starts its decimators afresh.
+static MIC_FRESH: AtomicBool = AtomicBool::new(false);
+const STOPPED: u8 = 0;
+const STARTING: u8 = 1;
+const RUNNING: u8 = 2;
+const FAILED: u8 = 3;
+static STATE: AtomicU8 = AtomicU8::new(STOPPED);
+/// Something was opened: the engine wakes up.
+static WANT: Signal<Cs, ()> = Signal::new();
+/// New microphone samples / room in the speaker's queue.
+static MIC_DATA: Signal<Cs, ()> = Signal::new();
+static SPK_ROOM: Signal<Cs, ()> = Signal::new();
+/// Samples (24 kHz) in the transmit ring ahead of the DMA, after the engine's last run.
+static TX_LEAD: AtomicU32 = AtomicU32::new(0);
+/// Restarts of the DMA (a ring ran dry or full: the APP core was away longer than it holds).
+pub static RESTARTS: AtomicU32 = AtomicU32::new(0);
+/// The longest time between two runs of the engine since the microphone opened, microseconds
+/// (the receive ring holds 170 ms, the microphone's queue 128 ms).
+pub static PUMP_GAP_MAX_US: AtomicU32 = AtomicU32::new(0);
+
+// ---------------------------------------------------------------------------------------------
+// the engine
+
+/// The peripherals of the audio path.
+pub struct Parts {
+    pub i2s: desc::I2sPeriph,
+    pub dma: desc::I2sDma,
+    pub mclk: AnyPin<'static>,
+    pub bclk: AnyPin<'static>,
+    pub ws: AnyPin<'static>,
+    pub dout: AnyPin<'static>,
+    pub din: AnyPin<'static>,
+    /// The codec's and the amplifier's supply, the amplifier's enable.
+    pub supply: Output<'static>,
+    pub amp: Output<'static>,
+}
+
+/// The hardware, owned by [`engine_task`].
+pub struct Engine {
+    tx: Option<I2sTx<'static, Async>>,
+    rx: Option<I2sRx<'static, Async>>,
+    tbuf: Option<DmaTxStreamBuf>,
+    rbuf: Option<DmaRxStreamBuf>,
+    i2c: I2cDev,
+    supply: Output<'static>,
+    amp: Output<'static>,
+}
+
+/// What the board runs on the APP core besides the station's tasks: the audio engine.
+pub struct AppCore {
+    engine: Engine,
+}
+
+/// Start the board's tasks on the APP core's executor (`main`, next to the station's).
+pub fn spawn_app_core(spawner: embassy_executor::Spawner, parts: AppCore) {
+    spawner.spawn(engine_task(parts.engine).unwrap());
+}
+
+/// Build the I2S (PRO core, at start-up); the engine runs on the APP core. One lock for both
+/// directions.
+pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Speaker, AppCore) {
+    // Philips, 16-bit samples in 16-bit slots, MCLK = 256 fs (what the codec is set up for),
+    // the transmitter mono (the sample in both slots), the receiver stereo (microphone left,
+    // DAC reference right) on the transmitter's BCLK and WS
+    let unit = TdmUnitConfig::new_tdm_philips()
+        .with_sample_rate(Rate::from_hz(I2S_RATE))
+        .with_data_format(DataFormat::Data16Channel16);
+    let cfg = TdmConfig::new_tdm_philips()
+        .with_tx_config(unit.with_channels(Channels::MONO))
+        .with_rx_config(unit.with_channels(Channels::STEREO))
+        .with_signal_loopback(true);
+    let i2s = I2s::new(p.i2s, p.dma, cfg)
+        .unwrap()
+        .with_mclk(p.mclk)
+        .into_async();
+    let tx = i2s
+        .i2s_tx
+        .with_bclk(p.bclk)
+        .with_ws(p.ws)
+        .with_dout(p.dout)
+        .build();
+    let rx = i2s.i2s_rx.with_din(p.din).build();
+    let engine = Engine {
+        tx: Some(tx),
+        rx: Some(rx),
+        tbuf: Some(esp_hal::dma_tx_stream_buffer!(TX_RING, TX_DESC)),
+        rbuf: Some(esp_hal::dma_rx_stream_buffer!(RX_RING, RX_DESC)),
+        i2c,
+        supply: p.supply,
+        amp: p.amp,
+    };
+    (Mic::new(lock), Speaker::new(lock), AppCore { engine })
+}
+
+type Tx = I2sTxDmaTransfer<'static, Async, DmaTxStreamBuf>;
+type Rx = I2sRxDmaTransfer<'static, Async, DmaRxStreamBuf>;
+
+/// The running DMA transfers and the receive side's state.
+struct Run {
+    tt: Tx,
+    rt: Rx,
+    /// The part of a stereo frame a read ended in.
+    chunk: [u8; RX_DESC + 4],
+    carry: usize,
+    dec_mic: Resampler,
+    dec_ref: Resampler,
+    /// Microphone frames still to mute ([`MIC_SETTLE`]).
+    settle: usize,
+}
+
+impl Engine {
+    /// Both transfers from the start, the transmitter with [`SILENCE_LEAD`] of silence.
+    fn start_dma(&mut self) -> Option<(Tx, Rx)> {
+        let (tx, rx) = (self.tx.take()?, self.rx.take()?);
+        let (tbuf, rbuf) = (self.tbuf.take()?, self.rbuf.take()?);
+        // a stream buffer that has been used remembers its fill level: rebuild it
+        let (d, b) = tbuf.split();
+        let mut tbuf = DmaTxStreamBuf::new(d, b).ok()?;
+        tbuf.push_with(|b| {
+            b[..SILENCE_LEAD].fill(0);
+            SILENCE_LEAD
+        });
+        // the receiver first: it runs on the transmitter's clocks and starts with them
+        let rt = match rx.read(rbuf) {
+            Ok(t) => t,
+            Err((e, rx, b)) => {
+                log::warn!("audio: rx start: {e:?}");
+                (self.rx, self.rbuf, self.tx, self.tbuf) =
+                    (Some(rx), Some(b), Some(tx), Some(tbuf));
+                return None;
+            }
+        };
+        match tx.write(tbuf) {
+            Ok(tt) => Some((tt, rt)),
+            Err((e, tx, b)) => {
+                log::warn!("audio: tx start: {e:?}");
+                let (rx, rb) = rt.stop();
+                (self.rx, self.rbuf, self.tx, self.tbuf) = (Some(rx), Some(rb), Some(tx), Some(b));
+                None
+            }
+        }
+    }
+
+    fn stop_dma(&mut self, tt: Tx, rt: Rx) {
+        let (tx, tb) = tt.stop();
+        let (rx, rb) = rt.stop();
+        (self.tx, self.tbuf, self.rx, self.rbuf) = (Some(tx), Some(tb), Some(rx), Some(rb));
+    }
+
+    fn codec(&self) -> Es8311<I2cDev> {
+        Es8311::new(
+            self.i2c,
+            desc::ADDR_CODEC,
+            es8311::Config {
+                mic_pga_db: MIC_PGA_DB.load(Relaxed),
+                adc_gain_db: adc_gain_db(),
+                dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
+                dac_reference_on_right: true,
+                reset_first: true,
+            },
+        )
+    }
+
+    /// Supply, clocks, codec.
+    async fn start(&mut self) -> Option<Run> {
+        set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, true);
+        Timer::after(Duration::from_millis(20)).await;
+        let Some((tt, rt)) = self.start_dma() else {
+            set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+            return None;
+        };
+        // (the codec needs MCLK while it is set up: it runs now)
+        let mut codec = self.codec();
+        if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
+            log::warn!("audio: codec: {e:?}");
+            self.stop_dma(tt, rt);
+            set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+            return None;
+        }
+        log::info!(
+            "audio: codec up at {I2S_RATE} Hz (microphone PGA {} dB + ADC {} dB, DAC -{}.{} dB)",
+            MIC_PGA_DB.load(Relaxed),
+            adc_gain_db(),
+            DAC_ATT_HALF_DB.load(Relaxed) / 2,
+            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+        );
+        Some(Run {
+            tt,
+            rt,
+            chunk: [0; RX_DESC + 4],
+            carry: 0,
+            dec_mic: Resampler::new(I2S_RATE, MIC_RATE)?,
+            dec_ref: Resampler::new(I2S_RATE, MIC_RATE)?,
+            settle: MIC_SETTLE,
+        })
+    }
+
+    async fn stop(&mut self, run: Run) {
+        set_line(&mut self.amp, desc::AMP_ENABLE_ACTIVE_HIGH, false);
+        let _ = self.codec().power_down().await;
+        self.stop_dma(run.tt, run.rt);
+        set_line(&mut self.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+        log::info!("audio: codec down");
+    }
+}
+
+/// The receive ring into the microphone queue (decimated), the speaker queue (or silence)
+/// into the transmit ring.
+fn pump(run: &mut Run) {
+    // ---- receive
+    if MIC_FRESH.swap(false, Relaxed) {
+        run.dec_mic.reset();
+        run.dec_ref.reset();
+    }
+    let mic_on = MIC_ON.load(Relaxed);
+    loop {
+        let got = run.rt.pop(&mut run.chunk[run.carry..]);
+        if got == 0 {
+            break;
+        }
+        let have = run.carry + got;
+        let whole = have & !3;
+        if mic_on {
+            let frames = whole / 4;
+            let (mut l, mut r) = ([0i16; RX_DESC / 4 + 1], [0i16; RX_DESC / 4 + 1]);
+            for (k, f) in run.chunk[..whole].chunks_exact(4).enumerate() {
+                l[k] = i16::from_le_bytes([f[0], f[1]]);
+                r[k] = i16::from_le_bytes([f[2], f[3]]);
+            }
+            let mute = run.settle.min(frames);
+            l[..mute].fill(0);
+            let (mut m16, mut r16) = ([0i16; RX_DESC / 6 + 4], [0i16; RX_DESC / 6 + 4]);
+            let (mut at, mut n) = (0, 0);
+            while at < frames {
+                let (c, p) = run.dec_mic.process(&l[at..frames], &mut m16[n..]);
+                run.dec_ref.process(&r[at..frames], &mut r16[n..]);
+                at += c;
+                n += p;
+                if c == 0 {
+                    break;
+                }
+            }
+            Q.lock(|q| {
+                let mut q = q.borrow_mut();
+                let k = q.mic.room().min(n);
+                q.mic.push(&m16[..k]);
+                q.reference.push(&r16[..k]);
+                q.mic_lost += (n - k) as u32;
+            });
+            if n > 0 {
+                MIC_DATA.signal(());
+            }
+        }
+        run.settle -= run.settle.min(whole / 4);
+        run.chunk.copy_within(whole..have, 0);
+        run.carry = have - whole;
+    }
+    // ---- transmit
+    let mut lead = TX_RING - run.tt.available_bytes();
+    let mut room_made = false;
+    while lead < MAX_LEAD {
+        let want = MAX_LEAD - lead;
+        let n = run.tt.push_with(|b| {
+            let k = want.min(b.len()) & !1;
+            let b = &mut b[..k];
+            Q.lock(|q| {
+                let mut q = q.borrow_mut();
+                let mut s = [0i16; 256];
+                let mut w = 0;
+                while w < b.len() {
+                    let k = q.spk.pop(&mut s[..((b.len() - w) / 2).min(256)]);
+                    if k == 0 {
+                        break;
+                    }
+                    for (o, v) in b[w..w + 2 * k].chunks_exact_mut(2).zip(&s[..k]) {
+                        let [lo, hi] = v.to_le_bytes();
+                        (o[0], o[1]) = (lo, hi);
+                    }
+                    w += 2 * k;
+                }
+                w
+            })
+        });
+        if n == 0 {
+            break;
+        }
+        room_made = true;
+        lead += n;
+    }
+    // nothing more to play: keep the DMA fed with silence
+    while lead < SILENCE_LEAD {
+        let want = SILENCE_LEAD - lead;
+        let n = run.tt.push_with(|b| {
+            let k = want.min(b.len()) & !1;
+            b[..k].fill(0);
+            k
+        });
+        if n == 0 {
+            break;
+        }
+        lead += n;
+    }
+    TX_LEAD.store((lead / 2) as u32, Relaxed);
+    if room_made {
+        SPK_ROOM.signal(());
+    }
+}
+
+/// The audio hardware's task (APP core): starts the codec when a stream opens, keeps both DMA
+/// rings going while any is open, and stops it all when none has been for [`LINGER_MS`].
+#[embassy_executor::task]
+pub async fn engine_task(mut e: Engine) {
+    loop {
+        while !MIC_ON.load(Relaxed) && !SPK_ON.load(Relaxed) {
+            WANT.wait().await;
+        }
+        STATE.store(STARTING, Relaxed);
+        let Some(mut run) = e.start().await else {
+            STATE.store(FAILED, Relaxed);
+            while MIC_ON.load(Relaxed) || SPK_ON.load(Relaxed) {
+                Timer::after(Duration::from_millis(50)).await;
+            }
+            STATE.store(STOPPED, Relaxed);
+            continue;
+        };
+        STATE.store(RUNNING, Relaxed);
+        let mut idle_since: Option<Instant> = None;
+        let mut amp = false;
+        let mut last = Instant::now();
+        let mut adc_db = adc_gain_db();
+        let failed = loop {
+            let now = Instant::now();
+            PUMP_GAP_MAX_US.fetch_max((now - last).as_micros() as u32, Relaxed);
+            last = now;
+            pump(&mut run);
+            // a stream for a loud source opened or closed while the codec was up
+            if adc_gain_db() != adc_db {
+                adc_db = adc_gain_db();
+                if let Err(err) = e.codec().set_adc_gain_db(adc_db).await {
+                    log::warn!("audio: microphone gain: {err:?}");
+                }
+            }
+            let spk = SPK_ON.load(Relaxed);
+            if spk != amp {
+                amp = spk;
+                set_line(&mut e.amp, desc::AMP_ENABLE_ACTIVE_HIGH, amp);
+            }
+            if run.tt.is_done() || run.rt.is_done() {
+                // a ring ran dry or full: start both again (the codec keeps its set-up)
+                RESTARTS.fetch_add(1, Relaxed);
+                log::warn!(
+                    "audio: DMA stopped ({}): restarted",
+                    if run.tt.is_done() {
+                        "transmit ran dry"
+                    } else {
+                        "receive ring full"
+                    }
+                );
+                let Run { tt, rt, .. } = run;
+                e.stop_dma(tt, rt);
+                let Some((tt, rt)) = e.start_dma() else {
+                    break true;
+                };
+                run = Run {
+                    tt,
+                    rt,
+                    chunk: [0; RX_DESC + 4],
+                    carry: 0,
+                    dec_mic: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
+                    dec_ref: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
+                    settle: 0,
+                };
+            }
+            if MIC_ON.load(Relaxed) || spk {
+                idle_since = None;
+            } else if idle_since.get_or_insert_with(Instant::now).elapsed()
+                >= Duration::from_millis(LINGER_MS)
+            {
+                // (a stream opened from here on waits for the next start)
+                STATE.store(STOPPED, Relaxed);
+                e.stop(run).await;
+                break false;
+            }
+            Timer::after(Duration::from_millis(TICK_MS)).await;
+        };
+        if failed {
+            STATE.store(FAILED, Relaxed);
+            set_line(&mut e.amp, desc::AMP_ENABLE_ACTIVE_HIGH, false);
+            set_line(&mut e.supply, desc::AUDIO_SUPPLY_ACTIVE_HIGH, false);
+            while MIC_ON.load(Relaxed) || SPK_ON.load(Relaxed) {
+                Timer::after(Duration::from_millis(50)).await;
+            }
+        }
+        STATE.store(STOPPED, Relaxed);
+    }
+}
+
+/// Wait until the engine runs (after a stream was opened).
+async fn engine_up() -> Result<(), AudioError> {
+    WANT.signal(());
+    let t0 = Instant::now();
+    loop {
+        match STATE.load(Relaxed) {
+            RUNNING => return Ok(()),
+            FAILED => return Err(AudioError::Driver),
+            _ if t0.elapsed() > Duration::from_secs(2) => return Err(AudioError::Driver),
+            _ => Timer::after(Duration::from_millis(5)).await,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// microphone
+
+/// The microphone (16 kHz), with the speaker's reference.
+pub struct Mic {
+    lock: &'static DuplexLock,
+}
+
+impl Mic {
+    pub(super) fn new(lock: &'static DuplexLock) -> Self {
+        Self { lock }
+    }
+}
+
+/// A running capture; dropping it releases the microphone (and the codec, if the speaker is
+/// closed too).
+pub struct MicCapture<'a> {
+    _dev: &'a mut Mic,
+    _lease: DuplexLease<'static>,
+    opened: Instant,
+    samples: u32,
+    lost0: u32,
+}
+
+impl AudioIn for Mic {
+    type Stream<'a> = MicCapture<'a>;
+
+    async fn open(&mut self, rate_hz: u32) -> Result<MicCapture<'_>, AudioError> {
+        self.open_with(rate_hz, false).await
+    }
+
+    async fn open_loud(&mut self, rate_hz: u32) -> Result<MicCapture<'_>, AudioError> {
+        self.open_with(rate_hz, true).await
+    }
+}
+
+impl Mic {
+    async fn open_with(&mut self, rate_hz: u32, loud: bool) -> Result<MicCapture<'_>, AudioError> {
+        if rate_hz != MIC_RATE {
+            return Err(AudioError::UnsupportedRate);
+        }
+        let lease = self.lock.acquire(AudioDir::In)?;
+        MIC_LOUD.store(loud, Relaxed);
+        let lost0 = Q.lock(|q| {
+            let mut q = q.borrow_mut();
+            q.mic.clear();
+            q.reference.clear();
+            q.mic_lost
+        });
+        MIC_FRESH.store(true, Relaxed);
+        PUMP_GAP_MAX_US.store(0, Relaxed);
+        #[cfg(feature = "bringup")]
+        crate::probe::callcap::mic_open(rate_hz);
+        MIC_ON.store(true, Relaxed);
+        if let Err(e) = engine_up().await {
+            MIC_ON.store(false, Relaxed);
+            MIC_LOUD.store(false, Relaxed);
+            return Err(e);
+        }
+        Ok(MicCapture {
+            _dev: self,
+            _lease: lease,
+            opened: Instant::now(),
+            samples: 0,
+            lost0,
+        })
+    }
+}
+
+impl MicCapture<'_> {
+    async fn take(
+        &mut self,
+        mic: &mut [i16],
+        mut spk: Option<&mut [i16]>,
+    ) -> Result<usize, AudioError> {
+        if mic.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            let n = Q.lock(|q| {
+                let mut q = q.borrow_mut();
+                let n = mic.len().min(q.mic.len);
+                q.mic.pop(&mut mic[..n]);
+                match spk.as_deref_mut() {
+                    Some(spk) => {
+                        q.reference.pop(&mut spk[..n]);
+                    }
+                    None => {
+                        let mut skip = [0i16; 64];
+                        let mut left = n;
+                        while left > 0 {
+                            let k = left.min(64);
+                            q.reference.pop(&mut skip[..k]);
+                            left -= k;
+                        }
+                    }
+                }
+                n
+            });
+            if n > 0 {
+                self.samples += n as u32;
+                // (bring-up: `inject` adds a recording to what the microphone heard)
+                #[cfg(feature = "bringup")]
+                if crate::probe::clip::mix(&mut mic[..n]) {
+                    crate::probe::clip::ONSET
+                        .store(tap::len(), core::sync::atomic::Ordering::Relaxed);
+                    crate::probe::callcap::onset();
+                }
+                #[cfg(feature = "bringup")]
+                tap::note(&mic[..n], spk.as_deref().map(|s| &s[..n]));
+                #[cfg(feature = "bringup")]
+                crate::probe::callcap::audio(&mic[..n], spk.as_deref().map(|s| &s[..n]));
+                return Ok(n);
+            }
+            if STATE.load(Relaxed) != RUNNING {
+                return Err(AudioError::Driver);
+            }
+            // (a period of the engine brings 4 ms; nothing in 200 ms means it has stopped)
+            if with_timeout(Duration::from_millis(200), MIC_DATA.wait())
+                .await
+                .is_err()
+            {
+                log::warn!("mic: no samples for 200 ms");
+                return Err(AudioError::Driver);
+            }
+        }
+    }
+}
+
+impl MicStream for MicCapture<'_> {
+    async fn read(&mut self, buf: &mut [i16]) -> Result<usize, AudioError> {
+        self.take(buf, None).await
+    }
+
+    async fn read_with_ref(
+        &mut self,
+        mic: &mut [i16],
+        spk: &mut [i16],
+    ) -> Result<usize, AudioError> {
+        let n = mic.len().min(spk.len());
+        self.take(&mut mic[..n], Some(&mut spk[..n])).await
+    }
+}
+
+impl Drop for MicCapture<'_> {
+    fn drop(&mut self) {
+        MIC_ON.store(false, Relaxed);
+        MIC_LOUD.store(false, Relaxed);
+        let lost = Q.lock(|q| q.borrow().mic_lost) - self.lost0;
+        log::info!(
+            "mic: {} ms of sound in {} ms; {} samples lost at a full queue; DMA restarts so far {}; longest engine gap {} ms",
+            self.samples / (MIC_RATE / 1000),
+            self.opened.elapsed().as_millis(),
+            lost,
+            RESTARTS.load(Relaxed),
+            PUMP_GAP_MAX_US.load(Relaxed) / 1000
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// speaker
+
+/// The speaker (16 or 24 kHz).
+pub struct Speaker {
+    lock: &'static DuplexLock,
+    /// 0..=100
+    volume: u8,
+}
+
+impl Speaker {
+    pub(super) fn new(lock: &'static DuplexLock) -> Self {
+        Self { lock, volume: 60 }
+    }
+}
+
+/// A running playback; dropping it releases the speaker (what is still queued is dropped).
+pub struct SpeakerPlay<'a> {
+    _dev: &'a mut Speaker,
+    _lease: DuplexLease<'static>,
+    /// The stream's rate to the I2S rate.
+    up: Resampler,
+    /// The volume and the peak limiter (it delays the sound by [`DELAY`] samples).
+    lim: VolumeLimiter,
+    /// Samples are inside the resampler's and the limiter's delay lines.
+    held: bool,
+    rate: u32,
+    opened: Instant,
+    samples: u32,
+}
+
+impl AudioOut for Speaker {
+    type Stream<'a> = SpeakerPlay<'a>;
+
+    async fn open(&mut self, rate_hz: u32) -> Result<SpeakerPlay<'_>, AudioError> {
+        let up = Resampler::new(rate_hz, I2S_RATE).ok_or(AudioError::UnsupportedRate)?;
+        if !super::CAPS.audio.speaker_rates.contains(&rate_hz) {
+            return Err(AudioError::UnsupportedRate);
+        }
+        let lease = self.lock.acquire(AudioDir::Out)?;
+        Q.lock(|q| q.borrow_mut().spk.clear());
+        SPK_ON.store(true, Relaxed);
+        if let Err(e) = engine_up().await {
+            SPK_ON.store(false, Relaxed);
+            return Err(e);
+        }
+        Ok(SpeakerPlay {
+            _lease: lease,
+            up,
+            lim: VolumeLimiter::new(I2S_RATE, volume::gain_q12(self.volume)),
+            held: false,
+            rate: rate_hz,
+            opened: Instant::now(),
+            samples: 0,
+            _dev: self,
+        })
+    }
+
+    fn set_volume(&mut self, percent: u8) {
+        self.volume = percent.min(100);
+    }
+}
+
+impl SpeakerPlay<'_> {
+    /// Queue samples at the I2S rate; waits for room.
+    async fn queue(&mut self, mut s: &[i16]) -> Result<(), AudioError> {
+        while !s.is_empty() {
+            let n = Q.lock(|q| q.borrow_mut().spk.push(s));
+            s = &s[n..];
+            if s.is_empty() {
+                break;
+            }
+            if STATE.load(Relaxed) != RUNNING {
+                return Err(AudioError::Driver);
+            }
+            // (the engine makes room every 4 ms while the ring drains)
+            let _ = with_timeout(Duration::from_millis(100), SPK_ROOM.wait()).await;
+        }
+        Ok(())
+    }
+}
+
+impl SpeakerStream for SpeakerPlay<'_> {
+    async fn write(&mut self, pcm: &[i16]) -> Result<(), AudioError> {
+        self.held |= !pcm.is_empty();
+        self.samples += pcm.len() as u32;
+        let mut at = 0;
+        while at < pcm.len() {
+            let mut out = [0i16; 200];
+            let (c, p) = self
+                .up
+                .process(&pcm[at..(at + 128).min(pcm.len())], &mut out);
+            at += c;
+            self.lim.process(&mut out[..p]);
+            self.queue(&out[..p]).await?;
+            if c == 0 && p == 0 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn drain(&mut self) -> Result<(), AudioError> {
+        // the resampler's and the limiter's delay lines hold the last samples: silence pushes
+        // them out
+        if self.held {
+            let samples = self.samples;
+            self.write(&[0; DELAY + 32]).await?;
+            (self.samples, self.held) = (samples, false);
+        }
+        let t0 = Instant::now();
+        while Q.lock(|q| q.borrow().spk.len) > 0 {
+            if STATE.load(Relaxed) != RUNNING || t0.elapsed() > Duration::from_secs(2) {
+                return Err(AudioError::Driver);
+            }
+            Timer::after(Duration::from_millis(TICK_MS)).await;
+        }
+        // what is in the ring now plays within its lead
+        let lead_ms = TX_LEAD.load(Relaxed) as u64 * 1000 / I2S_RATE as u64;
+        Timer::after(Duration::from_millis(lead_ms + 2 * TICK_MS)).await;
+        Ok(())
+    }
+}
+
+impl Drop for SpeakerPlay<'_> {
+    fn drop(&mut self) {
+        SPK_ON.store(false, Relaxed);
+        Q.lock(|q| q.borrow_mut().spk.clear());
+        log::info!(
+            "speaker: {} ms of sound at {} Hz in {} ms",
+            self.samples as u64 * 1000 / self.rate as u64,
+            self.rate,
+            self.opened.elapsed().as_millis()
+        );
+    }
+}
+
+/// Bring-up (`sonicself`): play `pcm` (24 kHz) at `volume` while a microphone stream (the sound
+/// receiver's) is open, beside the station's speaker stream, which stays closed: the board's
+/// own speaker as the phone in an acoustic test of the receiver. Returns the samples played.
+#[cfg(feature = "bringup")]
+pub async fn bringup_play(pcm: impl Iterator<Item = i16>, volume: u8) -> usize {
+    if STATE.load(Relaxed) != RUNNING || SPK_ON.load(Relaxed) {
+        log::warn!("audio: bring-up play: needs an open microphone and a closed speaker");
+        return 0;
+    }
+    Q.lock(|q| q.borrow_mut().spk.clear());
+    SPK_ON.store(true, Relaxed);
+    let mut lim = VolumeLimiter::new(I2S_RATE, volume::gain_q12(volume));
+    let mut n = 0;
+    let mut pcm = pcm.chain(core::iter::repeat_n(0, DELAY + 32));
+    'feed: loop {
+        let mut b = [0i16; 256];
+        let k = b.iter_mut().zip(&mut pcm).map(|(o, s)| *o = s).count();
+        if k == 0 {
+            break;
+        }
+        lim.process(&mut b[..k]);
+        let mut s = &b[..k];
+        while !s.is_empty() {
+            s = &s[Q.lock(|q| q.borrow_mut().spk.push(s))..];
+            if STATE.load(Relaxed) != RUNNING {
+                break 'feed;
+            }
+            if !s.is_empty() {
+                let _ = with_timeout(Duration::from_millis(100), SPK_ROOM.wait()).await;
+            }
+        }
+        n += k;
+    }
+    while Q.lock(|q| q.borrow().spk.len) > 0 && STATE.load(Relaxed) == RUNNING {
+        Timer::after(Duration::from_millis(TICK_MS)).await;
+    }
+    let lead_ms = TX_LEAD.load(Relaxed) as u64 * 1000 / I2S_RATE as u64;
+    Timer::after(Duration::from_millis(lead_ms + 2 * TICK_MS)).await;
+    SPK_ON.store(false, Relaxed);
+    n
+}
+
+// ---------------------------------------------------------------------------------------------
+// bring-up: what the microphone stream hands out (microphone and reference, before the echo
+// control), for the console's echo measurements
+
+#[cfg(feature = "bringup")]
+pub mod tap {
+    use alloc::vec::Vec;
+    use core::cell::RefCell;
+
+    use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs};
+
+    /// (microphone, reference) pairs, interleaved; recording while the capacity allows.
+    static BUF: Mutex<Cs, RefCell<Option<Vec<i16>>>> = Mutex::new(RefCell::new(None));
+
+    /// Record the next `samples` pairs.
+    pub fn arm(samples: usize) -> bool {
+        let mut v = Vec::new();
+        if v.try_reserve_exact(2 * samples).is_err() {
+            return false;
+        }
+        BUF.lock(|b| *b.borrow_mut() = Some(v));
+        true
+    }
+
+    pub fn take() -> Vec<i16> {
+        BUF.lock(|b| b.borrow_mut().take()).unwrap_or_default()
+    }
+
+    /// Pairs recorded so far.
+    pub fn len() -> usize {
+        BUF.lock(|b| b.borrow().as_ref().map_or(0, |v| v.len() / 2))
+    }
+
+    pub(super) fn note(mic: &[i16], reference: Option<&[i16]>) {
+        BUF.lock(|b| {
+            if let Some(v) = b.borrow_mut().as_mut() {
+                for (k, &m) in mic.iter().enumerate() {
+                    if v.len() + 2 > v.capacity() {
+                        break;
+                    }
+                    v.push(m);
+                    v.push(reference.map_or(0, |r| r[k]));
+                }
+            }
+        });
+    }
+}
+
+/// The microphone driver's numbers for the console (`rec`, `mic`, `hear`): the overruns are the
+/// audio engine's DMA restarts; there is no raw view in front of a DC blocker on this board.
+#[cfg(feature = "bringup")]
+pub mod micdbg {
+    use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    pub use super::RESTARTS as OVERRUNS;
+    pub static GAP_MAX_MS: AtomicU32 = AtomicU32::new(0);
+
+    pub struct Raw {
+        pub n: u32,
+        pub reads: u32,
+        pub read_max: u32,
+        pub min: i32,
+        pub max: i32,
+        pub sum: i64,
+        pub head: [u8; 32],
+    }
+
+    pub fn reset() {
+        GAP_MAX_MS.store(0, Relaxed);
+    }
+
+    pub fn get() -> Raw {
+        Raw {
+            n: 0,
+            reads: 0,
+            read_max: 0,
+            min: 0,
+            max: 0,
+            sum: 0,
+            head: [0; 32],
+        }
+    }
+}
