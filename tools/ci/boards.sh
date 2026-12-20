@@ -52,7 +52,8 @@ RESULTS=$LOGS/results
 
 # one image: mode (prod, bringup), board id, target directory
 image() {
-    local mode=$1 id=$2 dir=$3 t0=$SECONDS log=$LOGS/$id.$1.log size= slot= ok=ok
+    local mode=$1 id=$2 dir=$3 t0=$SECONDS size= slot= ok=ok
+    local log=$LOGS/$id.$mode.log
     if [ "$mode" = prod ]; then
         CARGO_TARGET_DIR=$dir PADDING=no OUT=$OUT/prod/$id.bin firmware/build.sh "$id" >"$log" 2>&1 || ok=FAIL
         if [ $ok = ok ]; then
@@ -92,6 +93,7 @@ link() {
     read -ra prod <<<"${PROD:-}"
     read -ra bringup <<<"${BRINGUP:-}"
     local jobs=${JOBS:-$(nproc)} np=${#prod[@]} nb=${#bringup[@]} sp=0 sb=0
+    local want=$((np + nb))
     # the links at once, shared by the two kinds in proportion
     if [ $np -gt 0 ] && [ $nb -gt 0 ]; then
         sp=$(( (jobs * np + (np + nb) / 2) / (np + nb) ))
@@ -144,9 +146,10 @@ link() {
         sort "$RESULTS"
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     local failed=0 f
+    [ "$(wc -l <"$RESULTS")" -eq $want ] || { echo "$((want - $(wc -l <"$RESULTS"))) images without a result"; failed=1; }
     for mode in prod bringup; do
-        if grep -q "| $mode | .*| FAIL |" "$RESULTS"; then failed=1; else
-            [ -z "${GITHUB_OUTPUT:-}" ] || echo "${mode}_ok=true" >>"$GITHUB_OUTPUT"
+        if grep -q "| $mode | .*| FAIL |" "$RESULTS"; then failed=1
+        elif [ $failed = 0 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then echo "${mode}_ok=true" >>"$GITHUB_OUTPUT"
         fi
     done
     for f in $(grep '| FAIL |' "$RESULTS" | awk -F' *\\| *' '{ print $2 "." $3 }'); do

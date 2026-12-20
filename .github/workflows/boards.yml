@@ -174,7 +174,7 @@ jobs:
           ids=()
           for id in $SMOKE; do [ -f ".target/boards/$id.bin" ] && ids+=("$id"); done
           status=0
-          printf '%s\n' "${ids[@]}" | xargs -P "$(nproc)" -n 1 python3 tests/boards.py --no-build || status=$?
+          [ ${#ids[@]} -eq 0 ] || printf '%s\n' "${ids[@]}" | xargs -P "$(nproc)" -n 1 python3 tests/boards.py --no-build || status=$?
           {
             echo "### Smoke test (tests/boards.py)"
             echo
