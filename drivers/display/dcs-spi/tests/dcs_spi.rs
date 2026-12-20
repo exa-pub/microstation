@@ -324,6 +324,8 @@ const TABLES: &[(&str, &[Cmd])] = &[
     ("GC9309NA", init::GC9309NA),
     ("NV3023", init::NV3023),
     ("JD9853", init::JD9853),
+    ("GC9A01", init::GC9A01),
+    ("GC9D01N", init::GC9D01N),
 ];
 
 #[test]

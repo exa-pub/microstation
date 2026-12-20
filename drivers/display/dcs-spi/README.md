@@ -3,11 +3,11 @@
 Drives a MIPI-DCS TFT controller over SPI with CS and DC pins: software reset, its set-up
 table, COLMOD, MADCTL, inversion, sleep out, display on/off, and pixel writes into a window
 in one chip select. One driver for ILI9341, ILI9342C, ST7789 (V, V2, P, P3), ST7796,
-ST7735S, GC9107, GC9309NA, NV3023, NV3030B and JD9853; what differs is data: a `Panel` and
-the controller's table in `init` (source noted on each).
+ST7735S, GC9107, GC9309NA, GC9A01, GC9D01N, NV3023, NV3030B and JD9853; what differs is
+data: a `Panel` and the controller's table in `init` (source noted on each).
 
 **Not here:** pins, bus set-up and DMA chunking, the reset line and supply, the backlight,
-the framebuffer. QSPI, RGB and DSI panels.
+the framebuffer. QSPI panels ([dcs-qspi](../dcs-qspi/README.md)), RGB and DSI panels.
 
 **Layer:** drivers (`drivers/display`), over `embedded-hal`; used by the firmware's board runtime.
 
