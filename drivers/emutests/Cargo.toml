@@ -36,3 +36,12 @@ cst92xx = { path = "../touch/cst92xx" }
 spd2010 = { path = "../touch/spd2010" }
 axs15231b = { path = "../touch/axs15231b" }
 st77922 = { path = "../touch/st77922" }
+aw9523b = { path = "../misc/aw9523b" }
+pi4ioe5v6408 = { path = "../misc/pi4ioe5v6408" }
+m5ioe1 = { path = "../misc/m5ioe1" }
+si5351 = { path = "../misc/si5351" }
+m5pm1 = { path = "../power/m5pm1" }
+aw88298 = { path = "../audio/aw88298" }
+aw87559 = { path = "../audio/aw87559" }
+lp5562 = { path = "../led/lp5562" }
+ws2812 = { path = "../led/ws2812" }

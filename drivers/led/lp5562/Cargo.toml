@@ -1,0 +1,13 @@
+[package]
+name = "lp5562"
+version = "0.1.0"
+edition = "2021"
+description = "TI LP5562 four-channel LED driver: RGB and W by I2C PWM; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }
