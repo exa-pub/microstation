@@ -1136,7 +1136,7 @@ impl Ui {
             }
             UpdateQuestion::Notice(what) => {
                 // Bold where two lines hold it; small print where they do not.
-                if self.lay.full.w < 260 {
+                if self.lay.narrow() {
                     text.push_str(what);
                 } else {
                     title.push_str(what);
@@ -1727,7 +1727,7 @@ impl Ui {
         }
         let room = content.bottom() - y - 4;
         if room >= MONO.line_height() + 10 && !req.detail.is_empty() {
-            let lines = ((room - 12) / MONO.line_height()).min(4) as u16;
+            let lines = ((room - 12) / MONO.line_height()).min(8) as u16;
             let para = Para {
                 text: &req.detail,
                 fonts: Fonts::one(&MONO),

@@ -51,6 +51,7 @@ SLOW = {
     "crates/grokvoice": {"call"},
     "crates/sonic": {"modem"},
     "crates/station": {"apps", "chat", "cloud", "flows", "speech", "update", "wake"},
+    "crates/stationsim": {"screens"},
     "crates/vfs": {"flash_fuzz", "flash_powerloss"},
     "tools/grokctl": {"live"},
     "tools/hostsim": {"e2e"},
