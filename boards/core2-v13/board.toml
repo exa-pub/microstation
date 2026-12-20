@@ -144,6 +144,9 @@ pixels = [320, 240]
 color = "rgb565"
 refresh = "fast"
 backlight = "backlight"
+# IPS glass in the controller's own orientation, BGR filters (M5GFX)
+bgr = true
+invert = true
 
 [input]
 touch = "touch"

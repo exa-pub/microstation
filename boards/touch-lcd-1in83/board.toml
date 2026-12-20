@@ -1,0 +1,184 @@
+# Waveshare ESP32-S3-Touch-LCD-1.83. Format: docs/decisions/board-descriptor.md.
+# Sources: the schematic `ESP32-S3-Touch-LCD-1.83-schematic.pdf`, Waveshare's BSP
+# `esp32_s3_touch_lcd_1_83` 2.0.0, xiaozhi-esp32 `boards/waveshare/esp32-s3-touch-lcd-1.83`,
+# m5emu's `devices/waveshare/src/esp32_s3_touch_lcd_1_83`. Emulator-verified only.
+
+# ============================================================================================
+# Wiring: what the board is
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-1.83"
+m5emu = "esp32-s3-touch-lcd-1.83"
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[bus.spi]
+kind = "spi"
+port = 2
+sck = 6
+mosi = 7
+mhz = 40
+
+[bus.i2c]
+kind = "i2c"
+port = 0
+sda = 15
+scl = 14
+khz = 400
+
+[bus.i2s]
+kind = "i2s"
+port = 0
+mode = "duplex"
+mclk = 16
+bclk = 9
+ws = 45
+dout = 8                                    # to the ES8311
+din = 10                                    # from the ES7210's SDOUT1 (TDM)
+
+[bus.sd]
+kind = "spi"
+port = 3
+sck = 2
+mosi = 1
+miso = 3
+
+[bus.usb]
+kind = "usb-serial-jtag"
+dm = 19
+dp = 20
+
+[part.pmic]
+chip = "axp2101"
+bus = "i2c"
+addr = 0x34
+
+[part.lcd]
+chip = "st7789"
+bus = "spi"
+cs = 5
+dc = 4
+reset = "lcd_reset"
+
+[part.touch]
+chip = "cst816d"
+bus = "i2c"
+addr = 0x15
+int = { pin = 13, active = "low" }
+reset = "touch_reset"
+
+[part.codec]
+chip = "es8311"
+bus = "i2c"
+addr = 0x18
+i2s = "i2s"
+supply = "audio_supply"
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output through the AEC divider
+[part.adc]
+chip = "es7210"
+bus = "i2c"
+addr = 0x40
+i2s = "i2s"
+inputs = ["mic", "mic", "ref", "none"]
+supply = "audio_supply"
+
+[part.amp]
+chip = "ns4150b"
+enable = "amp_enable"
+
+[part.rtc]
+chip = "pcf85063a"
+bus = "i2c"
+addr = 0x51
+int = { pin = 12, active = "low" }
+
+[part.imu]
+chip = "qmi8658"
+bus = "i2c"
+addr = 0x6b
+
+[part.sd]
+chip = "sdcard"
+bus = "sd"
+cs = 42
+
+[line]
+lcd_reset = { pin = 38, active = "low" }
+touch_reset = { pin = 39, active = "low" }
+backlight = { pin = 40, active = "high" }
+amp_enable = { pin = 46, active = "high" }
+audio_supply = { at = "pmic.aldo1" }        # A3V3: the ES7210's and the ES8311's analog supply
+
+# DCDC1 is the 3.3 V of the SoC and every chip; the battery's ADC, gauge and detection on
+[power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { line = "audio_supply", on = true },
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },                           # reset pulses: LCD and touch
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[screen]
+part = "lcd"
+pixels = [240, 284]
+color = "rgb565"
+refresh = "fast"
+backlight = "backlight"
+corner_radius = 40
+invert = true
+
+[input]
+touch = "touch"
+keys = [{ id = "boot", pin = 0, active = "low", pull = "up" }]
+
+[audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+[console]
+usb = "usb"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-1in83"
+name = "Waveshare ESP32-S3-Touch-LCD-1.83"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30

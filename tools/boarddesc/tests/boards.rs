@@ -7,11 +7,29 @@ fn boards() -> Vec<(String, Board)> {
     boarddesc::all(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards")).unwrap()
 }
 
+fn board(id: &str) -> Board {
+    boards().into_iter().find(|(i, _)| i == id).unwrap().1
+}
+
+fn text(id: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../boards/{id}/board.toml"));
+    std::fs::read_to_string(path).unwrap()
+}
+
 #[test]
 fn every_board_reads_and_writes_out() {
     let all = boards();
     let ids: Vec<&str> = all.iter().map(|(id, _)| id.as_str()).collect();
-    assert_eq!(ids, ["core2-v13", "epaper-1in54-v2"]);
+    assert_eq!(
+        ids,
+        [
+            "core2-v11",
+            "core2-v13",
+            "epaper-1in54-v2",
+            "esp32-s3-box-3",
+            "touch-lcd-1in83"
+        ]
+    );
     for (id, b) in &all {
         let fw = b.firmware().unwrap();
         assert!(fw.contains(&format!("id: {id:?}")), "{id}");
@@ -21,8 +39,7 @@ fn every_board_reads_and_writes_out() {
 
 #[test]
 fn caps_and_choices_follow_the_wiring() {
-    let all = boards();
-    let (core2, paper) = (&all[0].1, &all[1].1);
+    let (core2, paper) = (&board("core2-v13"), &board("epaper-1in54-v2"));
     let c = core2.caps("p");
     for want in [
         "keys: p::KeyClass::Abc",
@@ -51,9 +68,12 @@ fn caps_and_choices_follow_the_wiring() {
     assert_eq!(paper.ui_profile().unwrap(), "epaper");
     let fw = core2.firmware().unwrap();
     // the AXP192's GPIO4 resets the panel, active low: on = low
+    assert!(fw.contains(
+        "LINE_LCD_RESET: Remote = Remote { at: At::Axp192Gpio(4), high: false }"
+    ));
     assert!(
         fw.contains(
-            "PowerOp::Gpio(4, false),\n    PowerOp::DelayMs(20),\n    PowerOp::Gpio(4, true)"
+            "PowerOp::Line(LINE_LCD_RESET, true),\n    PowerOp::DelayMs(20),\n    PowerOp::Line(LINE_LCD_RESET, false)"
         ),
         "{fw}"
     );
@@ -103,4 +123,80 @@ fn an_input_only_pin_is_not_driven() {
         .err()
         .unwrap();
     assert!(e.contains("GPIO0 used by"), "{e}");
+}
+
+#[test]
+fn a_pmic_swap_is_data() {
+    // the Core2 v1.1: the v1.3's code with the AXP2101's rails for the same lines
+    let (v11, v13) = (board("core2-v11"), board("core2-v13"));
+    let cfg = |b: &Board| b.cfgs().unwrap();
+    let differ: Vec<_> = cfg(&v11)
+        .into_iter()
+        .zip(cfg(&v13))
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(
+        differ,
+        [
+            (("board_pmic", "axp2101".into()), ("board_pmic", "axp192".into())),
+            (("board_lines_on", "axp2101".into()), ("board_lines_on", "axp192".into()))
+        ]
+    );
+    let fw = v11.firmware().unwrap();
+    assert!(fw.contains("LINE_SPEAKER_ENABLE: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo3), high: true }"));
+    assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo2), high: false }"));
+    assert!(fw.contains("pub const BACKLIGHT_RAIL: axp2101::Rail = axp2101::Rail::Bldo1;"));
+    assert!(fw.contains("PMIC_KEEP_ON: u8 = axp2101::Rail::Dcdc1.enable().1;"));
+}
+
+#[test]
+fn a_board_loopback_reference_and_its_slots() {
+    let b = board("esp32-s3-box-3");
+    let cfgs = b.cfgs().unwrap();
+    for want in [
+        ("board_display", "dcs-spi"),
+        ("board_touch", "gt911"),
+        ("board_touch_int", "gpio"),
+        ("board_backlight", "pwm"),
+        ("board_audio", "codec"),
+        ("board_adc", "es7210"),
+    ] {
+        assert!(cfgs.iter().any(|(k, v)| (*k, v.as_str()) == want), "{want:?}");
+    }
+    assert!(!cfgs.iter().any(|(k, _)| *k == "board_keys"), "a touch board's keys are not the UI's");
+    let fw = b.firmware().unwrap();
+    assert!(fw.contains("pub const ECHO_SLOTS: (u8, u8, u8) = (4, 0, 1);"));
+    assert!(fw.contains("pub const ADC_MIC_INPUTS: u8 = 0x03;\npub const ADC_REF_INPUTS: u8 = 0x04;"));
+    assert!(fw.contains("madctl: dcs_spi::madctl::MY | dcs_spi::madctl::MX | dcs_spi::madctl::BGR"));
+    // INT low while the shared reset ends: 0x5D
+    assert!(fw.contains("pub const TOUCH_STRAP_HIGH: bool = false;"));
+    // the reset pulse on a SoC line: its first level at start, then the steps
+    assert!(fw.contains("let lcd_reset = esp_hal::gpio::Output::new($p.GPIO48, esp_hal::gpio::Level::High"));
+    assert!(fw.contains("PowerOp::DelayMs(20),\n    PowerOp::Soc(1, false),\n    PowerOp::DelayMs(120),"), "{fw}");
+    // the PWM backlight is not a power line
+    assert!(!fw.contains("$p.GPIO47, esp_hal::gpio::Level"));
+    assert!(fw.contains("($p:ident, screen_backlight) => { $p.GPIO47 };"));
+    // the reference where the ADC's inputs put it
+    let t = text("esp32-s3-box-3");
+    let e = Board::parse(&t.replacen("ref_slot = 1", "ref_slot = 2", 1)).err().unwrap();
+    assert!(e.contains("not where part.adc's inputs arrive"), "{e}");
+    let e = Board::parse(&t.replacen("ref_slot = 1\n", "", 1)).err().unwrap();
+    assert!(e.contains("mic_slot and ref_slot"), "{e}");
+}
+
+#[test]
+fn lines_on_an_expander() {
+    // the BOX-3's amplifier enable moved to a TCA9554's P1, as on the Korvo-2
+    let t = text("esp32-s3-box-3")
+        .replacen("amp_enable = { pin = 46, active = \"high\" }", "amp_enable = { at = \"io.p1\" }", 1)
+        .replacen("[part.amp]", "[part.io]\nchip = \"tca9554\"\nbus = \"i2c\"\naddr = 0x20\n\n[part.amp]", 1);
+    let b = Board::parse(&t).unwrap();
+    assert!(b.cfgs().unwrap().contains(&("board_lines_on", "tca9554".into())));
+    let fw = b.firmware().unwrap();
+    assert!(fw.contains("LINE_AMP_ENABLE: Remote = Remote { at: At::Tca9554(0x20, 1), high: true }"));
+    assert!(fw.contains("Expander { chip: ExpChip::Tca9554(tca9554::Variant::Tca9554), addr: 0x20, outputs: 0x0002, levels: 0x0000 }"));
+    // set up before its first line in the power-up
+    assert!(fw.contains("PowerOp::Expander(0),\n    PowerOp::Line(LINE_AMP_ENABLE, false),"), "{fw}");
+    let e = Board::parse(&t.replacen("at = \"io.p1\"", "at = \"io.p9\"", 1)).err().unwrap();
+    assert!(e.contains("p0..p7"), "{e}");
 }

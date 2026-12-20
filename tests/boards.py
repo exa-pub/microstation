@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
+drawn and stays, the microphone hears a tone, and where the speaker's signal is wired back to the
+ADC (board loopback) or the codec returns it (codec-internal), the reference carries what the
+speaker plays.
+
+    python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
+    python3 tests/boards.py --no-build BOARD... # the images built last time
+    python3 tests/boards.py all                 # every board under boards/
+
+The image is the bring-up build (`--features bringup`: its console records the microphone);
+it lands in .target/boards/<id>.bin, built in one target directory per chip
+(.target/boards/fw-<chip>, or $CARGO_TARGET_DIR). One emulator run per board: m5emu boots once
+and forks a branch per check (`--branches`), headless, `--fast`, without network, with a fixed
+seed and clock. Needs m5emu ($M5EMU, default `.target/m5emu/target/release/m5emu`); on the S3
+its I2C model must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for
+esp-hal (proposed upstream; with a87b3f4 every S3 I2C transfer fails). Evidence:
+tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
+"""
+import json, os, re, struct, subprocess, sys, time, tomllib, zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _main_checkout():
+    """The repository's main checkout (a worktree's .target holds no m5emu clone)."""
+    try:
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout.strip()
+        return os.path.dirname(common)
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+
+
+M5EMU = os.environ.get("M5EMU") or next(
+    (p for p in (os.path.join(r, ".target", "m5emu", "target", "release", "m5emu") for r in (ROOT, _main_checkout()))
+     if os.path.exists(p)), "m5emu")
+OUT = os.path.join(ROOT, ".target", "boards")
+EVIDENCE = os.path.join(ROOT, "tests", "evidence", "boards")
+# emulated seconds: two screenshots of the first screen, then the microphone, the speaker with
+# the reference, a tap; the end
+SHOT_A, SHOT_B, MIC_AT, DUPLEX_AT, TAP_AT, END = 7.0, 8.5, 9.0, 11.0, 15.0, 16.0
+
+
+def board(id):
+    with open(os.path.join(ROOT, "boards", id, "board.toml"), "rb") as f:
+        return tomllib.load(f)
+
+
+def build(id, soc):
+    os.makedirs(OUT, exist_ok=True)
+    env = dict(os.environ, OUT=os.path.join(OUT, f"{id}.bin"))
+    env.setdefault("CARGO_TARGET_DIR", os.path.join(OUT, f"fw-{soc}"))
+    t0 = time.time()
+    subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id, "--features", "bringup"],
+                   env=env, check=True, stdout=subprocess.DEVNULL)
+    return time.time() - t0
+
+
+def png_pixels(path):
+    """-> (w, h, rows of RGB tuples) of an 8-bit RGB PNG (the emulator's screenshots)."""
+    data = open(path, "rb").read()
+    w, h, depth, ctype = struct.unpack(">IIBB", data[16:26])
+    assert depth == 8 and ctype in (2, 6), f"{path}: not 8-bit RGB"
+    bpp = 3 if ctype == 2 else 4
+    raw, at = b"", 8
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        if kind == b"IDAT":
+            raw += data[at + 8:at + 8 + n]
+        at += 12 + n
+    raw = zlib.decompress(raw)
+    rows, prev, stride = [], bytearray(w * bpp), w * bpp
+    for y in range(h):
+        f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b, c = prev[i], prev[i - bpp] if i >= bpp else 0
+            if f == 1: line[i] = (line[i] + a) & 255
+            elif f == 2: line[i] = (line[i] + b) & 255
+            elif f == 3: line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append([tuple(line[i:i + 3]) for i in range(0, stride, bpp)])
+        prev = line
+    return w, h, rows
+
+
+def run(id, image):
+    b = board(id)
+    dev, soc = b["board"]["m5emu"], b["chip"]["soc"]
+    audio = b.get("audio", {})
+    d = os.path.join(EVIDENCE, id)
+    os.makedirs(d, exist_ok=True)
+    w, h = b["screen"]["pixels"]
+    # the first recording starts the codec (whose start is muted for its settling), the second
+    # runs on it: 1 kHz at -26 dBFS for the microphones meanwhile
+    script = [f"{MIC_AT} serial mic 300", f"{MIC_AT + 0.05} serial mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
+    reference = audio.get("echo_ref") in ("board-loopback", "codec-internal")
+    if reference:
+        script.append(f"{DUPLEX_AT} serial duplex 2")
+    if b.get("input", {}).get("touch"):
+        # a tap on the top edge, where no screen has a control
+        script += [f"{TAP_AT} touch {w // 2} 2 1", f"{TAP_AT + 0.2} touch {w // 2} 2 0"]
+    with open(os.path.join(d, "script.txt"), "w") as f:
+        f.write("\n".join(script) + "\n")
+    branches = [
+        {"name": "a", "seconds": SHOT_A, "screenshot": "a.png", "stdout": "a.out", "stderr": "a.err"},
+        {"name": "b", "seconds": SHOT_B, "screenshot": "b.png", "stdout": "b.out", "stderr": "b.err"},
+        {"name": "main", "seconds": END, "script": "script.txt", "screenshot": "end.png",
+         "stdout": "console.log", "stderr": "report.txt"},
+    ]
+    with open(os.path.join(d, "branches.jsonl"), "w") as f:
+        f.write("".join(json.dumps(x) + "\n" for x in branches))
+    t0 = time.time()
+    p = subprocess.run([M5EMU, "--device", dev, "--no-web", "--fast", "--no-internet", "--seed", "1",
+                        "--epoch", "1766000000", "--debug", "i2c", "--branches", "branches.jsonl", os.path.abspath(image)],
+                       cwd=d, capture_output=True, text=True)
+    wall = time.time() - t0
+    out, errs = [], []
+    if p.returncode != 0:
+        errs.append(f"m5emu exited {p.returncode}: {p.stderr.strip()[-400:]}")
+    console = open(os.path.join(d, "console.log"), errors="replace").read() if os.path.exists(os.path.join(d, "console.log")) else ""
+    report = open(os.path.join(d, "report.txt"), errors="replace").read() if os.path.exists(os.path.join(d, "report.txt")) else ""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", console)
+    # ---- boot
+    if "PANIC" in plain or "panicked" in plain:
+        errs.append("a panic in the console")
+    m = re.search(r"boot: (.+) up at t=(\d+) ms", plain)
+    if m:
+        out.append(f"boot: {m.group(1)} up at {m.group(2)} ms")
+    else:
+        errs.append("no boot line")
+    # ---- I2C: every part with an address on the I2C bus answered
+    want = {v["addr"] for v in b.get("part", {}).values() if v.get("bus") == "i2c" and "addr" in v}
+    # (`--debug i2c`: every start condition; an address nobody holds is "(no device)")
+    acked = {int(a, 16) for a in re.findall(r"\[i2c\] start addr 0x([0-9a-f]{2}) [RW] \(pins", report)}
+    missing = sorted(want - acked)
+    out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
+    # (an IMU, an RTC, a current monitor or an SD card the station never reads may stay silent)
+    quiet = {v["addr"] for v in b.get("part", {}).values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "ina3221", "shtc3") and "addr" in v}
+    if set(missing) - quiet:
+        errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
+    # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later
+    try:
+        _, _, a = png_pixels(os.path.join(d, "a.png"))
+        _, _, bb = png_pixels(os.path.join(d, "b.png"))
+        count = {}
+        for row in a:
+            for px in row:
+                count[px] = count.get(px, 0) + 1
+        total = len(a) * len(a[0])
+        drawn = total - max(count.values())
+        diff = sum(1 for ra, rb in zip(a, bb) for x, y in zip(ra, rb) if x != y)
+        out.append(f"screen: {len(count)} colours, {100 * drawn / total:.1f} % drawn; {diff} pixels changed in 1.5 s")
+        if drawn < total // 200:
+            errs.append("the screen is blank")
+        if diff > len(a) * len(a[0]) // 50:
+            errs.append(f"the screen is not stable ({diff} pixels changed)")
+    except (OSError, AssertionError, zlib.error) as e:
+        errs.append(f"no screenshot: {e}")
+    # ---- the microphone heard 1 kHz: ~2000 zero crossings in a second
+    m = list(re.finditer(r"bringup: mic: (\S+): (\d+) samples in \d+ ms .*rms (\d+) \((-?\d+) dBFS\), zero crossings (\d+)", plain))
+    m = m[-1] if len(m) == 2 else None
+    if m:
+        n, rms, zc = int(m.group(2)), int(m.group(3)), int(m.group(5))
+        hz = zc / 2 / max(n / 16000, 1e-3)
+        out.append(f"microphone: {n} samples, {m.group(4)} dBFS, {hz:.0f} Hz")
+        if n < 15000 or rms < 100 or not 900 <= hz <= 1100:
+            errs.append(f"the microphone did not hear the 1 kHz tone ({hz:.0f} Hz, rms {rms})")
+    else:
+        errs.append("no microphone result")
+    # ---- the reference carries the speaker's signal
+    if reference:
+        m = re.search(r"bringup: duplex: .*reference (-?[\d.]+|-inf) dBFS \(peak (\d+)\)", plain)
+        if m:
+            out.append(f"reference: {m.group(1)} dBFS (peak {m.group(2)}) while the speaker played 1 kHz")
+            if int(m.group(2)) < 500:
+                errs.append("the reference slot is silent while the speaker plays")
+        else:
+            errs.append("no duplex result")
+    # ---- touch
+    if b.get("input", {}).get("touch"):
+        t = b["part"][b["input"]["touch"]]
+        out.append(f"touch: {'answered' if t['addr'] in acked else 'silent'} at {hex(t['addr'])}")
+    emu = re.search(r"\[emu\] ([\d.]+) s emulated", report)
+    out.append(f"run: {wall:.1f} s wall for {emu.group(1) if emu else '?'} s emulated (3 branches)")
+    with open(os.path.join(d, "result.txt"), "w") as f:
+        f.write("\n".join(out + [f"FAIL: {e}" for e in errs]) + "\n")
+    return out, errs, wall
+
+
+def main():
+    args = sys.argv[1:]
+    no_build = "--no-build" in args
+    ids = [a for a in args if not a.startswith("--")]
+    if ids == ["all"] or not ids:
+        ids = sorted(os.listdir(os.path.join(ROOT, "boards")))
+    failed = []
+    for id in ids:
+        soc = board(id)["chip"]["soc"]
+        image = os.path.join(OUT, f"{id}.bin")
+        if not no_build:
+            secs = build(id, soc)
+            print(f"== {id}: built in {secs:.0f} s")
+        out, errs, wall = run(id, image)
+        print(f"== {id}: {'FAIL' if errs else 'ok'} ({wall:.1f} s)")
+        for line in out:
+            print(f"   {line}")
+        for e in errs:
+            print(f"   FAIL: {e}")
+        if errs:
+            failed.append(id)
+    if failed:
+        sys.exit(f"failed: {' '.join(failed)}")
+
+
+if __name__ == "__main__":
+    main()

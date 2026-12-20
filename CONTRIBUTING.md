@@ -19,12 +19,13 @@ Start with [docs/architecture.md](docs/architecture.md) and
 ```sh
 cd firmware
 ./build.sh [BOARD]        # target/BOARD.bin (merged) and target/BOARD.app.bin
-./check.sh                # both boards compile
+./check.sh [BOARD...]     # every board compiles (production and bring-up)
 ./size.sh [BOARD]         # flash and RAM budget
 ```
 
-`BOARD` is a [board id](docs/architecture.md#boards): `core2-v13` (the default) or
-`epaper-1in54-v2`.
+`BOARD` is a [board id](docs/architecture.md#boards), a directory under `boards/`:
+`core2-v13` (the default), `epaper-1in54-v2`, ... `python3 tests/boards.py BOARD` runs its
+bring-up image in m5emu (boot, I2C, first screen, microphone, echo reference).
 
 ## Test
 

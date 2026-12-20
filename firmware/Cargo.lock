@@ -180,6 +180,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "axp2101"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "az"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -413,6 +421,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "ch32v003-io"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "chacha20"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -638,6 +654,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "cst816"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
 ]
 
 [[package]]
@@ -1314,6 +1339,14 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "es7210"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -2098,6 +2131,15 @@ dependencies = [
  "ff",
  "rand_core 0.6.4",
  "subtle",
+]
+
+[[package]]
+name = "gt911"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
 ]
 
 [[package]]
@@ -3384,12 +3426,15 @@ dependencies = [
  "allocator-api2",
  "audiokit",
  "axp192",
+ "axp2101",
  "bm8563",
  "boarddesc",
  "buttons",
  "callaudio",
+ "ch32v003-io",
  "chachapoly",
  "critical-section",
+ "cst816",
  "dcs-spi",
  "embassy-embedded-hal",
  "embassy-executor",
@@ -3404,6 +3449,7 @@ dependencies = [
  "embedded-storage",
  "embedded-storage-async",
  "enumset",
+ "es7210",
  "es8311",
  "esp-alloc",
  "esp-backtrace",
@@ -3417,6 +3463,7 @@ dependencies = [
  "fwupdate",
  "grokclient",
  "grokvoice",
+ "gt911",
  "halbus",
  "heapless 0.9.4",
  "libm",
@@ -3435,9 +3482,13 @@ dependencies = [
  "ssd16xx",
  "static_cell",
  "station",
+ "tca9554",
+ "tca9555",
  "tinyrlibc",
  "tlsrec",
+ "touchpoints",
  "tracehook",
+ "tt21100",
  "ui-epaper",
  "ui-touch-rect",
  "uikit",
@@ -3530,6 +3581,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tca9554"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "tca9555"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -3759,6 +3826,15 @@ dependencies = [
  "tracing",
  "tracing-core",
  "tracing-log",
+]
+
+[[package]]
+name = "tt21100"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
 ]
 
 [[package]]

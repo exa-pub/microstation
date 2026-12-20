@@ -23,7 +23,7 @@ use station::platform::{
 use super::{
     CAPS,
     desc::{self, quirks},
-    power::Axp,
+    lines::Switch,
 };
 
 /// The microphone's rate, and the speaker's when nothing else is asked for.
@@ -63,7 +63,13 @@ pub struct AppCore;
 pub fn spawn_app_core(_spawner: embassy_executor::Spawner, _parts: AppCore) {}
 
 /// Both drivers, built once; only one of them is routed to the shared pin at any time.
-pub(super) fn init(p: Parts, power: Axp, lock: &'static DuplexLock) -> (Mic, Speaker, AppCore) {
+/// `amp`: the amplifier's enable for each direction (the microphone switches it off).
+pub(super) fn init(
+    p: Parts,
+    amp: [desc::AmpLine; 2],
+    lock: &'static DuplexLock,
+) -> (Mic, Speaker, AppCore) {
+    let [amp_mic, amp_spk] = amp;
     let (clk, ws) = quirks::audio_clock_pins(p.clk);
     // Microphone: PDM RX (the controller with the PDM->PCM filter). Clock 64 x fs.
     let rx = I2s::new_pdm(
@@ -105,14 +111,14 @@ pub(super) fn init(p: Parts, power: Axp, lock: &'static DuplexLock) -> (Mic, Spe
             MIC_RING * MIC_CHUNK,
             MIC_CHUNK
         )),
-        power,
+        amp: amp_mic,
         lock,
         route: route_mic,
     };
     let speaker = Speaker {
         tx: Some(tx),
         buf: Some(esp_hal::dma_tx_stream_buffer!(4 * SPK_CHUNK, SPK_CHUNK)),
-        power,
+        amp: amp_spk,
         lock,
         route: route_spk,
         volume: 60,
@@ -165,7 +171,7 @@ fn set_speaker_clock(base: (u32, u32), rate_hz: u32) {
 pub struct Mic {
     rx: Option<I2sRx<'static, Async>>,
     buf: Option<DmaRxStreamBuf>,
-    power: Axp,
+    amp: desc::AmpLine,
     lock: &'static DuplexLock,
     /// The shared pin's route to the microphone's I2S (PDM clock)
     route: u32,
@@ -209,7 +215,7 @@ impl AudioIn for Mic {
         let (Some(rx), Some(buf)) = (self.rx.take(), self.buf.take()) else {
             return Err(AudioError::Busy);
         };
-        self.power.speaker(false).await;
+        self.amp.set(false).await;
         quirks::set_audio_clock_route(self.route);
         match rx.read(buf) {
             Ok(t) => Ok(MicCapture {
@@ -436,7 +442,7 @@ pub mod micdbg {
 pub struct Speaker {
     tx: Option<I2sTx<'static, Async>>,
     buf: Option<DmaTxStreamBuf>,
-    power: Axp,
+    amp: desc::AmpLine,
     lock: &'static DuplexLock,
     /// The shared pin's route to the speaker's I2S (word select)
     route: u32,
@@ -506,7 +512,7 @@ impl AudioOut for Speaker {
         let (descriptors, storage) = buf.split();
         let buf = DmaTxStreamBuf::new(descriptors, storage).map_err(|_| AudioError::Driver)?;
         quirks::set_audio_clock_route(self.route);
-        self.power.speaker(true).await;
+        self.amp.set(true).await;
         Ok(SpeakerPlay {
             st: SpkState::Filling(tx, buf),
             _lease: lease,
