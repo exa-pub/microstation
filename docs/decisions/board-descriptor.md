@@ -26,24 +26,21 @@ the table we propose to m5emu, whose `device.toml` has the same `[chip]`:
 | `[line]` | named lines: `pin` (a SoC GPIO) or `at = "part.pin"` (a PMIC rail or pin, an expander's `p<n>` or `pwm`), `active`, rail `mv` |
 | `[power]` | `pmic`, `keep_on`, `latch`, `battery`, `up`: register writes and modifies, lines on/off, delays, in order |
 | `[screen]` | `part`, `pixels`, `color`, `refresh`, `backlight`, `corner_radius`; a DCS panel's `offset`, `swap_xy`, `mirror_x`, `mirror_y`, `bgr`, `invert` |
-| `[input]` | `touch`, `touch_area` (the chip's range), `touch_mirror_x`/`_y`, `touch_swap_xy`, `touch_size`, `touch_keys`, `keys` (GPIO keys) |
+| `[input]` | `touch`, `touch_area` (the chip's range), `touch_mirror_x`/`_y`, `touch_swap_xy`, `touch_size`, `touch_keys`, `keys` |
 | `[audio]` | `codec`, `mic`, `speaker`, `duplex`, `echo_ref`; a board loopback's `tdm`, `mic_slot`, `ref_slot` |
 | `[console]` | the bus of the log and the debug console |
 
 `echo_ref` is one of `codec-internal` (a codec's DAC fed back to its ADC), `board-loopback`
 (the speaker's signal wired to a microphone channel), `dsp`, `software-only`, `none`.
 
-How the runtime reads it:
+The runtime:
 
-- A line on a part is switched over I2C; the PMIC's and expanders' code is linked only for
-  the chips a board's lines sit on. An expander is set up, every output off, before its first
-  line in `up`.
-- A SoC line takes its first level in `up` at reset, before any bus; its later steps run in
-  order. A reset pulse on a SoC pin is two steps and a delay.
-- The backlight follows its line: a SoC pin is PWM, a PMIC rail with `mv` is dimmed by its
-  voltage, an expander's `pwm` by its duty, anything else is on or off.
-- A GT911's INT is driven to its `addr`'s level while `up` runs: the reset there picks the
-  address.
+- Lines on parts go over I2C; only the PMICs and expanders a board uses are linked. An
+  expander is set up, outputs off, before its first line in `up`.
+- A SoC line starts at its first level in `up`; later steps run in order.
+- Backlight: a SoC pin is PWM, a PMIC rail with `mv` its voltage, an expander's `pwm` its
+  duty, any other line on/off.
+- A GT911's INT holds its `addr`'s level through `up`, whose reset straps the address.
 
 **MicroStation's choices** are in `[station]`: the id, the name, the audio rates its drivers
 are set up for, the key roles, tuning measured on the board (codec levels, settle times).
