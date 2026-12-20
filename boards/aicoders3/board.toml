@@ -1,0 +1,106 @@
+# AiCoderS3 (ESP32-S3-WROOM-1-N16R8, ST7789V 240 x 296, ES8311, BOOT). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `aicoders3` (`m5emu --wiring aicoders3`;
+# its pins from RealDeco's ESPHome configuration `AiCoderS3.yaml`). Emulator-verified only.
+
+[board]
+vendor = "AiCoder"
+title = "AiCoderS3"
+m5emu = "aicoders3"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 2, scl = 1 },
+  { id = "spi", kind = "spi", sclk = 18, mosi = 17 },
+  { id = "i2s", kind = "i2s", mclk = 4, bclk = 8, ws = 6, dout = 5, din = 7 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+battery = { pin = 10, ratio = 0.5 }
+
+[wiring.lines]
+lcd_reset = { from = "gpio15", active = "low" }
+speaker = { all = [9] }                                 # the NS4150B's enable
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 7
+dout = 5
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 21
+dc = 16
+reset = "lcd_reset"
+backlight = 13
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "aicoders3"
+name = "AiCoderS3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# (the battery's divider is a guess in m5emu: not read)
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# the first 296 rows of the ST7789V's 320, upright as m5emu mounts it (a guess there: ESPHome
+# turns it 180 degrees and mirrors X)
+[station.screen]
+part = "lcd"
+pixels = [240, 296]
+color = "rgb565"
+refresh = "fast"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

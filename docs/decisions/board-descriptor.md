@@ -41,6 +41,11 @@ The runtime:
 - Backlight: a SoC pin is PWM, a PMIC rail its voltage (`backlight_mv`), an expander's `pwm`
   its duty, any other line on/off.
 - A GT911's INT holds its `address`'s level through `up`, whose reset straps the address.
+- Keys: `[station.input] keys` names the ones the UI reads, as A, B, C (default: every key on
+  a SoC pin); a key to ground gets the pull-up. One `encoder` key is a knob: its detents are
+  clicks of A and C, its push (the one key) B. `[station.power] off_key` drops the latch.
+- A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
+  its set-up. A touch chip may have an I2C bus of its own; no other part shares it.
 
 ## Why
 

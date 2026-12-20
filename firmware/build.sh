@@ -56,7 +56,7 @@ case $SOC in
 esac
 # (a bring-up image does not fit a slot of the 8 MB production table)
 case $FLASH_MB in
-    16) TABLE=partitions.csv ;;
+    16|32) TABLE=partitions.csv ;;
     8) case "$*" in *bringup*) TABLE=partitions-8mb-dev.csv ;; *) TABLE=partitions-8mb.csv ;; esac ;;
     *) echo "build.sh: $BOARD: $FLASH_MB MB of flash" >&2; exit 2 ;;
 esac

@@ -231,7 +231,9 @@ jobs:
           - board: core2-v13
             bringup: core2-v13 core2-v11
           - board: epaper-1in54-v2
-            bringup: epaper-1in54-v2 esp32-s3-box-3 touch-lcd-1in83
+            bringup: >-
+              epaper-1in54-v2 esp32-s3-box-3 touch-lcd-1in83 aicoders3 magiclick-2p5
+              touch-lcd-1in85c sp-box-1in28 sensecap-watcher
     name: firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
     timeout-minutes: 60

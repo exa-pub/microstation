@@ -1,0 +1,132 @@
+# Spotpear ESP32-S3 1.28" round Box (ESP32-S3, GC9A01 240 x 240 round, CST816D on an I2C bus of
+# its own, ES8311). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `sp-esp32-s3-1.28-box` (`m5emu --wiring`), from xiaozhi-esp32
+# `main/boards/spotpear/sp-esp32-s3-1.28-box` (`config.h`, the board file: GC9A01 in BGR order,
+# inverted, mirrored in X). Emulator-verified only.
+
+[board]
+vendor = "Spotpear"
+title = "Spotpear ESP32-S3 1.28\" round Box"
+m5emu = "sp-esp32-s3-1.28-box"
+touch = [240, 240]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 15, scl = 14 },
+  { id = "tp", kind = "i2c", sda = 11, scl = 7 },
+  { id = "spi", kind = "spi", sclk = 4, mosi = 2 },
+  { id = "i2s", kind = "i2s", mclk = 16, bclk = 9, ws = 45, dout = 8, din = 10 },
+  { id = "sd", kind = "sdmmc", clk = 17, cmd = 18, data = [21] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+amp_enable = 46
+lcd_reset = { from = "gpio38", active = "low" }
+touch_reset = { from = "gpio6", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 10
+dout = 8
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816d"
+bus = "tp"
+address = 0x15
+int = 12
+reset = "touch_reset"
+
+# an amplifier m5emu does not name, after the codec
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9a01"
+bus = "spi"
+cs = 5
+dc = 47
+reset = "lcd_reset"
+backlight = { from = "gpio42", active = "low", pull = "high" }
+
+[[wiring.part]]
+id = "card"
+chip = "sdcard"
+bus = "sd"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "sp-box-1in28"
+name = "Spotpear ESP32-S3 1.28\" Box"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+tp = { port = 1, khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# the glass's source lines are reversed: mirrored in X (MADCTL 48h with BGR)
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 120
+mirror_x = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

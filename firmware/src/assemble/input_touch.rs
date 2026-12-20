@@ -1,5 +1,6 @@
-//! A touch panel: the FocalTech family (FT6336U), Hynitron CST816/CST820, Goodix GT911/GT1151
-//! or Parade TT21100 (`board_touch`). Points go through the board's transform
+//! A touch panel: the FocalTech family (FT6336U), Hynitron CST816/CST820, Goodix GT911/GT1151,
+//! Parade TT21100 or the SPD2010's touch side (`board_touch`), on the board's I2C bus or one of
+//! its own (`board_touch_bus`). Points go through the board's transform
 //! (`desc::TOUCH`); a panel taller than the screen has keys in the strip below it.
 use embassy_time::{Duration, Instant, Timer};
 #[cfg(board_touch_int = "gpio")]
@@ -11,6 +12,7 @@ use super::{
     desc::{self, TOUCH_ADDR, TOUCH_H},
 };
 
+#[allow(dead_code)] // (with both: `input_both`)
 pub type InputDev = Touch;
 
 pub struct Touch {
@@ -133,6 +135,14 @@ impl Touch {
             let r = first(
                 &tt21100::Tt21100::new(i2c, TOUCH_ADDR)
                     .read::<1>()
+                    .await
+                    .ok()??,
+            );
+            // (a read is also a step of its start-up walk: nothing new until a point packet)
+            #[cfg(board_touch = "spd2010")]
+            let r = first(
+                &spd2010::Spd2010::new(i2c, TOUCH_ADDR)
+                    .read(&mut embassy_time::Delay)
                     .await
                     .ok()??,
             );

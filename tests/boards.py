@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
-drawn and stays, the microphone hears a tone, and where the speaker's signal is wired back to the
-ADC (board loopback) or the codec returns it (codec-internal), the reference carries what the
-speaker plays.
+drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it,
+the microphone hears a tone, and where the speaker's signal is wired back to the ADC (board
+loopback) or the codec returns it (codec-internal), the reference carries what the speaker plays.
 
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
     python3 tests/boards.py --no-build BOARD... # the images built last time
@@ -31,6 +31,9 @@ EVIDENCE = os.path.join(ROOT, "tests", "evidence", "boards")
 # emulated seconds: two screenshots of the first screen, then the microphone, the speaker with
 # the reference, a tap; the end
 SHOT_A, SHOT_B, MIC_AT, DUPLEX_AT, TAP_AT, END = 7.0, 8.5, 9.0, 11.0, 15.0, 16.0
+# the keys' and the knob's branches: a press (or a detent) at KEY_AT, the screen at KEY_SHOT
+# (after the next screen's set-up), against a branch without either
+KEY_AT, KEY_SHOT = 8.6, 11.0
 
 
 def board(id):
@@ -113,6 +116,39 @@ def run(id, image):
         {"name": "main", "seconds": END, "script": "script.txt", "screenshot": "end.png",
          "stdout": "console.log", "stderr": "report.txt"},
     ]
+    # Select on the first screen where the UI reads keys (no touch, or a knob): one key pressed
+    # twice, else key B (a knob's push); a knob's detent (next) in a branch of its own
+    wkeys = b.get("wiring", {}).get("key", [])
+    order = st.get("input", {}).get("keys")
+    keys = [next(k for k in wkeys if k["id"] == i) for i in order] if order else [k for k in wkeys if "pin" in k]
+    knob = any("encoder" in k for k in wkeys)
+
+    def tap(k, at, ms):
+        down = json.dumps({"t": "key", "name": k["id"], "down": True}, separators=(",", ":"))
+        return [f"{at} board {down}", f"{at + ms / 1000} board {down.replace('true', 'false')}"]
+
+    steps = []
+    if screen and (knob or not touch):
+        if len(keys) == 1 and not knob:
+            steps = tap(keys[0], KEY_AT, 80) + tap(keys[0], KEY_AT + 0.2, 80)
+        elif keys:
+            steps = tap(keys[min(1, len(keys) - 1)], KEY_AT, 150)
+    turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
+    press = None
+    if steps or turn:
+        def branch(name, script):
+            with open(os.path.join(d, f"{name}.txt"), "w") as f:
+                f.write("\n".join(script) + "\n")
+            return {"name": name, "seconds": KEY_SHOT, "script": f"{name}.txt", "screenshot": f"{name}.png",
+                    "stdout": f"{name}.out", "stderr": f"{name}.err"}
+        # (in the order they fork from the trunk: at their first action, or their end)
+        if turn:
+            branches.insert(2, branch("turn", turn))
+        if steps:
+            branches.insert(2, branch("key", steps))
+        branches.append({"name": "idle", "seconds": KEY_SHOT, "screenshot": "idle.png", "stdout": "idle.out",
+                         "stderr": "idle.err"})
+        press = ("the keys" if steps else "") + (" and " if steps and turn else "") + ("the knob" if turn else "")
     with open(os.path.join(d, "branches.jsonl"), "w") as f:
         f.write("".join(json.dumps(x) + "\n" for x in branches))
     t0 = time.time()
@@ -141,8 +177,8 @@ def run(id, image):
     acked = {int(a, 16) for a in re.findall(r"\[i2c\] start addr 0x([0-9a-f]{2}) [RW] \(pins", report)}
     missing = sorted(want - acked)
     out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
-    # (an IMU, an RTC, a current monitor or an SD card the station never reads may stay silent)
-    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "ina3221", "shtc3") and "address" in v}
+    # (an IMU, a current monitor, a sensor or a camera the station never reads may stay silent)
+    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "ina3221", "shtc3", "ov2640", "ov3660", "ov5640", "gc2145") and "address" in v}
     if set(missing) - quiet:
         errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
     # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later
@@ -163,6 +199,26 @@ def run(id, image):
             errs.append("the screen is blank")
         if diff > len(a) * len(a[0]) // 50:
             errs.append(f"the screen is not stable ({diff} pixels changed)")
+        # a round glass: nothing drawn outside the inscribed circle (2 px of the rim aside)
+        if screen.get("corner_radius", 0) * 2 >= min(w, h):
+            cx, cy, r = (w - 1) / 2, (h - 1) / 2, min(w, h) / 2 + 2
+            outside = [px for y, row in enumerate(a) for x, px in enumerate(row) if (x - cx) ** 2 + (y - cy) ** 2 > r * r]
+            lit = sum(1 for px in outside if px != outside[0])
+            out.append(f"round: {lit} of {len(outside)} pixels outside the circle differ from its corner")
+            if lit > len(outside) // 100:
+                errs.append(f"drawn outside the round glass ({lit} pixels)")
+        if press:
+            def changed(x, y):
+                _, _, p = png_pixels(os.path.join(d, x))
+                _, _, q = png_pixels(os.path.join(d, y))
+                return sum(1 for rp, rq in zip(p, q) for u, v in zip(rp, rq) if u != v)
+            pairs = ([("idle.png", "key.png", "the keys")] if steps else []) + \
+                ([("idle.png", "turn.png", "the knob")] if turn else [])
+            for x, y, what in pairs:
+                moved = changed(x, y)
+                out.append(f"input: {what}: {moved} pixels changed")
+                if moved < 50:
+                    errs.append(f"the screen did not answer {what}")
     except LookupError:
         out.append("screen: none the firmware drives")
     except (OSError, AssertionError, zlib.error) as e:
@@ -192,7 +248,7 @@ def run(id, image):
         t = parts[touch]
         out.append(f"touch: {'answered' if t['address'] in acked else 'silent'} at {hex(t['address'])}")
     emu = re.search(r"\[emu\] ([\d.]+) s emulated", report)
-    out.append(f"run: {wall:.1f} s wall for {emu.group(1) if emu else '?'} s emulated (3 branches)")
+    out.append(f"run: {wall:.1f} s wall for {emu.group(1) if emu else '?'} s emulated ({len(branches)} branches)")
     with open(os.path.join(d, "result.txt"), "w") as f:
         f.write("\n".join(out + [f"FAIL: {e}" for e in errs]) + "\n")
     return out, errs, wall

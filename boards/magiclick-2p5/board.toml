@@ -1,0 +1,115 @@
+# MagiClick 2.5, PCB 2.5A (ESP32-S3R8, GC9107 128 x 128, ES8311, three keys). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `magiclick-2p5` (`m5emu --wiring
+# magiclick-2p5`), from xiaozhi-esp32 `main/boards/magiclick/2p5` (`config.h`,
+# `magiclick_2p5_board.cc`: the 2.5A's GC9107 with its own table, RGB, not inverted or
+# mirrored, zero offsets; the backlight inverted). Emulator-verified only.
+
+[board]
+vendor = "MagiClick"
+title = "MagiClick 2.5 (PCB 2.5A)"
+m5emu = "magiclick-2p5"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 5, scl = 6 },
+  { id = "spi", kind = "spi", sclk = 15, mosi = 16 },
+  { id = "i2s", kind = "i2s", mclk = 8, bclk = 9, ws = 11, dout = 12, din = 10 },
+]
+# the keycap over the glass (main) and the side keys
+key = [
+  { id = "main", pin = 21 },
+  { id = "left", pin = 0 },
+  { id = "right", pin = 47 },
+]
+# the charger's status: high while charging
+input = [
+  { to = "gpio48", from = "high" },
+]
+
+[wiring.lines]
+amp_enable = 4
+lcd_reset = { from = "gpio17", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 10
+dout = 12
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9107"
+bus = "spi"
+cs = 14
+dc = 18
+reset = "lcd_reset"
+backlight = { from = "gpio13", active = "low", pull = "high" }
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "magiclick-2p5"
+name = "MagiClick 2.5"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# right: next; the keycap: select; left: back
+[station.input]
+keys = ["right", "main", "left"]
+
+# 128 x 128 at the top of the GC9107's 128 x 160 RAM
+[station.screen]
+part = "lcd"
+pixels = [128, 128]
+color = "rgb565"
+refresh = "fast"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

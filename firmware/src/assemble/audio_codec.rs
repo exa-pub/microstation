@@ -1,5 +1,6 @@
 //! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate; with an
-//! ES7210 (`board_adc`) the ES8311 is the speaker's DAC and the ES7210 takes the microphones.
+//! ES7210 or an ES7243E (`board_adc`) the ES8311 is the speaker's DAC and the ADC takes the
+//! microphones (the ES7243E a stereo pair, the microphone left, no reference wired).
 //!
 //! The microphone and the speaker share one LRCK, so the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
@@ -82,12 +83,12 @@ const FRAME: usize = 4;
 pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
 /// Microphone gains, dB: analog PGA (0..=30, 3 dB steps) and digital (0..=42, 6 dB steps).
 /// Read when the codec is set up (the bring-up console can change them for the next start).
-#[cfg(not(board_adc = "es7210"))]
+#[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
 pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(desc::MIC_PGA_DB);
-#[cfg(not(board_adc = "es7210"))]
+#[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
 pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
 /// The ADC's microphone gain, dB.
-#[cfg(board_adc = "es7210")]
+#[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
 pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_DB);
 /// The digital gain for a loud source (`AudioIn::open_loud`: the sound modem, a phone at full
 /// volume held to the board), dB: 18 dB more headroom than [`MIC_ADC_DB`]. At 18 dB the
@@ -96,9 +97,9 @@ pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_DB);
 /// at 0 dB the room's noise (−73 dBFS) is still far above the 16-bit floor, so a distant
 /// phone decodes as before. Applied while such a stream is open, also to a codec that is
 /// already up.
-#[cfg(not(board_adc = "es7210"))]
+#[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
 pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_LOUD_DB);
-#[cfg(board_adc = "es7210")]
+#[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
 pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_LOUD_DB);
 /// The open microphone stream is for a loud source.
 static MIC_LOUD: AtomicBool = AtomicBool::new(false);
@@ -365,17 +366,17 @@ impl Engine {
             self.i2c,
             desc::CODEC_ADDR,
             es8311::Config {
-                #[cfg(not(board_adc = "es7210"))]
+                #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
                 mic_pga_db: MIC_PGA_DB.load(Relaxed),
-                #[cfg(not(board_adc = "es7210"))]
+                #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
                 adc_gain_db: adc_gain_db(),
-                // (its ADC unused: the ES7210 takes the microphones)
-                #[cfg(board_adc = "es7210")]
+                // (its ADC unused: the ADC takes the microphones)
+                #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
                 mic_pga_db: 0,
-                #[cfg(board_adc = "es7210")]
+                #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
                 adc_gain_db: 0,
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
-                dac_reference_on_right: cfg!(not(board_adc = "es7210")),
+                dac_reference_on_right: cfg!(not(any(board_adc = "es7210", board_adc = "es7243e"))),
                 reset_first: true,
             },
         )
@@ -404,10 +405,23 @@ impl Engine {
         )
     }
 
+    /// The ES7243E: the microphone on AIN1 at its gain, AIN2 at none.
+    #[cfg(board_adc = "es7243e")]
+    fn adc(&self) -> es7243e::Es7243e<I2cDev> {
+        es7243e::Es7243e::new(
+            self.i2c,
+            desc::MIC_ADDR,
+            es7243e::Config {
+                pga1_db: adc_gain_db(),
+                pga2_db: 0,
+            },
+        )
+    }
+
     /// The microphone's gain while the codec is up (a stream for a loud source opened or
     /// closed).
     async fn set_mic_gain(&self, db: u8) {
-        #[cfg(not(board_adc = "es7210"))]
+        #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
         let r = self.codec().set_adc_gain_db(db).await.map_err(|_| ());
         #[cfg(board_adc = "es7210")]
         let r = {
@@ -420,6 +434,8 @@ impl Engine {
             }
             r
         };
+        #[cfg(board_adc = "es7243e")]
+        let r = self.adc().set_pga_db(db, 0).await.map_err(|_| ());
         if r.is_err() {
             log::warn!("audio: microphone gain not set");
         }
@@ -432,7 +448,7 @@ impl Engine {
             log::warn!("audio: codec: {e:?}");
             return false;
         }
-        #[cfg(board_adc = "es7210")]
+        #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
         {
             // the ES8311 as the speaker's DAC only (the vendor's DAC mode)
             if let Err(e) = codec.set_mic_mute(true).await {
@@ -461,7 +477,14 @@ impl Engine {
             self.supply.set(false).await;
             return None;
         }
-        #[cfg(not(board_adc = "es7210"))]
+        #[cfg(board_adc = "es7243e")]
+        log::info!(
+            "audio: codec and ADC up at {I2S_RATE} Hz (microphone {} dB, DAC -{}.{} dB)",
+            adc_gain_db(),
+            DAC_ATT_HALF_DB.load(Relaxed) / 2,
+            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+        );
+        #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
         log::info!(
             "audio: codec up at {I2S_RATE} Hz (microphone PGA {} dB + ADC {} dB, DAC -{}.{} dB)",
             MIC_PGA_DB.load(Relaxed),
@@ -491,7 +514,7 @@ impl Engine {
     async fn stop(&mut self, run: Run) {
         self.amp.set(false).await;
         let _ = self.codec().power_down().await;
-        #[cfg(board_adc = "es7210")]
+        #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
         let _ = self.adc().power_down().await;
         self.stop_dma(run.tt, run.rt);
         self.supply.set(false).await;

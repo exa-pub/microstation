@@ -1,0 +1,157 @@
+# Waveshare ESP32-S3-Touch-LCD-1.85C (ESP32-S3R8, ST77916 360 x 360 round on quad SPI, CST816,
+# ES8311 + ES7210, TCA9554). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `esp32-s3-touch-lcd-1.85c` (`m5emu --wiring`; from the `ESP32-S3-Touch-LCD-1.85C_V2.pdf`
+# schematic and xiaozhi-esp32 `main/boards/waveshare/esp32-s3-touch-lcd-1.85c`), the QSPI data
+# lines and the RDDID pick from xiaozhi's `config.h` and board file. Emulator-verified only.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-1.85C"
+m5emu = "esp32-s3-touch-lcd-1.85c"
+touch = [360, 360]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 11, scl = 10 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 40, data = [46, 45, 42, 41] },
+  # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 48, ws = 38, dout = 47, din = 39 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+input = [
+  { to = "io.p3", from = { from = "rtc.int", pull = "high" } },
+]
+
+[wiring.lines]
+speaker = { all = ["gpio15"] }                          # the NS4150B's CTRL
+lcd_reset = { from = "io.p1", active = "low" }
+touch_reset = { from = "io.p0", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "st77916"
+bus = "qspi"
+cs = 21
+reset = "lcd_reset"
+backlight = "gpio5"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 47
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output through the AEC divider
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 39
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+int = 4
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-1in85c"
+name = "Waveshare ESP32-S3-Touch-LCD-1.85C"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }               # xiaozhi: 80 MHz; RDDID at 3 MHz
+i2c = { khz = 400 }
+
+# LCD and touch reset together through the expander (xiaozhi: 300 ms each way)
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# Two revisions of the glass: RDDID 00 02 7F 7F takes the newer table, any other the first.
+[station.screen]
+part = "lcd"
+pixels = [360, 360]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 180
+table = "ST77916"
+invert = true                               # IPS: the vendor's table ends with INVON
+rddid = { id = [0x00, 0x02, 0x7f, 0x7f], table = "ST77916_V2" }
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

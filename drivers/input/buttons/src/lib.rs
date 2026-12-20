@@ -1,50 +1,39 @@
-//! Two push buttons: debounce, short and long presses, and a power-off hold on one of them.
+//! Push buttons and a rotary encoder as pure state machines: debounce, short and long presses,
+//! a power-off hold on one button; detents from the encoder's two contacts.
 //!
-//! The *navigation* button maps to key **A**, the *power* button to key **B**
-//! ([`ButtonConfig::swap_keys`] turns it around). Holding the power button for
-//! [`ButtonConfig::power_off_ms`] reports [`Event::PowerOff`]; with the power button on B its
-//! long press (a menu, 0.6 s) comes first, so the user's place is kept until the device goes
-//! dark.
+//! ## Buttons
 //!
-//! ## What comes out
-//!
-//! [`Buttons::update`] takes the raw levels and the time and returns [`Timed`] events:
+//! [`Buttons`] holds `N` buttons, numbered from 0 in the board's order (the firmware maps them
+//! to keys). [`Buttons::update`] takes the raw levels and the time and returns [`Timed`]
+//! events:
 //!
 //! * [`Event::Down`] / [`Event::Up`] — debounced edges, stamped with the time the level
 //!   changed (not the time the debounce interval ended, and not the time of the call). A UI
 //!   measures long presses itself between the two.
 //! * [`Event::Short`] / [`Event::Long`] — the same classification (long after
-//!   [`ButtonConfig::long_ms`]), for uses that do not go through a UI (crash screen, boot menu).
-//! * [`Event::PowerOff`] — the power button held for [`ButtonConfig::power_off_ms`].
+//!   [`ButtonConfig::long_ms`]), for uses that do not go through a UI.
+//! * [`Event::PowerOff`] — the power button ([`ButtonConfig::power`]) held for
+//!   [`ButtonConfig::power_off_ms`]; its long press (a menu, 0.6 s) comes first, so the user's
+//!   place is kept until the device goes dark.
 //!
 //! A button that is already down when the firmware starts (the user still holds the power
 //! button after switching on) is ignored until it has been released once.
 //!
-//! The state machine is pure: no pins, no timers. The caller waits for an edge on either
-//! pin or for [`Buttons::next_deadline`], then calls `update`.
+//! The state machine is pure: no pins, no timers. The caller waits for an edge on any pin or
+//! for [`Buttons::next_deadline`], then calls `update`.
+//!
+//! ## Encoder
+//!
+//! [`Encoder`] turns the levels of a rotary encoder's two contacts into detents ([`encoder`]).
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// A UI key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    /// Next / back.
-    A,
-    /// Activate / menu.
-    B,
-}
+pub mod encoder;
 
-/// The physical buttons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
-    /// The navigation button.
-    Nav,
-    /// The power button (power-off hold).
-    Power,
-}
+pub use encoder::Encoder;
 
-/// Timing and mapping.
+/// Timing and the power button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ButtonConfig {
     /// A level must hold this long to count.
@@ -53,17 +42,17 @@ pub struct ButtonConfig {
     pub long_ms: u32,
     /// Hold time of the power button for [`Event::PowerOff`] (0 = never).
     pub power_off_ms: u32,
-    /// Map the navigation button to B and the power button to A instead.
-    pub swap_keys: bool,
+    /// The button whose hold is [`Event::PowerOff`] (none: no power-off hold).
+    pub power: Option<usize>,
 }
 
 impl ButtonConfig {
-    /// 20 ms debounce, 600 ms long press, 3 s power-off hold, navigation = A, power = B.
+    /// 20 ms debounce, 600 ms long press, 3 s power-off hold, no power button.
     pub const DEFAULT: ButtonConfig = ButtonConfig {
         debounce_ms: 20,
         long_ms: 600,
         power_off_ms: 3_000,
-        swap_keys: false,
+        power: None,
     };
 }
 
@@ -73,17 +62,17 @@ impl Default for ButtonConfig {
     }
 }
 
-/// What happened.
+/// What happened (buttons by their number, from 0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// A key went down (debounced).
-    Down(Key),
-    /// A key went up (debounced).
-    Up(Key),
-    /// A key was released before the long-press time.
-    Short(Key),
-    /// A key has been held for the long-press time (reported once, while still held).
-    Long(Key),
+    /// A button went down (debounced).
+    Down(u8),
+    /// A button went up (debounced).
+    Up(u8),
+    /// A button was released before the long-press time.
+    Short(u8),
+    /// A button has been held for the long-press time (reported once, while still held).
+    Long(u8),
     /// The power button has been held for the power-off time.
     PowerOff,
 }
@@ -98,14 +87,24 @@ pub struct Timed {
     pub at_ms: u64,
 }
 
-/// Up to six events from one [`Buttons::update`] call, in the order they happened per button.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Events {
-    items: [Option<Timed>; 6],
+/// The events of one [`Buttons::update`] call (`E`: three a button), in the order they happened
+/// per button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Events<const E: usize> {
+    items: [Option<Timed>; E],
     len: usize,
 }
 
-impl Events {
+impl<const E: usize> Default for Events<E> {
+    fn default() -> Self {
+        Self {
+            items: [None; E],
+            len: 0,
+        }
+    }
+}
+
+impl<const E: usize> Events<E> {
     fn push(&mut self, event: Event, at_ms: u64) {
         if self.len < self.items.len() {
             self.items[self.len] = Some(Timed { event, at_ms });
@@ -129,9 +128,9 @@ impl Events {
     }
 }
 
-impl IntoIterator for Events {
+impl<const E: usize> IntoIterator for Events<E> {
     type Item = Timed;
-    type IntoIter = core::iter::Flatten<core::array::IntoIter<Option<Timed>, 6>>;
+    type IntoIter = core::iter::Flatten<core::array::IntoIter<Option<Timed>, E>>;
     fn into_iter(self) -> Self::IntoIter {
         self.items.into_iter().flatten()
     }
@@ -163,14 +162,16 @@ impl One {
         seen: false,
     };
 
-    fn update(
+    // (one copy for all the buttons: a board's loop over them would inline it once each)
+    #[inline(never)]
+    fn update<const E: usize>(
         &mut self,
         now: u64,
         raw_down: bool,
-        key: Key,
+        key: u8,
         cfg: &ButtonConfig,
         power_off_ms: u32,
-        out: &mut Events,
+        out: &mut Events<E>,
     ) {
         if !self.seen {
             // first sample: a button held since before start is not a press
@@ -225,6 +226,7 @@ impl One {
         }
     }
 
+    #[inline(never)]
     fn deadline(&self, cfg: &ButtonConfig, power_off_ms: u32) -> Option<u64> {
         let mut best = self.pending_since.map(|s| s + cfg.debounce_ms as u64);
         let mut consider = |t: u64| best = Some(best.map_or(t, |b: u64| b.min(t)));
@@ -240,73 +242,62 @@ impl One {
     }
 }
 
-/// Both buttons. See the module documentation.
+/// `N` buttons, room for `E` events an update (three a button). See the module documentation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Buttons {
+pub struct Buttons<const N: usize, const E: usize> {
     cfg: ButtonConfig,
-    nav: One,
-    power: One,
+    keys: [One; N],
 }
 
-impl Buttons {
+impl<const N: usize, const E: usize> Buttons<N, E> {
     /// A fresh state machine. The first [`Self::update`] only records the levels.
     pub const fn new(cfg: ButtonConfig) -> Self {
+        assert!(E >= 3 * N, "three events a button");
         Self {
             cfg,
-            nav: One::NEW,
-            power: One::NEW,
+            keys: [One::NEW; N],
         }
     }
 
-    /// The key a button is mapped to.
-    pub const fn key_of(&self, button: Button) -> Key {
-        match (button, self.cfg.swap_keys) {
-            (Button::Nav, false) | (Button::Power, true) => Key::A,
-            _ => Key::B,
+    /// The power-off hold of button `i`.
+    fn off_ms(&self, i: usize) -> u32 {
+        if self.cfg.power == Some(i) {
+            self.cfg.power_off_ms
+        } else {
+            0
         }
     }
 
-    /// Feed the current raw levels (`true` = pressed, i.e. the pin reads **low**) at `now_ms`.
-    /// Call on every pin edge and at [`Self::next_deadline`].
-    pub fn update(&mut self, now_ms: u64, nav_pressed: bool, power_pressed: bool) -> Events {
+    /// Feed the current raw levels (`true` = pressed) at `now_ms`. Call on every pin edge and
+    /// at [`Self::next_deadline`].
+    pub fn update(&mut self, now_ms: u64, pressed: [bool; N]) -> Events<E> {
         let mut out = Events::default();
-        let (ka, kb) = (self.key_of(Button::Nav), self.key_of(Button::Power));
-        self.nav
-            .update(now_ms, nav_pressed, ka, &self.cfg, 0, &mut out);
-        self.power.update(
-            now_ms,
-            power_pressed,
-            kb,
-            &self.cfg,
-            self.cfg.power_off_ms,
-            &mut out,
-        );
+        for i in 0..N {
+            let off = self.off_ms(i);
+            self.keys[i].update(now_ms, pressed[i], i as u8, &self.cfg, off, &mut out);
+        }
         out
     }
 
     /// When [`Self::update`] wants to be called again even without an edge (end of a debounce
     /// interval, long-press or power-off time of a held button). `None` = only on an edge.
     pub fn next_deadline(&self) -> Option<u64> {
-        let a = self.nav.deadline(&self.cfg, 0);
-        let b = self.power.deadline(&self.cfg, self.cfg.power_off_ms);
-        match (a, b) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        (0..N)
+            .filter_map(|i| self.keys[i].deadline(&self.cfg, self.off_ms(i)))
+            .min()
     }
 
-    /// Debounced state of a button (`true` = down). A button held since start reads `true`
+    /// Debounced state of button `i` (`true` = down). A button held since start reads `true`
     /// here although it produces no events until released.
-    pub fn is_down(&self, button: Button) -> bool {
-        match button {
-            Button::Nav => self.nav.down,
-            Button::Power => self.power.down,
-        }
+    pub fn is_down(&self, i: usize) -> bool {
+        self.keys[i].down
     }
 
-    /// Whether the power button was down at start and has not been released yet (the firmware was started by
-    /// the key and the user is still holding it).
+    /// Whether the power button was down at start and has not been released yet (the firmware
+    /// was started by the key and the user is still holding it).
     pub fn power_held_since_start(&self) -> bool {
-        self.power.seen && !self.power.armed
+        self.cfg
+            .power
+            .is_some_and(|i| self.keys[i].seen && !self.keys[i].armed)
     }
 }

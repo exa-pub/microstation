@@ -23,12 +23,17 @@ fn every_board_reads_and_writes_out() {
     assert_eq!(
         ids,
         [
+            "aicoders3",
             "core2-v11",
             "core2-v13",
             "epaper-1in54-v2",
             "esp32-s3-box-3",
+            "magiclick-2p5",
             "p4-func-ev-v16",
-            "touch-lcd-1in83"
+            "sensecap-watcher",
+            "sp-box-1in28",
+            "touch-lcd-1in83",
+            "touch-lcd-1in85c"
         ]
     );
     for (id, b) in &all {
@@ -85,7 +90,11 @@ fn caps_and_choices_follow_the_wiring() {
         "let amp_enable = esp_hal::gpio::Output::new($p.GPIO46, esp_hal::gpio::Level::Low"
     ));
     assert!(fw.contains("($p:ident, i2s dma) => { $p.DMA_CH0 }"));
-    assert!(fw.contains("($p:ident, key_power) => { $p.GPIO18 }"));
+    assert!(fw.contains("($p:ident, key_pwr) => { $p.GPIO18 }"));
+    // BOOT is A, PWR B and the power key
+    assert!(fw.contains("pub const KEY_OF: [station::platform::Key; KEYS] = [station::platform::Key::A, station::platform::Key::B];"), "{fw}");
+    assert!(fw.contains("pub const KEY_POWER: Option<usize> = Some(1);"));
+    assert!(fw.contains("($l:ident, latch) => { $crate::assemble::desc::take_line!($l, latch) }"));
 }
 
 #[test]
@@ -308,4 +317,63 @@ fn the_ui_profile_follows_the_glass_and_the_input_or_the_station() {
     assert_eq!(Board::parse(&named).unwrap().ui_profile().unwrap(), "round");
     let wrong = touch.replace("[station]\n", "[station]\nui = \"oval\"\n");
     assert!(Board::parse(&wrong).is_err());
+}
+
+#[test]
+fn compact_and_round_pilots() {
+    // one key, three keys in the order the station names: compact
+    let one = board("aicoders3");
+    assert_eq!(one.ui_profile().unwrap(), "compact");
+    assert!(one.caps("p").contains("keys: p::KeyClass::One"));
+    let three = board("magiclick-2p5");
+    assert!(three.caps("p").contains("keys: p::KeyClass::Three"));
+    let fw = three.firmware().unwrap();
+    assert!(fw.contains("[esp_hal::gpio::AnyPin::from($p.GPIO47), esp_hal::gpio::AnyPin::from($p.GPIO21), esp_hal::gpio::AnyPin::from($p.GPIO0)]"), "{fw}");
+    // a quad SPI panel with the table RDDID picks
+    let qspi = board("touch-lcd-1in85c");
+    assert_eq!(qspi.ui_profile().unwrap(), "round");
+    let cfgs = qspi.cfgs().unwrap();
+    assert!(cfgs.contains(&("board_display", "dcs-qspi".into())));
+    let fw = qspi.firmware().unwrap();
+    assert!(fw.contains("PANEL_RDDID: Option<([u8; 4], &[dcs_qspi::Cmd])> = Some(([0, 2, 127, 127], dcs_qspi::init::ST77916_V2));"));
+    assert!(fw.contains("($p:ident, screen_d3) => { $p.GPIO41 }"));
+    // GC9A01 on SPI, the touch chip on an I2C bus of its own
+    let gc = board("sp-box-1in28");
+    assert_eq!(gc.ui_profile().unwrap(), "round");
+    assert!(gc.cfgs().unwrap().contains(&("board_touch_bus", "own".into())));
+    assert!(gc.firmware().unwrap().contains("($p:ident, touchbus) => { $p.I2C1 }"));
+}
+
+#[test]
+fn a_knob_is_the_knob_class_and_its_push_is_b() {
+    let t = text("magiclick-2p5")
+        .replace("  { id = \"left\", pin = 0 },\n", "  { id = \"dial\", encoder = [1, 2] },\n")
+        .replace("keys = [\"right\", \"main\", \"left\"]", "keys = [\"main\"]");
+    let b = Board::parse(&t).unwrap();
+    assert!(b.caps("p").contains("keys: p::KeyClass::Knob"));
+    let fw = b.firmware().unwrap();
+    assert!(fw.contains("KEY_OF: [station::platform::Key; KEYS] = [station::platform::Key::B]"));
+    assert!(fw.contains("($p:ident, knob_a) => { $p.GPIO1 }"));
+    assert!(b.cfgs().unwrap().contains(&("board_knob", "gpio".into())));
+    // a knob with more than its push
+    let two = t.replace("keys = [\"main\"]", "keys = [\"main\", \"right\"]");
+    assert!(Board::parse(&two).unwrap_err().contains("with a knob, one key"));
+}
+
+#[test]
+fn a_knob_with_touch_and_a_push_on_an_expander() {
+    let w = board("sensecap-watcher");
+    assert!(w.caps("p").contains("keys: p::KeyClass::Knob"));
+    let cfgs = w.cfgs().unwrap();
+    for want in [
+        ("board_input", "both"),
+        ("board_keys", "gpio-expander"),
+        ("board_knob", "gpio"),
+        ("board_touch", "spd2010"),
+        ("board_adc", "es7243e"),
+    ] {
+        assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
+    }
+    let fw = w.firmware().unwrap();
+    assert!(fw.contains("pub const EXP_KEYS: [At; 1] = [At::Tca9555(0x21, 3)];"));
 }

@@ -813,6 +813,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dcs-qspi"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "dcs-spi"
 version = "0.1.0"
 dependencies = [
@@ -1343,6 +1350,14 @@ dependencies = [
 
 [[package]]
 name = "es7210"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "es7243e"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
@@ -3365,6 +3380,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spd2010"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3437,6 +3461,7 @@ dependencies = [
  "chachapoly",
  "critical-section",
  "cst816",
+ "dcs-qspi",
  "dcs-spi",
  "embassy-embedded-hal",
  "embassy-executor",
@@ -3452,6 +3477,7 @@ dependencies = [
  "embedded-storage-async",
  "enumset",
  "es7210",
+ "es7243e",
  "es8311",
  "esp-alloc",
  "esp-backtrace",
@@ -3481,6 +3507,7 @@ dependencies = [
  "rtos-trace",
  "sequential-storage",
  "sonic",
+ "spd2010",
  "ssd16xx",
  "static_cell",
  "station",
