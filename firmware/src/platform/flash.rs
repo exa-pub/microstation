@@ -96,16 +96,43 @@ pub async fn hold_task() -> ! {
     }
 }
 
+/// Mask this core's interrupts as a critical section does (Xtensa: up to level 3; RISC-V:
+/// all, `mstatus.MIE`); the state for [`irq_restore`].
+#[inline(always)]
+fn irq_off() -> u32 {
+    let ps: u32;
+    // SAFETY: restored by `irq_restore`
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        core::arch::asm!("rsil {0}, 3", out(reg) ps)
+    };
+    #[cfg(target_arch = "riscv32")]
+    unsafe {
+        core::arch::asm!("csrrci {0}, mstatus, 8", out(reg) ps)
+    };
+    ps
+}
+
+#[inline(always)]
+fn irq_restore(ps: u32) {
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        core::arch::asm!("wsr.ps {0}", "rsync", in(reg) ps)
+    };
+    #[cfg(target_arch = "riscv32")]
+    if ps & 8 != 0 {
+        unsafe { core::arch::asm!("csrsi mstatus, 8") };
+    }
+}
+
 /// In RAM, touching RAM only: flash and cache are not used while this runs.
 #[esp_hal::ram]
 fn hold(req: &AtomicBool, holding: &AtomicBool) {
-    let ps: u32;
-    // SAFETY: masks this core's interrupts as a critical section does; restored below
-    unsafe { core::arch::asm!("rsil {0}, 3", out(reg) ps) };
+    let ps = irq_off();
     holding.store(true, Release);
     while req.load(Acquire) {}
     holding.store(false, Release);
-    unsafe { core::arch::asm!("wsr.ps {0}", "rsync", in(reg) ps) };
+    irq_restore(ps);
 }
 
 /// Run `f` with interrupts off on this core and the other core out of the way.
@@ -129,9 +156,7 @@ fn other_core_still<R>(f: impl FnOnce() -> R) -> Result<R, FlashStorageError> {
         // handler here that needs the other core (seen: the level-1 dispatcher spinning for
         // ever) would never return. No lock is held while waiting: the other core may still
         // need the critical section on its way to the task boundary.
-        let ps: u32;
-        // SAFETY: masks this core's interrupts as a critical section does; restored below
-        unsafe { core::arch::asm!("rsil {0}, 3", out(reg) ps) };
+        let ps = irq_off();
         HOLD_REQ.store(true, Release);
         HOLD_POKE.signal(());
         // (a frame of the UI can take 150 ms, a QR code 440 ms)
@@ -146,7 +171,7 @@ fn other_core_still<R>(f: impl FnOnce() -> R) -> Result<R, FlashStorageError> {
         };
         HOLD_REQ.store(false, Release);
         while HOLDING.load(Acquire) {}
-        unsafe { core::arch::asm!("wsr.ps {0}", "rsync", in(reg) ps) };
+        irq_restore(ps);
         return match r {
             Some(r) => Ok(r),
             None => {

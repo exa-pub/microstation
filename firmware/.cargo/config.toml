@@ -4,6 +4,15 @@ runner = "espflash flash --monitor --chip esp32 --flash-size 16mb --partition-ta
 [target.xtensa-esp32s3-none-elf]
 runner = "espflash flash --monitor --chip esp32s3 --flash-size 8mb --partition-table partitions-8mb.csv"
 
+# The ESP32-P4 (the bring-up image): linked by rust-lld, so without the GCC driver's arguments
+# of `build.rustflags` below; the same compiler settings otherwise.
+[target.riscv32imafc-unknown-none-elf]
+runner = "espflash flash --monitor --chip esp32p4 --flash-size 16mb --partition-table partitions.csv"
+rustflags = [
+    "-Zlocation-detail=none",
+    "--cfg", "sha2_backend_soft=\"compact\"",
+]
+
 [env]
 ESP_LOG = "info"
 # esp-hal's default copies every switch table and merged constant of the whole program into

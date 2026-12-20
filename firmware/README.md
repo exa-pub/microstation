@@ -15,6 +15,11 @@ Uses `netrun`, the vendored crates, the drivers and the portable crates.
 `src/probe/` holds the instruments that board and platform code feed, each call behind
 `#[cfg(feature = "bringup")]`, and uses nothing above `mem`.
 
+**A chip without the station's radio** (the ESP32-P4, whose WiFi is a co-processor) builds
+`station-bare` (`src/bare/`, feature `bare`): SoC, heaps, both cores, the settings store and the
+station's core offline, reusing `mem` and `platform` by path. It is the first image on a new
+chip and never ships.
+
 **No module cycles** below `main` and `bench`: `assemble` uses `fb`, `mem`, `probe` and
 `mk_static!`; `platform`, `net` and the panic handler may use it, never the other way round.
 

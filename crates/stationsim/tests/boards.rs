@@ -1,11 +1,12 @@
 //! The boards' generated caps against the UI's presets.
 use stationsim::boards::{
-    ALL, CORE2_V11, CORE2_V13, EPAPER_1IN54_V2, ESP32_S3_BOX_3, TOUCH_LCD_1IN83,
+    ALL, CORE2_V11, CORE2_V13, EPAPER_1IN54_V2, ESP32_S3_BOX_3, P4_FUNC_EV_V16,
+    TOUCH_LCD_1IN83,
 };
 
 #[test]
 fn presets_map_to_the_ui_presets() {
-    assert_eq!(ALL.len(), 5);
+    assert_eq!(ALL.len(), 6);
     assert_eq!(CORE2_V13.screen_desc(), uimodel::ScreenDesc::CORE2_V13);
     assert_eq!(EPAPER_1IN54_V2.screen_desc(), uimodel::ScreenDesc::EPAPER_1IN54_V2);
     // full duplex needs the reference for the echo control: without it, turns
@@ -21,4 +22,7 @@ fn presets_map_to_the_ui_presets() {
         assert!(b.duplex_calls(), "{}", b.id);
     }
     assert_eq!(TOUCH_LCD_1IN83.screen.corner_radius, 40);
+    // the bring-up board: no screen, no audio
+    assert_eq!(P4_FUNC_EV_V16.screen.width, 0);
+    assert!(!P4_FUNC_EV_V16.audio.mic && !P4_FUNC_EV_V16.duplex_calls());
 }
