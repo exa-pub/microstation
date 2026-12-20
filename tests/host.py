@@ -35,6 +35,8 @@ CRATES = {
     "drivers/power/lipo-gauge": [], "drivers/touch/cst816": [], "drivers/touch/ft6336u": [],
     "drivers/touch/gt911": [], "drivers/touch/touchpoints": [], "drivers/touch/tt21100": [],
     "drivers/testkit": [],
+    "drivers/audio/es7243e": [], "drivers/audio/es8388": [], "drivers/audio/es8389": [],
+    "drivers/misc/tca9555": [],
     "crates/chachapoly": ["--features", "mbedtls"], "crates/convo": [], "crates/fwupdate": [],
     "crates/grokclient": [], "crates/grokpb": [], "crates/grokvoice": [], "crates/nettcp": [],
     "crates/shell": [], "crates/sonic": ["--features", "sim"],

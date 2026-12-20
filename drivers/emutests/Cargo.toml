@@ -23,3 +23,7 @@ cst816 = { path = "../touch/cst816" }
 gt911 = { path = "../touch/gt911" }
 tt21100 = { path = "../touch/tt21100" }
 ft6336u = { path = "../touch/ft6336u" }
+es8388 = { path = "../audio/es8388" }
+es8389 = { path = "../audio/es8389" }
+es7243e = { path = "../audio/es7243e" }
+tca9555 = { path = "../misc/tca9555" }

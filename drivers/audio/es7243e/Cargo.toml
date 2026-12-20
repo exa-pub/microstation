@@ -1,0 +1,13 @@
+[package]
+name = "es7243e"
+version = "0.1.0"
+edition = "2021"
+description = "ES7243E stereo audio ADC on embedded-hal-async I2C: set-up, PGAs, mute, power-down; no_std"
+license = "MIT"
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }
