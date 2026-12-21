@@ -17,8 +17,9 @@ and forks a branch per check (`--branches`), headless, `--fast`, without network
 seed and clock. The board's wiring is compared with m5emu's first (`tools/boarddesc/m5emu.py
 verify`): a difference fails the board. Needs m5emu ($M5EMU, default
 `.target/m5emu/target/release/m5emu` of this checkout or the main one); on the S3 its I2C model
-must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal
-(proposed upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
+must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal, and its
+UART must clear UART_ID's REG_UPDATE (a board with its console on UART0) (both proposed
+upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
 tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
 """
 import json, os, re, struct, subprocess, sys, time, tomllib, zlib
@@ -101,15 +102,17 @@ def run(id, image):
     out += [f"  note: {n}" for n in notes]
     errs += [f"wiring: {x}" for x in diffs]
     w, h = screen["pixels"] if screen else (0, 0)
+    # the console's lines: m5emu's `serial` is an S3's USB port (and the ESP32's UART0)
+    ser = "uart0" if soc == "esp32s3" and st.get("console") == "uart" else "serial"
     # the first recording starts the codec (whose start is muted for its settling), the second
     # runs on it: 1 kHz at -26 dBFS for the microphones meanwhile
-    script = [f"{MIC_AT} serial mic 300", f"{MIC_AT + 0.05} serial mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
+    script = [f"{MIC_AT} {ser} mic 300", f"{MIC_AT + 0.05} {ser} mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
     reference = audio.get("echo_ref") in ("board-loopback", "codec-internal")
     if reference:
-        script.append(f"{DUPLEX_AT} serial duplex 2")
+        script.append(f"{DUPLEX_AT} {ser} duplex 2")
     elif audio.get("speaker"):
         # 1 kHz at 24 kHz, the rate of a call's downlink
-        script.append(f"{DUPLEX_AT} serial spk 24000 1000 600")
+        script.append(f"{DUPLEX_AT} {ser} spk 24000 1000 600")
     if touch:
         # a tap on the top edge, where no screen has a control
         script += [f"{TAP_AT} touch {w // 2} 2 1", f"{TAP_AT + 0.2} touch {w // 2} 2 0"]
@@ -148,7 +151,7 @@ def run(id, image):
     turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
     panel = bool(screen and screen.get("backlight") == "panel")
-    levels = [("dim", [f"{KEY_AT} serial screen dim"]), ("dark", [f"{KEY_AT} serial screen off"])] if panel else []
+    levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
     press = None
     if steps or turn or levels:
         def branch(name, script):
@@ -254,7 +257,8 @@ def run(id, image):
         errs.append(f"no screenshot: {e}")
     # ---- the microphone heard 1 kHz: ~2000 zero crossings in a second
     m = list(re.finditer(r"bringup: mic: (\S+): (\d+) samples in \d+ ms .*rms (\d+) \((-?\d+) dBFS\), zero crossings (\d+)", plain))
-    m = m[-1] if len(m) == 2 else None
+    # (the second recording; m5emu prints an S3's UART0 twice: a UART console's lines come twice)
+    m = m[-1] if len(m) >= 2 else None
     if m:
         n, rms, zc = int(m.group(2)), int(m.group(3)), int(m.group(5))
         hz = zc / 2 / max(n / 16000, 1e-3)

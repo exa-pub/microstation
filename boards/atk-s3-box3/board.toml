@@ -84,7 +84,7 @@ backlight = "backlight"
 # MicroStation: its choices for this board
 
 [station]
-id = "atk-box3"
+id = "atk-s3-box3"
 name = "Alientek ATK-DNESP32S3-BOX3"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]

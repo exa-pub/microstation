@@ -107,9 +107,12 @@ fn main() {
     let toml = dir.join("board.toml");
     println!("cargo:rerun-if-changed={}", toml.display());
     let board = boarddesc::Board::load(&toml).unwrap_or_else(|e| panic!("{e}"));
+    // (the S3's chip feature also picks the log's port: `chip-esp32s3-uart` for a UART console)
+    let uart_s3 = board.chip.soc == "esp32s3" && board.console.uart.is_some();
+    let chip = format!("{}{}", board.chip.soc, if uart_s3 { "-uart" } else { "" });
     assert!(
-        env::var(format!("CARGO_FEATURE_CHIP_{}", board.chip.soc.to_uppercase())).is_ok(),
-        "{}: chip.soc {} is not the chip feature board-{id} selects",
+        env::var(format!("CARGO_FEATURE_CHIP_{}", chip.to_uppercase().replace('-', "_"))).is_ok(),
+        "{}: chip.soc {} with its console is not the chip feature board-{id} selects (chip-{chip})",
         toml.display(),
         board.chip.soc
     );
@@ -170,7 +173,7 @@ fn main() {
     // Nothing reads those flags: the section holds no bytes, the image espflash makes from the
     // sections has no permissions, and the bootloader maps code through the MMU read-only. Only
     // this warning is turned off, and only for the S3 (the ESP32's script has no such section).
-    if env::var("CARGO_FEATURE_CHIP_ESP32S3").is_ok() {
+    if env::var("CARGO_FEATURE_SOC_ESP32S3").is_ok() {
         println!("cargo:rustc-link-arg=-Wl,--no-warn-rwx-segments");
     }
     // must be the last linker script

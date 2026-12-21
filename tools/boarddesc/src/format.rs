@@ -127,6 +127,8 @@ pub struct WPart {
     pub supply: Option<Line>,
     pub enable: Option<Line>,
     pub backlight: Option<Line>,
+    /// The switched supply an I2C chip answers behind (m5emu's `bus_power`).
+    pub bus_power: Option<Line>,
     pub i2s: Option<String>,
     pub din: Option<u8>,
     pub dout: Option<u8>,
@@ -691,6 +693,7 @@ impl File {
             let supply = lref("supply", &p.supply)?;
             let enable = lref("enable", &p.enable)?;
             let backlight = lref("backlight", &p.backlight)?;
+            let bus_power = lref("bus_power", &p.bus_power)?;
             // an ES7210's inputs: the microphones the station names, the reference the wiring's
             let mut inputs = Vec::new();
             let mics = match (&st.adc, &st.audio.mic) {
@@ -759,6 +762,7 @@ impl File {
                     supply,
                     enable,
                     backlight,
+                    bus_power,
                     inputs,
                 },
             );

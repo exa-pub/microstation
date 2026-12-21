@@ -1,0 +1,154 @@
+# Waveshare ESP32-S3-CAM-OV5640 with the 2.8" LCD (ESP32-S3R8, ST7789 240 x 320 on SPI, CST328,
+# CH32V003 expander, ES8311 + ES7210 loopback, OV5640). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-cam-lcd-2.8` (`m5emu --wiring`), xiaozhi-esp32
+# `main/boards/waveshare/esp32-s3-cam` (config.h: IPS, invert), the 2" module's pilot
+# (boards/cam-lcd-2in0). Emulator-verified only. Not used: the camera, the keys (a touch board).
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-CAM-OV5640 with the 2.8\" LCD"
+m5emu = "esp32-s3-cam-lcd-2.8"
+verified = "emulator"
+touch = [240, 320]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  # dout: to the ES8311; din: from the ES7210's SDOUT1 (TDM)
+  { id = "i2s", kind = "i2s", mclk = 10, bclk = 11, ws = 12, dout = 14, din = 13 },
+  { id = "spi", kind = "spi", sclk = 5, mosi = 1 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "power", pin = 15 },
+]
+
+[wiring.lines]
+led = "io.p6"
+speaker = "io.p4"                                       # the NS4150B's CTRL
+touch_reset = { from = "io.p0", active = "low" }
+lcd_reset = { from = "io.p1", active = "low" }
+backlight = "io.pwm"
+
+[[wiring.part]]
+id = "io"
+chip = "ch32v003"
+bus = "i2c"
+address = 0x24
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 14
+
+# MIC1: the microphone; MIC3: the ES8311's OUTP through the AEC divider
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 13
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "camera"
+chip = "ov5640"
+bus = "i2c"
+address = 0x3c
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# the CST328 speaks the CST92xx protocol (m5emu models it as that family's variant)
+[[wiring.part]]
+id = "touch"
+chip = "cst9220"
+variant = "cst328"
+bus = "i2c"
+address = 0x1a
+int = 9
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 6
+dc = 3
+reset = "lcd_reset"
+backlight = "backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "cam-lcd-2in8"
+name = "Waveshare ESP32-S3-CAM with the 2.8\" LCD"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },                           # reset pulses: LCD and touch
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 320]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 2" module's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1]

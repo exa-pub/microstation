@@ -1,0 +1,121 @@
+# LCDWIKI ES3C35P (3.5" ESP32-S3): an ST77922 320 x 480 on quad SPI with its touch side (I2C
+# 0x55), an ES8311 with an SC8002B amplifier and an analog microphone. Format:
+# docs/decisions/board-descriptor.md.
+# Sources: m5emu's `es3c35p` (`m5emu --wiring`), xiaozhi-esp32 `main/boards/lcdwiki-es3c35p`
+# (config.h: the QSPI data lines, BGR, no inversion; the `.cc`: the panel's table, the touch
+# side). Emulator-verified only. Not used: the WS2812 (GPIO40).
+
+[board]
+vendor = "LCDWIKI"
+title = "LCDWIKI ES3C35P 3.5\" ESP32-S3 Display"
+m5emu = "es3c35p"
+verified = "emulator"
+touch = [320, 480]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 38, scl = 39 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 12, data = [11, 13, 14, 9] },
+  # dout: to the codec's DSDIN; din: from the codec's ASDOUT
+  { id = "i2s", kind = "i2s", mclk = 17, bclk = 18, ws = 21, dout = 15, din = 16 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+amp_enable = { from = "gpio1", active = "low" }        # the SC8002B's SHUTDOWN
+touch_reset = { from = "gpio48", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 16
+dout = 15
+
+[[wiring.part]]
+id = "amp"
+chip = "sc8002b"
+enable = "amp_enable"
+after = "codec"
+
+# the ST77922's touch side; no panel reset line
+[[wiring.part]]
+id = "touch"
+chip = "st77922"
+bus = "i2c"
+address = 0x55
+int = 47
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st77922"
+bus = "qspi"
+cs = 10
+backlight = 41
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "es3c35p"
+name = "LCDWIKI ES3C35P 3.5\" ESP32-S3 Display"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# Portrait; BGR, not inverted (xiaozhi's config.h)
+[station.screen]
+part = "lcd"
+pixels = [320, 480]
+color = "rgb565"
+refresh = "fast"
+bgr = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

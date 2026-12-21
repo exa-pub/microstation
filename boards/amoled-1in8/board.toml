@@ -1,0 +1,162 @@
+# Waveshare ESP32-S3-Touch-AMOLED-1.8 (ESP32-S3R8, SH8601 368 x 448 AMOLED on quad SPI, FT3168, AXP2101,
+# TCA9554, ES8311 alone). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-touch-amoled-1.8` (`m5emu --wiring`), the QSPI data lines, the panel's table
+# and the AXP2101's set-up from xiaozhi-esp32 `main/boards/waveshare/esp32-s3-touch-amoled-1.8`.
+# Emulator-verified only. Not used: the microSD slot.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-AMOLED-1.8"
+m5emu = "esp32-s3-touch-amoled-1.8"
+verified = "emulator"
+touch = [368, 448]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 15, scl = 14 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 11, data = [4, 5, 6, 7] },
+  { id = "i2s", kind = "i2s", mclk = 16, bclk = 9, ws = 45, dout = 8, din = 10 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+input = [
+  { to = "io.p4", from = { from = "pmic.pwron", active = "low" } },
+]
+
+[wiring.lines]
+lcd_reset = { from = "io.p1", active = "low" }
+powered = "pmic.on"
+speaker = { all = ["gpio46"] }                          # the NS4150B's CTRL
+touch_reset = { from = "io.p2", active = "low" }
+mic_supply = "pmic.aldo1"                               # the microphone's (xiaozhi: "ALDO1(MIC)")
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 10
+dout = 8
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "touch"
+chip = "ft3168"
+bus = "i2c"
+address = 0x38
+int = 21
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "lcd"
+chip = "sh8601"
+bus = "qspi"
+cs = 12
+reset = "lcd_reset"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "amoled-1in8"
+name = "Waveshare ESP32-S3-Touch-AMOLED-1.8"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }               # xiaozhi: 40 MHz
+i2c = { khz = 400 }
+
+# DCDC1 is the 3.3 V of the SoC, the panel and the codec; the battery's ADC, gauge and
+# detection on; ALDO1 (the microphone) at 3.3 V; the panel's and the touch chip's resets on the
+# expander (xiaozhi: 100 ms, then 300 ms low)
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { line = "mic_supply", on = true },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 300 },
+]
+
+# xiaozhi's table leaves the brightness at 0; the UI's brightness sets it.
+# No backlight: the brightness is the panel's own (WRDISBV).
+[station.screen]
+part = "lcd"
+pixels = [368, 448]
+color = "rgb565"
+refresh = "fast"
+table = "SH8601"
+backlight = "panel"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
