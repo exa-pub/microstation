@@ -47,7 +47,7 @@ CRATES = {
     "drivers/touch/cst92xx": [], "drivers/touch/ft6336u": [], "drivers/touch/gt911": [],
     "drivers/touch/spd2010": [], "drivers/touch/st77922": [], "drivers/touch/touchpoints": [],
     "drivers/touch/tt21100": [], "drivers/testkit": [],
-    "crates/chachapoly": ["--features", "mbedtls"], "crates/convo": [], "crates/fwupdate": [],
+    "crates/chachapoly": ["--features", "mbedtls"], "crates/convo": [], "crates/esphosted": [], "crates/fwupdate": [],
     "crates/grokclient": [], "crates/grokpb": [], "crates/grokvoice": [], "crates/nettcp": [],
     "crates/shell": [], "crates/sonic": ["--features", "sim"],
     "crates/station": [], "crates/stationsim": [], "crates/tlsrec": [], "crates/uikit": [],
