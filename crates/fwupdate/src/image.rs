@@ -38,7 +38,7 @@ pub fn chip_of_board(board: &str) -> Option<u16> {
         | "magiclick-2p5a1" | "nulllab-vox-v3" | "aipi-lite" | "xingzhi-abs-2in0"
         | "assistcore-1in83" | "lcd-0in85" | "lcd-1in54" | "xzvn-2in4-ml307" | "zhengchen-cam"
         | "movecall-moji" | "movecall-cuican" | "touch-lcd-1in85b" | "cyber-vocat-v20"
-        | "cyber-vocat-v21" | "esp-vocat-v10" => Some(CHIP_ESP32S3),
+        | "esp-vocat-v10" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }

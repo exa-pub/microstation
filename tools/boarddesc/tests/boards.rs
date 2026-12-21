@@ -37,7 +37,6 @@ fn every_board_reads_and_writes_out() {
             "core2-v11",
             "core2-v13",
             "cyber-vocat-v20",
-            "cyber-vocat-v21",
             "epaper-1in54-v2",
             "es3c28p",
             "es3c40p",

@@ -1,0 +1,144 @@
+# Waveshare ESP32-S3-LCD-1.54, without touch (ESP32-S3R8, ST7789 240 x 240, ES8311 + ES7210,
+# BOOT, plus and power keys). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `esp32-s3-lcd-1.54` (`m5emu --wiring`), the screen as the Touch-LCD-1.54's (inverted).
+# Emulator-verified only.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-LCD-1.54"
+m5emu = "esp32-s3-lcd-1.54"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 42, scl = 41 },
+  { id = "spi", kind = "spi", sclk = 38, mosi = 39 },
+  { id = "i2s", kind = "i2s", mclk = 8, bclk = 9, ws = 10, dout = 12, din = 11 },
+  { id = "sdmmc", kind = "sdmmc", clk = 16, cmd = 15, data = [17, 18, 13, 14] },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "plus", pin = 4 },
+  { id = "pwr", pin = 5 },
+]
+input = [
+  { to = "gpio3", from = { from = "charger.stat", pull = "high" } },
+]
+battery = { pin = 1, ratio = 0.3333333432674408 }
+
+[wiring.lines]
+speaker = { all = ["gpio7"] }
+lcd_reset = { from = "gpio40", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 12
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 11
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "charger"
+chip = "eta6098"
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 21
+dc = 45
+reset = "lcd_reset"
+backlight = "gpio46"
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "sdmmc"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "lcd-1in54"
+name = "Waveshare ESP32-S3-LCD-1.54"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.input]
+keys = ["plus", "boot", "pwr"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

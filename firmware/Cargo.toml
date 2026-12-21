@@ -121,8 +121,6 @@ board-movecall-cuican = ["chip-esp32s3", "audiokit/ram-hot"]
 board-touch-lcd-1in85b = ["chip-esp32s3", "audiokit/ram-hot"]
 # CyberAI Cyber VoCat v2.0 (ESP32-S3): round. Emulator-verified only.
 board-cyber-vocat-v20 = ["chip-esp32s3", "audiokit/ram-hot"]
-# CyberAI Cyber VoCat v2.1 (ESP32-S3): round. Emulator-verified only.
-board-cyber-vocat-v21 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP-VoCat V1.0 (ESP32-S3): round. Emulator-verified only.
 board-esp-vocat-v10 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
