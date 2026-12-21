@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3", "touch-lcd-1in83",
                    "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher", "bread-s3-lcd", "t-circle-s3-v11",
                    "yunliao-s3", "bread-s3-oled64", "s3-audio-board", "doit-aibox",
-                   "cores3"]
+                   "cores3", "lcd-ev-board", "atk-s3-box"]
 # chips without the station's radio: the bring-up image (`station-bare`) only
 BARE_SOCS = {"esp32p4"}
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
@@ -36,6 +36,7 @@ DRIVER_CHIPS = {
     "dcs-spi": ["ili9341", "ili9342c", "st7789", "st7789v2", "st7789p3", "st7796", "st7735s", "gc9107", "gc9309na",
                 "nv3023", "nv3030b", "jd9853", "gc9a01", "gc9d01n"],
     "dcs-qspi": ["st77916", "co5300", "sh8601", "spd2010", "axs15231b", "st77922"],
+    "rgb-panel": ["st7701s", "gc9503", "st7262"],
     "ssd16xx": ["ssd1681", "ssd1677", "ssd1608", "ssd16xx", "ssd2683"],
     "ssd1306": ["ssd1306", "sh1106"],
     "ft6336u": ["ft6336u", "ft6206", "ft6236", "ft5x06", "ft5336", "ft3168", "ft6146"],

@@ -1,0 +1,117 @@
+# Alientek ATK-DNESP32S3-BOX2: an ST7789 240 x 320 on an 8-bit i80 bus (LCD_CAM), ES8389, an
+# XL9555 (keys, the amplifier, the supply latch, the modem's supply), the 4G edition's ML307 (off).
+# Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/alientek/atk-dnesp32s3-box2-wifi` (config.h, the `.cc`: the i80
+# bus, inverted, RGB order, MADCTL 00h), m5emu's `atk-dnesp32s3-box2`. Emulator-verified only.
+
+[board]
+vendor = "Alientek"
+title = "Alientek ATK-DNESP32S3-BOX2"
+m5emu = "atk-dnesp32s3-box2"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 48, scl = 47 },
+  { id = "lcd", kind = "i80", wr = 11, data = [13, 9, 8, 7, 6, 5, 4, 3] },
+  { id = "i2s", kind = "i2s", mclk = 38, bclk = 40, ws = 42, dout = 41, din = 39 },
+]
+# (Q and M reach the expander through a hook m5emu models: not read; m5emu's "power latch" line
+# has a space in its name: left out, the board runs on USB)
+key = [
+  { id = "r", pin = 0 },
+  { id = "l", expander = "io", input = 5 },
+]
+
+[wiring.lines]
+speaker = "io.p9"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8389"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 39
+dout = 41
+
+[[wiring.part]]
+id = "io"
+chip = "xl9555"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "amp"
+enable = "speaker"
+after = "codec"
+
+# no reset line (a software reset); RD (GPIO 10) is held high by the board
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "lcd"
+cs = 14
+dc = 12
+backlight = "lcd_backlight"
+
+[wiring.lines.lcd_backlight]
+from = "gpio21"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atk-s3-box2"
+name = "Alientek ATK-DNESP32S3-BOX2"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+lcd = { mhz = 20 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+# R (BOOT): next; L: select (twice: back)
+[station.input]
+keys = ["r", "l"]
+
+# IPS, RGB order, upright
+[station.screen]
+part = "lcd"
+pixels = [240, 320]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+# m5emu's ES8389 takes the reference bit (0x23.7) as TDM framing: the codec-internal reference
+# cannot be checked there yet, so calls take turns here
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions; the levels are the ES8388 boards' (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 140

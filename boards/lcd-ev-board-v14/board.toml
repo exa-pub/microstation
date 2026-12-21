@@ -1,0 +1,135 @@
+# Espressif ESP32-S3-LCD-EV-Board (main board v1.4, sub board 2): a GC9503CV 480 x 480 RGB panel
+# set up over three pins of a TCA9554, FT5x06 touch, ES8311 + NS4150, ES7210 with the codec's
+# output on MIC3. Format: docs/decisions/board-descriptor.md.
+# Sources: esp-bsp `bsp/esp32_s3_lcd_ev_board` (the RGB pins and 480 x 480 timing, the 3-wire
+# set-up on the TCA9554's P1..P3, the amplifier on P0), m5emu's `esp32-s3-lcd-ev-board-v1.4`.
+# Emulator-verified only.
+
+[board]
+vendor = "Espressif"
+title = "Espressif ESP32-S3-LCD-EV-Board (v1.4)"
+m5emu = "esp32-s3-lcd-ev-board-v1.4"
+touch = [480, 480]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 8, scl = 18 },
+  { id = "i2s", kind = "i2s", mclk = 5, bclk = 16, ws = 7, dout = 6, din = 15 },
+  # the GC9503's 3-wire set-up on the TCA9554
+  { id = "spi", kind = "spi", lines = { sclk = { from = "io.p2", pull = "high" }, mosi = { from = "io.p3", pull = "high" } } },
+  # its picture (m5emu has no pins here: esp-bsp's; v1.4 has data 6 and 7 on GPIO 47 and 48)
+  { id = "rgb", kind = "rgb", pclk = 9, de = 17, hsync = 46, vsync = 3, data = [10, 11, 12, 13, 14, 21, 47, 48, 45, 38, 39, 40, 41, 42, 2, 1] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+speaker = "io.p0"
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 6
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x41
+i2s = "i2s"
+din = 15
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+part = "ns4150"
+enable = "speaker"
+after = "codec"
+
+# no interrupt or reset line: polled
+[[wiring.part]]
+id = "touch"
+chip = "ft5x06"
+bus = "i2c"
+address = 0x38
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9503"
+bus = "spi"
+cs = { from = "io.p1", pull = "high" }
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "lcd-ev-board-v14"
+name = "Espressif ESP32-S3-LCD-EV-Board v1.4"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [480, 480]
+color = "rgb565"
+refresh = "fast"
+timing = "RGB_480X480"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board (the BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

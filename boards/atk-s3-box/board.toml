@@ -1,0 +1,120 @@
+# Alientek ATK-DNESP32S3-BOX: an ST7789V 320 x 240 on an 8-bit i80 bus (LCD_CAM), ES8311 without
+# MCLK (speaker and microphone), an XL9555 (two keys, the amplifier, the backlight), BOOT.
+# Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/alientek/atk-dnesp32s3-box` (config.h, the `.cc`: the i80 bus,
+# RGB order, inverted, X and Y swapped and X mirrored), m5emu's `atk-dnesp32s3-box`.
+# Emulator-verified only.
+
+[board]
+vendor = "Alientek"
+title = "Alientek ATK-DNESP32S3-BOX"
+m5emu = "atk-dnesp32s3-box"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ATK-MWS3S-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 48, scl = 45 },
+  { id = "lcd", kind = "i80", wr = 42, data = [40, 39, 38, 12, 11, 10, 9, 46] },
+  # no MCLK
+  { id = "i2s", kind = "i2s", bclk = 21, ws = 13, dout = 14, din = 47 },
+]
+key = [
+  { id = "k0", pin = 0 },
+  { id = "k2", expander = "io", input = 3 },
+  { id = "k1", expander = "io", input = 4 },
+]
+
+[wiring.lines]
+led = { all = [{ from = "gpio4", active = "low" }] }
+amp_enable = "io.p5"
+backlight = "io.p7"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 47
+dout = 14
+
+[[wiring.part]]
+id = "io"
+chip = "xl9555"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+# no reset line (a software reset)
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "lcd"
+cs = 1
+dc = 2
+backlight = "backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atk-s3-box"
+name = "Alientek ATK-DNESP32S3-BOX"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+lcd = { mhz = 20 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "backlight", on = true },
+]
+
+# K0 (right): next; K1 (middle): select; K2 (left): back
+[station.input]
+keys = ["k0", "k1", "k2"]
+
+# the 240 x 320 glass mounted landscape: X and Y swapped, X mirrored; IPS, RGB order
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_x = true
+invert = true
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

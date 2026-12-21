@@ -36,7 +36,9 @@ fn every_board_reads_and_writes_out() {
             "assistcore-1in83",
             "assistcore-2in0",
             "atk-dnesp32s3m",
+            "atk-s3-box",
             "atk-s3-box0",
+            "atk-s3-box2",
             "atk-s3-box3",
             "atom-echos3r",
             "atoms3r-cam-echo",
@@ -94,6 +96,9 @@ fn every_board_reads_and_writes_out() {
             "lc-s3-1in54",
             "lcd-0in85",
             "lcd-1in54",
+            "lcd-ev-board",
+            "lcd-ev-board-2",
+            "lcd-ev-board-v14",
             "magiclick-2p4",
             "magiclick-2p5",
             "magiclick-2p5a1",
@@ -132,6 +137,9 @@ fn every_board_reads_and_writes_out() {
             "touch-lcd-3in49",
             "touch-lcd-3in5",
             "touch-lcd-3in5b",
+            "touch-lcd-4b",
+            "touch-lcd-4in3c",
+            "touch-lcd-7c",
             "unihiker-k10",
             "wk-s3-dev",
             "xingzhi-abs-2in0",
@@ -143,6 +151,7 @@ fn every_board_reads_and_writes_out() {
             "xzvn-dtd",
             "xzvn-nvt",
             "yunliao-s3",
+            "yuying-313lcd",
             "zectrix-note4",
             "zhengchen-1in54",
             "zhengchen-cam",
@@ -673,6 +682,43 @@ fn audio_without_a_codec_and_the_es8388() {
     assert!(!k10.iter().any(|(k, _)| *k == "board_codec" || *k == "board_mic_port"));
     let left = text("yunliao-s3").replace("echo_inputs = [2]", "echo_inputs = [1]");
     assert!(Board::parse(&left).unwrap_err().contains("mic_slot and ref_slot"));
+}
+
+#[test]
+fn rgb_and_i80_panels() {
+    // an RGB panel set up over a TCA9554's pins: its pins, timing and the copy's channel
+    let ev = board("lcd-ev-board");
+    let cfgs = ev.cfgs().unwrap();
+    assert!(cfgs.contains(&("board_display", "rgb".into())));
+    assert!(cfgs.contains(&("board_panel_setup", "tca9554".into())));
+    let fw = ev.firmware().unwrap();
+    assert!(fw.contains("timing: rgb_panel::timing::RGB_480X480"), "{fw}");
+    assert!(fw.contains("PANEL_SETUP: (u8, u8, u8, u8) = (0x20, 1, 2, 3);"));
+    assert!(fw.contains("($p:ident, screen) => { $p.LCD_CAM }"));
+    assert!(fw.contains("($p:ident, screen_d15) => { $p.GPIO1 }"));
+    assert!(fw.contains("($p:ident, screen copy) => { $p.DMA_CH2 }"));
+    // expander pins written as m5emu's lines from 100 on
+    assert!(board("touch-lcd-4b").firmware().unwrap().contains("PANEL_SETUP: (u8, u8, u8, u8) = (0x20, 0, 2, 1);"));
+    // set-up pins the stream takes over afterwards: shared on purpose
+    let yy = board("yuying-313lcd");
+    assert!(yy.cfgs().unwrap().contains(&("board_panel_setup", "gpio".into())));
+    assert!(yy.firmware().unwrap().contains("($p:ident, setup_scl) => { $p.GPIO17 }"));
+    // a strapped ST7262: no set-up
+    assert!(!board("touch-lcd-4in3c").cfgs().unwrap().iter().any(|(k, _)| *k == "board_panel_setup"));
+    // the 3-wire lines on two parts, a mirror the table owns, a height the buffers do not divide
+    let t = text("lcd-ev-board");
+    let split = t.replace("mosi = { from = \"io.p3\"", "mosi = { from = \"gpio4\"");
+    assert!(Board::parse(&split).unwrap_err().contains("one TCA9554"));
+    let mirror = t.replace("timing = \"RGB_480X480\"", "timing = \"RGB_480X480\"\nmirror_x = true");
+    assert!(Board::parse(&mirror).unwrap_err().contains("table sets them"));
+    let odd = t.replace("timing = \"RGB_480X480\"", "timing = \"RGB_480X480\"\nbounce_lines = 7");
+    assert!(Board::parse(&odd).unwrap_err().contains("bounce_lines"));
+    // an i80 DCS panel: LCD_CAM, its strobe and eight data lines
+    let box_ = board("atk-s3-box");
+    assert!(box_.cfgs().unwrap().contains(&("board_display", "dcs-i80".into())));
+    let fw = box_.firmware().unwrap();
+    assert!(fw.contains("($p:ident, screen_wr) => { $p.GPIO42 }"));
+    assert!(fw.contains("SCREEN_HZ: u32 = 20000000;"));
 }
 
 #[test]

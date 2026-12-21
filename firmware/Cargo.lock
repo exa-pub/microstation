@@ -3088,6 +3088,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rgb-panel"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "riscv"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3646,6 +3654,7 @@ dependencies = [
  "pi4ioe5v6408",
  "portable-atomic",
  "rand_core 0.10.1",
+ "rgb-panel",
  "rtos-trace",
  "sequential-storage",
  "si5351",

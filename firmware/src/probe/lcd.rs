@@ -1,14 +1,20 @@
 //! Requests of the bench console to the panel (`colors`, `lcd XX [DATA..]`), served by the
 //! Core2's display driver at its next flush.
 #![cfg_attr(
-    not(any(board_display = "dcs-spi", board_display = "dcs-qspi")),
+    not(any(
+        board_display = "dcs-spi",
+        board_display = "dcs-qspi",
+        board_display = "dcs-i80",
+        board_display = "rgb"
+    )),
     allow(dead_code)
 )]
 use core::sync::atomic::{AtomicBool, AtomicU8};
 
 /// 0 = nothing, 1 = show the colour test, 2 = end it, 3 = send `CMD`
 pub static REQ: AtomicU8 = AtomicU8::new(0);
-/// While set the UI's flushes do not reach the panel.
+/// While set the UI's flushes do not reach the panel (an RGB panel's stream has no flushes).
+#[cfg_attr(board_display = "rgb", allow(dead_code))]
 pub static HOLD: AtomicBool = AtomicBool::new(false);
 pub static CMD_LEN: AtomicU8 = AtomicU8::new(0);
 pub static CMD: [AtomicU8; 17] = [const { AtomicU8::new(0) }; 17];

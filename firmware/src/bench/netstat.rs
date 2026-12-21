@@ -76,11 +76,17 @@ pub async fn task() {
                 station::ui_task::BRINGUP_QUIET.load(Relaxed),
             );
         }
+        // (an RGB panel's stream: the APP core's copies into the bounce buffers)
+        #[cfg(board_display = "rgb")]
+        let copy_ms = crate::assemble::LCD_BOUNCE_CYCLES.swap(0, Relaxed) / 240_000;
+        #[cfg(not(board_display = "rgb"))]
+        let copy_ms = 0;
         if rd < 20_000 && lcd.0 > 200 {
             log::info!(
-                "LCD {ms} ms: {} transfers, {} kB of framebuffer; idle core 0 {} ms, core 1 {} ms; quiet {}",
+                "LCD {ms} ms: {} transfers, {} kB of framebuffer, copying {} ms; idle core 0 {} ms, core 1 {} ms; quiet {}",
                 lcd.0,
                 lcd.1 / 1000,
+                copy_ms,
                 idle[0],
                 idle[1],
                 station::ui_task::BRINGUP_QUIET.load(Relaxed),
