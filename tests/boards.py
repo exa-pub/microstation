@@ -145,7 +145,7 @@ def run(id, image):
     shot = KEY_SHOT + 2 if screen and screen.get("refresh") == "slow" else KEY_SHOT
     # without a screen: the light, and its talk key pressed once
     light = None if screen else st.get("light")
-    light_shots = [f"{KEY_AT + t:.2f} serial shot" for t in LIGHT_SHOTS] if light else []
+    light_shots = [f"{KEY_AT + t:.2f} {ser} shot" for t in LIGHT_SHOTS] if light else []
     if light and keys:
         steps = tap(keys[0], KEY_AT, 150)
     if screen and (knob or not touch):
@@ -161,7 +161,8 @@ def run(id, image):
     panel = bool(screen and screen.get("backlight") == "panel")
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
     press = None
-    if steps or turn or levels:
+    # (a headless board without a key still gets its light's shots: korvo-1)
+    if steps or turn or levels or light_shots:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")

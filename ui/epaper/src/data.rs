@@ -89,6 +89,8 @@ pub struct Data {
     /// the UI's task shares its core with the receiver and the audio engine, and an encoding
     /// holds that core for about 0.2 s (`crates/sonic/README.md`).
     pub sonic_qr: Option<Qr>,
+    /// The height of the password page's QR box on this glass.
+    pub(crate) sonic_qr_px: i32,
     /// Password by sound: the receiver.
     pub sonic: Option<SonicPhase>,
     /// Sign-in.
@@ -162,7 +164,7 @@ impl Data {
             Model::Sonic(SonicModel::Invite { url, qr }) => {
                 // (the station's: `crate::screens::sonic_qr`; another sender's is taken if
                 // its modules are as large here, 3 px)
-                let px = crate::screens::setup::SONIC_QR_PX;
+                let px = self.sonic_qr_px;
                 self.sonic_qr = qr
                     .filter(|q| q.fit(px).scale >= 3)
                     .or_else(|| Qr::encode(&url, px));

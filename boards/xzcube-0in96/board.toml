@@ -1,0 +1,121 @@
+# Nologo Xingzhi Cube 0.96" OLED (ESP32-S3R8, SSD1306 128×64 on I2C, INMP441, MAX98357A, BOOT and
+# volume keys). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `xingzhi-cube-0.96oled` (`m5emu --wiring`; from xiaozhi-esp32
+# `main/boards/nologo/xingzhi-cube-0.96oled-wifi`: the SSD1306 mirrored in both axes). GPIO 13 and
+# 18 are the base board's TFT lines, which still reach the module: on, and a reset pulse.
+# Emulator-verified only. Not driven: the ML307R option, the WS2812, the power latch (GPIO 21),
+# the battery's ADC.
+
+[board]
+vendor = "Nologo"
+verified = "emulator"
+title = "Nologo Xingzhi Cube 0.96\" OLED"
+m5emu = "xingzhi-cube-0.96oled"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2s_mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "i2s_spk", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+  { id = "modem", kind = "uart", tx = 12, rx = 11 },
+  { id = "i2c", kind = "i2c", sda = 41, scl = 42 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 40 },
+  { id = "vol-", pin = 39 },
+]
+input = [
+  { to = "gpio38", from = "high" },
+]
+strip = [
+  { id = "led", pin = 48, leds = 1 },
+]
+
+[wiring.lines]
+oled_light = 13
+oled_reset = { from = "gpio18", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s_spk"
+dout = 7
+
+[[wiring.part]]
+id = "mic"
+chip = "inmp441"
+i2s = "i2s_mic"
+din = 6
+
+[[wiring.part]]
+id = "4g"
+chip = "ml307"
+bus = "modem"
+
+[[wiring.part]]
+id = "oled"
+chip = "ssd1306"
+bus = "i2c"
+address = 0x3c
+reset = "oled_reset"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "xzcube-0in96"
+name = "Xingzhi Cube 0.96 OLED"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "oled_light", on = true },
+  { line = "oled_reset", on = true },
+  { delay_ms = 20 },
+  { line = "oled_reset", on = false },
+  { delay_ms = 20 },
+]
+
+# xiaozhi mirrors the module in both axes (DISPLAY_MIRROR_X/Y).
+[station.screen]
+part = "oled"
+pixels = [128, 64]
+color = "mono"
+refresh = "fast"
+mirror_x = true
+mirror_y = true
+
+# BOOT, then the volume keys: next, select, back.
+[station.input]
+keys = ["boot", "vol+", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

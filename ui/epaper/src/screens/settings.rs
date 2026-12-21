@@ -13,7 +13,8 @@ use uimodel::{
     PermissionMode, Rect, SkillState, UpdateMode, UpdateState, WakeAction, WakeSensitivity,
 };
 
-use crate::kit::{self, Hint, Right, CONTENT, INK, M, PAPER, ROW1, ROW2, W};
+use crate::Glass;
+use crate::kit::{self, Hint, Right, INK, M, PAPER, ROW1, ROW2};
 use crate::{Ask, Paper};
 
 /// The UTC offsets in use (minutes), the time zone list.
@@ -55,7 +56,7 @@ pub(crate) enum Row {
 }
 
 /// The settings rows as the data allows them.
-pub(crate) fn rows(p: &Paper) -> Vec<(Row, &'static str, String, Kind)> {
+pub(crate) fn rows<G: Glass>(p: &Paper<G>) -> Vec<(Row, &'static str, String, Kind)> {
     let d = &p.data;
     let s = &d.settings;
     let mut v = Vec::new();
@@ -123,13 +124,13 @@ pub(crate) fn rows(p: &Paper) -> Vec<(Row, &'static str, String, Kind)> {
 }
 
 /// Settings: one-line rows, six a page.
-pub fn settings(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+pub fn settings<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
     let d = &p.data;
     let rows = rows(p);
-    let (page, pages, first) = kit::paging(rows.len(), focus, 6);
-    kit::status_bar(c, d, "Settings", Right::Page(page, pages));
-    for (i, (_, label, value, kind)) in rows.iter().enumerate().skip(first).take(6) {
-        let r = kit::row_rect(i - first, ROW1);
+    let (page, pages, first) = kit::paging(rows.len(), focus, G::ROWS1);
+    kit::status_bar::<G>(c, d, "Settings", Right::Page(page, pages));
+    for (i, (_, label, value, kind)) in rows.iter().enumerate().skip(first).take(G::ROWS1) {
+        let r = kit::row_rect::<G>(i - first, ROW1);
         kit::row1(c, r, None, label, value, *kind == Kind::Page, i == focus);
     }
     let sel = match rows.get(focus).map(|r| r.3) {
@@ -137,30 +138,36 @@ pub fn settings(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
         Some(Kind::Act) => "Restart",
         _ => "Open",
     };
-    kit::hint_bar(c, d, Hint::Double("Back"), Hint::Double(sel));
+    kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double(sel));
 }
 
 /// Volume: the value large, ten segments; the keys step it.
-pub fn volume(c: &mut Canvas<'_>, p: &Paper) {
+pub fn volume<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
     let d = &p.data;
-    kit::status_bar(c, d, "Volume", Right::Time);
+    kit::status_bar::<G>(c, d, "Volume", Right::Time);
     let v = d.settings.volume.min(100) as i32;
     let num = format!("{v}");
     let nw = uikit::text::measure(&CODE, &num);
     let pw = uikit::text::measure(&TITLE, " %");
-    let x = (W - nw - pw) / 2;
-    kit::line(c, Rect::new(x, 34, nw + 1, 40), &num, &CODE, Align::Left);
+    // (the picture centred; on a bar closer together)
+    let [y0, y1, y2] = if G::BAR {
+        [22, 64, 88]
+    } else {
+        [G::DY + 34, G::DY + 92, G::DY + 130]
+    };
+    let x = (G::W - nw - pw) / 2;
+    kit::line(c, Rect::new(x, y0, nw + 1, 40), &num, &CODE, Align::Left);
     kit::line(
         c,
-        Rect::new(x + nw, 43, pw + 1, 28),
+        Rect::new(x + nw, y0 + 9, pw + 1, 28),
         " %",
         &TITLE,
         Align::Left,
     );
     let (seg, gap) = (16, 2);
-    let x0 = (W - 10 * seg - 9 * gap) / 2;
+    let x0 = (G::W - 10 * seg - 9 * gap) / 2;
     for i in 0..10 {
-        let r = Rect::new(x0 + i * (seg + gap), 92, seg, 22);
+        let r = Rect::new(x0 + i * (seg + gap), y1, seg, 22);
         if i < (v + 5) / 10 {
             c.fill(r, INK);
         } else {
@@ -169,21 +176,21 @@ pub fn volume(c: &mut Canvas<'_>, p: &Paper) {
     }
     kit::line(
         c,
-        Rect::new(M, 130, W - 2 * M, 18),
+        Rect::new(M, y2, G::W - 2 * M, 18),
         "2× either key: done",
         &SMALL,
         Align::Center,
     );
-    kit::hint_bar(c, d, Hint::Single("Louder"), Hint::Single("Quieter"));
+    kit::hint_bar::<G>(c, d, Hint::Single("Louder"), Hint::Single("Quieter"));
 }
 
 /// Time zone: the offsets in use, the current one checked.
-pub fn time_zone(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+pub fn time_zone<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
     let d = &p.data;
-    let (page, pages, first) = kit::paging(UTC_OFFSETS.len(), focus, 6);
-    kit::status_bar(c, d, "Time zone", Right::Page(page, pages));
-    for (i, off) in UTC_OFFSETS.iter().enumerate().skip(first).take(6) {
-        let r = kit::row_rect(i - first, ROW1);
+    let (page, pages, first) = kit::paging(UTC_OFFSETS.len(), focus, G::ROWS1);
+    kit::status_bar::<G>(c, d, "Time zone", Right::Page(page, pages));
+    for (i, off) in UTC_OFFSETS.iter().enumerate().skip(first).take(G::ROWS1) {
+        let r = kit::row_rect::<G>(i - first, ROW1);
         let label = utc_offset(*off);
         kit::row1(c, r, None, label.as_str(), "", false, i == focus);
         if *off == d.utc_offset {
@@ -191,12 +198,12 @@ pub fn time_zone(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
             icons::icon(c, inner.right() - 16, r.y + 5, 16, Icon::Check, INK, PAPER);
         }
     }
-    kit::hint_bar(c, d, Hint::Double("Back"), Hint::Double("Set"));
+    kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double("Set"));
 }
 
 /// The rows of About: (title, detail, action word when actionable). A row without a detail
 /// may wrap its title over both lines (the board's name).
-pub(crate) fn about_rows(p: &Paper) -> Vec<(String, String, Option<&'static str>)> {
+pub(crate) fn about_rows<G: Glass>(p: &Paper<G>) -> Vec<(String, String, Option<&'static str>)> {
     let d = &p.data;
     let s = &d.settings;
     let mut rows: Vec<(String, String, Option<&'static str>)> = Vec::new();
@@ -252,13 +259,13 @@ pub(crate) fn about_rows(p: &Paper) -> Vec<(String, String, Option<&'static str>
 }
 
 /// About: two-line rows; only the actionable ones take the focus.
-pub fn about(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+pub fn about<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
     let d = &p.data;
     let rows = about_rows(p);
-    let (page, pages, first) = kit::paging(rows.len(), focus, 4);
-    kit::status_bar(c, d, "About", Right::Page(page, pages));
-    for (i, (t, detail, act)) in rows.iter().enumerate().skip(first).take(4) {
-        let r = kit::row_rect(i - first, ROW2);
+    let (page, pages, first) = kit::paging(rows.len(), focus, G::ROWS2);
+    kit::status_bar::<G>(c, d, "About", Right::Page(page, pages));
+    for (i, (t, detail, act)) in rows.iter().enumerate().skip(first).take(G::ROWS2) {
+        let r = kit::row_rect::<G>(i - first, ROW2);
         let focused = i == focus && act.is_some();
         if focused {
             kit::focus(c, r);
@@ -295,7 +302,7 @@ pub fn about(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
         .get(focus)
         .and_then(|r| r.2)
         .map_or(Hint::None, Hint::Double);
-    kit::hint_bar(c, d, Hint::Double("Back"), sel);
+    kit::hint_bar::<G>(c, d, Hint::Double("Back"), sel);
 }
 
 /// The options of Settings → Bot skill.
@@ -312,12 +319,12 @@ pub(crate) fn skill_options(state: &SkillState) -> &'static [&'static str] {
 }
 
 /// Settings → Bot skill.
-pub fn skill_page(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+pub fn skill_page<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
     let d = &p.data;
-    kit::status_bar(c, d, "Bot skill", Right::Time);
+    kit::status_bar::<G>(c, d, "Bot skill", Right::Time);
     match d.skill {
         SkillState::Installing | SkillState::Removing => {
-            kit::state(c, CONTENT, Some(Icon::Sync), "Working on it…", "");
+            kit::state::<G>(c, G::CONTENT, Some(Icon::Sync), "Working on it…", "");
         }
         SkillState::Installed { update_available } => {
             let t = if update_available {
@@ -325,9 +332,9 @@ pub fn skill_page(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
             } else {
                 "Your bots know what this station can do."
             };
-            kit::dialog(c, "Skill added", t, &SMALL, skill_options(&d.skill), focus);
+            kit::dialog::<G>(c, "Skill added", t, &SMALL, skill_options(&d.skill), focus);
         }
-        SkillState::NotInstalled => kit::dialog(
+        SkillState::NotInstalled => kit::dialog::<G>(
             c,
             "No skill yet",
             "The skill tells your bots what this station can do.",
@@ -335,7 +342,7 @@ pub fn skill_page(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
             skill_options(&d.skill),
             focus,
         ),
-        SkillState::Failed(_) => kit::dialog(
+        SkillState::Failed(_) => kit::dialog::<G>(
             c,
             "Could not change the skill",
             "The server is not responding.",
@@ -344,23 +351,23 @@ pub fn skill_page(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
             focus,
         ),
     }
-    kit::hint_bar(c, d, Hint::Double("Back"), Hint::Double("Choose"));
+    kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double("Choose"));
 }
 
 /// Settings → Account.
-pub fn account(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+pub fn account<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
     let d = &p.data;
-    kit::status_bar(c, d, "Account", Right::Time);
+    kit::status_bar::<G>(c, d, "Account", Right::Time);
     let who = d.settings.account.as_deref().unwrap_or("Not signed in");
-    let top = kit::options(c, &["Sign out"], focus);
+    let top = kit::options::<G>(c, &["Sign out"], focus);
     // Wrapping would break an address anywhere: if it is too long, break it before the "@".
-    let w = W - 2 * M;
+    let w = G::W - 2 * M;
     let lines: Vec<&str> = match who.find('@') {
         Some(at) if uikit::text::measure(&SMALL, who) > w => alloc::vec![&who[..at], &who[at..]],
         _ => alloc::vec![who],
     };
     let h = 24 + 18 * lines.len() as i32;
-    let y = CONTENT.y + (top - CONTENT.y - h) / 2;
+    let y = G::CONTENT.y + (top - G::CONTENT.y - h) / 2;
     kit::line(
         c,
         Rect::new(M, y, w, 22),
@@ -372,7 +379,7 @@ pub fn account(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
         let r = Rect::new(M, y + 24 + 18 * i as i32, w, 18);
         kit::line(c, r, l, &SMALL, Align::Center);
     }
-    kit::hint_bar(c, d, Hint::Double("Back"), Hint::Double("Choose"));
+    kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double("Choose"));
 }
 
 /// The options of the frontend's own questions; the first is the safe one.
@@ -388,7 +395,7 @@ pub(crate) fn ask_options(ask: &Ask) -> &'static [&'static str] {
 }
 
 /// The frontend's own questions.
-pub fn ask(c: &mut Canvas<'_>, p: &Paper, ask: &Ask, focus: usize) {
+pub fn ask<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, ask: &Ask, focus: usize) {
     let d = &p.data;
     let app_name = d.app.as_ref().map_or("App", |a| a.name.as_str());
     let (title, q, t): (&str, &str, &str) = match ask {
@@ -408,7 +415,7 @@ pub fn ask(c: &mut Canvas<'_>, p: &Paper, ask: &Ask, focus: usize) {
         Ask::App => (app_name, app_name, "Hidden apps keep running."),
     };
     let opts = ask_options(ask);
-    kit::status_bar(c, d, title, Right::Icons);
-    kit::dialog(c, q, t, &SMALL, opts, focus);
-    kit::hint_bar(c, d, Hint::Double("Cancel"), Hint::Double("Choose"));
+    kit::status_bar::<G>(c, d, title, Right::Icons);
+    kit::dialog::<G>(c, q, t, &SMALL, opts, focus);
+    kit::hint_bar::<G>(c, d, Hint::Double("Cancel"), Hint::Double("Choose"));
 }

@@ -39,7 +39,7 @@ DRIVER_CHIPS = {
     "rgb-panel": ["st7701s", "gc9503", "st7262"],
     "xmos": ["xu316", "xvf3800"],
     "tlv320aic3x": ["tlv320aic3204", "tlv320aic3104"],
-    "ssd16xx": ["ssd1681"],
+    "ssd16xx": ["ssd1681", "ssd1677", "ssd1608", "ssd16xx", "ssd2683"],
     "ssd1306": ["ssd1306", "sh1106"],
     "ft6336u": ["ft6336u", "ft6206", "ft6236", "ft5x06", "ft5336", "ft3168", "ft6146"],
     "cst816": ["cst816", "cst816s", "cst816t", "cst816d", "cst820"],

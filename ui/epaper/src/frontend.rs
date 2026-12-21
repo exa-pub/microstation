@@ -6,12 +6,12 @@ use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
 use uimodel::{Action, AppAreas, AppSurface, Dirty, Event, Frontend, Qr, Route, ScreenDesc};
 
-use crate::screens::{APP_WINDOW, HOME_STRIP};
-use crate::Paper;
+use crate::{Glass, Paper};
 
-impl Frontend for Paper {
-    fn new(_screen: &ScreenDesc) -> Self {
-        Paper::new()
+impl<G: Glass> Frontend for Paper<G> {
+    fn new(screen: &ScreenDesc) -> Self {
+        debug_assert_eq!((screen.width as i32, screen.height as i32), (G::W, G::H));
+        Paper::on_glass()
     }
 
     fn handle_at(&mut self, now_ms: u32, ev: Event) -> Option<Action> {
@@ -50,13 +50,13 @@ impl Frontend for Paper {
     /// above Home's rows.
     fn app_areas(_screen: &ScreenDesc) -> AppAreas {
         AppAreas {
-            window: APP_WINDOW,
-            home: Some(HOME_STRIP),
+            window: G::APP_WINDOW,
+            home: Some(G::HOME_STRIP),
         }
     }
 
     fn sonic_qr(url: &str, _screen: &ScreenDesc) -> Option<Qr> {
-        crate::screens::sonic_qr(url)
+        crate::screens::sonic_qr::<G>(url)
     }
 
     /// The sign-in page encodes its own code, for its own box.

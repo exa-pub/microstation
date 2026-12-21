@@ -1,0 +1,142 @@
+# Waveshare ESP32-S3-RLCD-4.2: a 400×300 reflective monochrome LCD (ST7305) on SPI, BOOT and KEY,
+# ES8311 + NS4150B with the speaker's signal on the ES7210's MIC3, PCF85063A, SHTC3. Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `esp32-s3-rlcd-4.2` (`m5emu --wiring`;
+# the schematic and xiaozhi's `waveshare/esp32-s3-rlcd-4.2`: the glass a quarter turn, column
+# unit 12h, INVON). The glass is fast; the e-paper profile's pages suit its one bit and no
+# backlight (`refresh = "slow"` picks it). Emulator-verified only. Not driven: the PWR key, the
+# cell voltage, the microSD.
+
+[board]
+vendor = "Waveshare"
+verified = "emulator"
+title = "Waveshare ESP32-S3-RLCD-4.2"
+m5emu = "esp32-s3-rlcd-4.2"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 13, scl = 14 },
+  { id = "spi", kind = "spi", sclk = 11, mosi = 12 },
+  { id = "i2s", kind = "i2s", mclk = 16, bclk = 9, ws = 45, dout = 8, din = 10 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "key", pin = 18 },
+]
+input = [
+  { to = "gpio15", from = { from = "rtc.int", pull = "high" } },
+]
+
+[wiring.lines]
+speaker = 46
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 8
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 10
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "env"
+chip = "shtc3"
+bus = "i2c"
+address = 0x70
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7305"
+bus = "spi"
+cs = 40
+dc = 5
+reset = { from = "gpio41", active = "low" }
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "rlcd-4in2"
+name = "Waveshare ESP32-S3-RLCD-4.2"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 10 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+# The landscape picture's x along the gates, from the far end of the sources (the vendor's
+# table); a set bit white (INVON).
+[station.screen]
+part = "lcd"
+pixels = [400, 300]
+color = "mono"
+refresh = "slow"
+offset = [0x12, 0]
+swap_xy = true
+mirror_y = true
+invert = true
+
+# BOOT is the upper key (navigate, held: talk), KEY the lower (select).
+[station.input]
+keys = ["boot", "key"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# The BOX-3's levels (the same codec and ADC wiring), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

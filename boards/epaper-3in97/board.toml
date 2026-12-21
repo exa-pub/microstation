@@ -1,0 +1,145 @@
+# Waveshare ESP32-S3-ePaper-3.97: an 800×480 SSD1677 e-paper on SPI, a TG28 (AXP2101 class) power
+# chip, ES8311 + amplifier, PCF85063A, SHTC3, QMI8658, a dial (up, press, down), BOOT and PWR.
+# Format: docs/decisions/board-descriptor.md. Sources: m5emu's `esp32-s3-epaper-3.97`
+# (`m5emu --wiring`; xiaozhi's `waveshare/esp32-s3-epaper-3.97`, Waveshare's wiki). The pages are
+# drawn at 400×240 and doubled: at 1:1 the e-paper profile's type would be 1.5 mm tall.
+# Emulator-verified only. Not driven: BOOT, the dial's press, the PWR key, the microSD, the LEDs.
+
+[board]
+vendor = "Waveshare"
+verified = "emulator"
+title = "Waveshare ESP32-S3-ePaper-3.97"
+m5emu = "esp32-s3-epaper-3.97"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 41, scl = 42 },
+  { id = "spi", kind = "spi", sclk = 11, mosi = 12 },
+  { id = "i2s", kind = "i2s", mclk = 13, bclk = 14, ws = 47, dout = 48, din = 21 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "up", pin = 4 },
+  { id = "press", pin = 5 },
+  { id = "down", pin = 6 },
+]
+input = [
+  { to = "gpio1", from = { from = "pmic.pwron", active = "low" } },
+]
+
+[wiring.lines]
+powered = "pmic.on"
+speaker = 39
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 21
+dout = 48
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "env"
+chip = "shtc3"
+bus = "i2c"
+address = 0x70
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "epd"
+chip = "ssd1677"
+bus = "spi"
+cs = 10
+dc = 9
+busy = 3
+reset = { from = "gpio46", active = "low" }
+backlight = "low"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "epaper-3in97"
+name = "Waveshare ESP32-S3-ePaper-3.97"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 10 }
+i2c = { khz = 400 }
+
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { line = "speaker", on = false },
+]
+
+# 400×240 doubled to the glass's 800×480.
+[station.screen]
+part = "epd"
+pixels = [400, 240]
+scale = 2
+color = "mono"
+refresh = "slow"
+
+# The dial: up is the upper key (navigate, held: talk), down the lower (select).
+[station.input]
+keys = ["up", "down"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The 1.54"'s levels (the same codec alone), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

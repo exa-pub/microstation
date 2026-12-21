@@ -1,0 +1,131 @@
+# Zectrix Note 4 (S3 ePaper 4.2): a 400×300 SSD2683 e-paper on SPI, ES8311 + amplifier, PCF8563,
+# OK / UP / DOWN keys, a battery on an ADC. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `zectrix-note4` (`m5emu --wiring`; Zectrix's reference demo and xiaozhi's
+# `zectrix/zectrix-s3-epaper-4.2`). The pins are the ESP32-S3-ePaper-1.54's: OK on GPIO 0, DOWN
+# on GPIO 18, the battery latch on GPIO 17 (not in m5emu), so the keys work as there.
+# Emulator-verified only. Not driven: the UP key, the NFC tag, the charger.
+
+[board]
+vendor = "Zectrix"
+verified = "emulator"
+title = "Zectrix Note 4 (S3 ePaper 4.2)"
+m5emu = "zectrix-note4"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "spi", kind = "spi", sclk = 12, mosi = 13 },
+  { id = "i2s", kind = "i2s", mclk = 14, bclk = 15, ws = 38, dout = 45, din = 16 },
+]
+key = [
+  { id = "ok", pin = 0 },
+  { id = "up", pin = 39 },
+  { id = "down", pin = 18 },
+]
+input = [
+  { to = "gpio2", from = "low" },
+  { to = "gpio1", from = "high" },
+]
+battery = { pin = 4, ratio = 0.5 }
+
+[wiring.lines]
+amp_enable = 46
+audio_supply = 42
+epd_supply = 6
+latch = 17                                              # keeps the battery connected
+led = { from = "gpio3", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "audio_supply"
+i2s = "i2s"
+din = 16
+dout = 45
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf8563"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "epd"
+chip = "ssd2683"
+bus = "spi"
+cs = 11
+dc = 10
+busy = 8
+reset = { from = "gpio9", active = "low" }
+supply = "epd_supply"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "zectrix-note4"
+name = "Zectrix Note 4"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 10 }
+i2c = { khz = 400 }
+
+# On battery the board runs only while a key is held, until the latch is on: it comes first.
+[station.power]
+latch = "latch"
+off_key = "down"                # held 3 s: the battery latch drops
+off_ms = 3000
+battery = "adc"
+up = [
+  { line = "latch", on = true },
+  { line = "led", on = false },
+  { line = "epd_supply", on = false },
+  { line = "audio_supply", on = false },
+  { line = "amp_enable", on = false },
+]
+
+# OK is the upper key (navigate, held: talk), DOWN the lower (select, held: off).
+[station.input]
+keys = ["ok", "down"]
+
+[station.screen]
+part = "epd"
+pixels = [400, 300]
+color = "mono"
+refresh = "slow"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The 1.54"'s levels (the same codec circuit), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

@@ -1,0 +1,134 @@
+# Kevin Box 2 (Tudouzi): the 0.96" 128×64 SSD1306 on an I2C bus of its own, an AXP2101, ES8311 +
+# ES7210 with the speaker's signal on MIC3, BOOT and the volume keys. Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `kevin-box-2` (xiaozhi's `kevin/box-2`: the
+# SSD1306 not mirrored; `BoxAudioCodec`). The loopback on MIC3 is m5emu's reading of
+# `BoxAudioCodec`, not confirmed on a board. Emulator-verified only. Not driven: the ML307R 4G
+# module, the WS2812, the AXP2101's power key, xiaozhi's ALDO2 at 3.3 V (what it feeds is not
+# published).
+
+[board]
+vendor = "Kevin"
+verified = "emulator"
+title = "Kevin Box 2"
+m5emu = "kevin-box-2"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 42, scl = 41 },
+  { id = "oled", kind = "i2c", sda = 7, scl = 8 },
+  { id = "i2s", kind = "i2s", mclk = 40, bclk = 38, ws = 47, dout = 48, din = 39 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 1 },
+  { id = "vol-", pin = 2 },
+]
+strip = [
+  { id = "led", pin = 3, leds = 1 },
+]
+
+[wiring.lines]
+amp_enable = 9
+powered = "pmic.on"
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 48
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 39
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "oled"
+chip = "ssd1306"
+bus = "oled"
+address = 0x3c
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "kevin-box-2"
+name = "Kevin Box 2"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+oled = { port = 1, khz = 400 }
+
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { line = "amp_enable", on = false },
+]
+
+[station.screen]
+part = "oled"
+pixels = [128, 64]
+color = "mono"
+refresh = "fast"
+
+# BOOT, then the volume keys: next, select, back.
+[station.input]
+keys = ["boot", "vol+", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# The BOX-3's levels (the same codec and ADC wiring), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1]

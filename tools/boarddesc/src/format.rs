@@ -346,6 +346,11 @@ pub struct ScreenFile {
     pub bounce_lines: Option<u16>,
     /// An OLED's contrast (81h; default 127).
     pub contrast: Option<u8>,
+    /// An e-paper's picture on the glass: 0, 90, 180 or 270 (a quarter turn counter-clockwise).
+    #[serde(default)]
+    pub rotation: u16,
+    /// An e-paper's glass pixels per picture pixel, along each side (1 or 2).
+    pub scale: Option<u16>,
 }
 
 /// The status light: a strip of the wiring, or a named line with a plain LED on it.
@@ -984,6 +989,8 @@ impl File {
                     bounce_lines: s.bounce_lines.unwrap_or(10),
                     setup,
                     contrast: s.contrast.unwrap_or(127),
+                    rotation: s.rotation,
+                    scale: s.scale.unwrap_or(1),
                 })
             }
         };

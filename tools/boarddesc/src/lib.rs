@@ -197,6 +197,9 @@ pub struct Screen {
     pub setup: Option<Setup>,
     /// An OLED's contrast.
     pub contrast: u8,
+    /// An e-paper's picture on the glass (degrees), and glass pixels per picture pixel.
+    pub rotation: u16,
+    pub scale: u16,
 }
 
 /// The 3-wire set-up bus of an RGB panel's controller.
@@ -355,7 +358,8 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         | "ch32v003" | "ch32v006" | "aw9523b" | "pi4ioe5v6408" | "m5ioe1" => "expander",
         "lp5562" => "led",
         "si5351" => "clock",
-        "ssd1681" | "ssd1306" | "sh1106" => "display",
+        "ssd1306" | "sh1106" | "st7305" => "display",
+        c if epd_spec(c).is_some() => "display",
         "bm8563" | "pcf8563" | "pcf85063a" => "rtc",
         "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" | "es8388" | "es8389" | "es8156" => "codec",
@@ -435,6 +439,18 @@ fn touch_driver(chip: &str) -> Option<&'static str> {
     })
 }
 
+/// An e-paper controller: its `ssd16xx` constructor (`Spec::<name>`), or `ssd2683` (a driver of
+/// its own). m5emu's `ssd16xx` (the Maza AI's unnamed part) is the SSD1608 class.
+fn epd_spec(chip: &str) -> Option<&'static str> {
+    Some(match chip {
+        "ssd1681" => "ssd1681",
+        "ssd1677" => "ssd1677",
+        "ssd1608" | "ssd16xx" => "ssd1608",
+        "ssd2683" => "ssd2683",
+        _ => return None,
+    })
+}
+
 /// A display controller without a backlight: its brightness is the panel's own (WRDISBV).
 fn emissive(chip: &str) -> bool {
     matches!(chip, "co5300" | "sh8601")
@@ -484,7 +500,10 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
-    ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "ssd1681", "ssd1306", "light"]),
+    ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "ssd16xx", "ssd2683", "ssd1306", "st7305", "light"]),
+    // an e-paper's picture doubled on the glass; its supply on a SoC pin
+    ("board_screen_scale", &["2"]),
+    ("board_screen_supply", &["gpio"]),
     // an RGB panel's 3-wire set-up: on SoC pins or on a TCA9554's
     ("board_panel_setup", &["gpio", "tca9554"]),
     // a headless board's status light: addressable LEDs, or a plain LED on a line
@@ -498,6 +517,8 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_touch_int", &["gpio"]),
     // the touch chip on an I2C bus of its own
     ("board_touch_bus", &["own"]),
+    // the OLED on an I2C bus of its own
+    ("board_screen_bus", &["own"]),
     ("board_keys", &["gpio", "gpio-expander", "gpio-ladder"]),
     // the input device: a touch panel, keys (and a knob), or both
     ("board_input", &["touch", "keys", "both"]),
@@ -796,8 +817,28 @@ impl Board {
         }
         if let Some(s) = &self.screen {
             let part = &self.part[&s.part];
-            if matches!(part.chip.as_str(), "ssd1306" | "sh1106") && part.bus.as_deref() != Some("i2c") {
-                return Err("screen: an OLED on the board's I2C bus `i2c`".into());
+            if matches!(part.chip.as_str(), "ssd1306" | "sh1106")
+                && !part.bus.as_ref().and_then(|b| self.bus.get(b)).is_some_and(|b| b.kind == "i2c")
+            {
+                return Err("screen: an OLED on an I2C bus".into());
+            }
+            let epd = epd_spec(&part.chip).is_some();
+            if (s.rotation != 0 || s.scale != 1) && !epd {
+                return Err("station.screen: rotation and scale are an e-paper's".into());
+            }
+            if !matches!(s.rotation, 0 | 90 | 180 | 270) || !matches!(s.scale, 1 | 2) {
+                return Err("station.screen: rotation 0, 90, 180 or 270; scale 1 or 2".into());
+            }
+            if epd || part.chip == "st7305" {
+                if part.cs.is_none() || part.dc.is_none() || !matches!(part.reset, Some(LineRef::Pin(_))) {
+                    return Err(format!("screen: the {}'s cs, dc and reset on SoC pins", part.chip));
+                }
+                if epd && !matches!(part.busy, Some(LineRef::Pin(_))) {
+                    return Err(format!("screen: the {}'s busy on a SoC pin", part.chip));
+                }
+                if part.supply.is_some() && self.screen_supply().is_none() {
+                    return Err("screen: an e-paper's supply on a named SoC line".into());
+                }
             }
         }
         match (&self.power.off_key, self.power.off_ms, &self.power.latch) {
@@ -847,9 +888,9 @@ impl Board {
         // ---- I2C buses: the board's (named `i2c`, else the one its audio parts are on), the
         // touch chip's own, one more for parts with lines (an LED driver); others hold only parts
         // the firmware leaves alone (a camera's SCCB)
-        let (main, touch_bus) = (self.main_i2c(), self.touch_bus());
+        let (main, touch_bus, screen_bus) = (self.main_i2c(), self.touch_bus(), self.oled_bus());
         for (name, bus) in &self.bus {
-            if bus.kind != "i2c" || Some(name) == main || Some(name) == touch_bus {
+            if bus.kind != "i2c" || Some(name) == main || Some(name) == touch_bus || Some(name) == screen_bus {
                 continue;
             }
             let roles = [
@@ -863,7 +904,7 @@ impl Board {
                 let role = roles.iter().any(|r| r.as_ref() == Some(pname));
                 if role || matches!(chip_kind(&p.chip), Some("rtc" | "display" | "touch" | "clock")) {
                     return Err(format!(
-                        "part.{pname}: bus.{name} is for parts with lines (an LED driver, an expander): the touch chip's own bus holds only it"
+                        "part.{pname}: bus.{name} is for parts with lines (an LED driver, an expander): the touch chip's or the OLED's own bus holds only it"
                     ));
                 }
             }
@@ -1126,10 +1167,20 @@ impl Board {
                     "dcs-qspi".into()
                 } else if chip == "sh1106" {
                     "ssd1306".into()
+                } else if epd_spec(&chip) == Some("ssd2683") {
+                    "ssd2683".into()
+                } else if epd_spec(&chip).is_some() {
+                    "ssd16xx".into()
                 } else {
                     chip
                 },
             ));
+            if s.scale == 2 {
+                out.push(("board_screen_scale", "2".into()));
+            }
+            if self.screen_supply().is_some() {
+                out.push(("board_screen_supply", "gpio".into()));
+            }
             if let Some(kind) = self.backlight_kind()? {
                 out.push(("board_backlight", kind.into()));
             }
@@ -1175,6 +1226,9 @@ impl Board {
             if self.touch_bus().is_some() {
                 out.push(("board_touch_bus", "own".into()));
             }
+        }
+        if self.oled_bus().is_some() {
+            out.push(("board_screen_bus", "own".into()));
         }
         // the keys the UI reads: without a touch panel, or with it a knob and its push
         if (self.input.touch.is_none() && !self.input.keys.is_empty()) || self.input.knob.is_some() {
@@ -1417,6 +1471,31 @@ impl Board {
         u8::from(part.bus.is_some() && part.bus.as_ref() == self.aux_i2c())
     }
 
+    /// The named SoC line that supplies an e-paper.
+    fn screen_supply(&self) -> Option<&String> {
+        let s = self.screen.as_ref()?;
+        let part = self.part.get(&s.part)?;
+        epd_spec(&part.chip)?;
+        match &part.supply {
+            Some(LineRef::Named(n)) if self.line.get(n).is_some_and(|l| l.pin.is_some()) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// The OLED's I2C bus where it is alone on one that is not the board's.
+    fn oled_bus(&self) -> Option<&String> {
+        let s = self.screen.as_ref()?;
+        let part = self.part.get(&s.part)?;
+        if !matches!(part.chip.as_str(), "ssd1306" | "sh1106") {
+            return None;
+        }
+        part.bus.as_ref().filter(|b| {
+            Some(*b) != self.main_i2c()
+                && self.bus.get(*b).is_some_and(|b| b.kind == "i2c")
+                && self.part.values().filter(|p| p.bus.as_ref() == Some(*b)).count() == 1
+        })
+    }
+
     /// A SoC pin a part's line reference resolves to.
     fn soc_pin(&self, r: &LineRef) -> Option<u8> {
         match r {
@@ -1626,6 +1705,25 @@ impl Board {
                 let _ = writeln!(w, "/// The OLED: its controller, the glass, its set-up.\npub const OLED_ADDR: u8 = {addr:#04x};\npub const OLED: ssd1306::Panel = ssd1306::Panel {{ chip: ssd1306::Chip::{chip}, width: {gw}, height: {gh}, x_offset: {}, mirror_x: {}, mirror_y: {}, swap_xy: {}, contrast: {}, invert: {} }};\npub const OLED_SETUP: [u8; ssd1306::sequence_len(ssd1306::Chip::{chip})] = ssd1306::sequence(&OLED);",
                     s.offset[0], s.mirror_x, s.mirror_y, s.swap_xy, s.contrast, s.invert);
             }
+            if let Some(ctor) = epd_spec(&part.chip) {
+                let [gw, gh] = s.pixels.map(|v| v * s.scale);
+                let _ = writeln!(w, "/// The e-paper: its glass, the picture's turn on it, the controller's configuration (and the crash screen's: plain 1-bit).\npub const EPD_ROTATION: ssd16xx::Rotation = ssd16xx::Rotation::R{};\npub const EPD_GLASS: ssd16xx::Glass = ssd16xx::Glass::of_logical({gw}, {gh}, EPD_ROTATION);", s.rotation);
+                if ctor == "ssd2683" {
+                    let _ = writeln!(w, "pub const EPD_CONFIG: ssd16xx::ssd2683::Config = ssd16xx::ssd2683::Config {{ rotation: EPD_ROTATION, ..ssd16xx::ssd2683::Config::new(EPD_GLASS) }};\npub const EPD_CRASH: ssd16xx::ssd2683::Config = ssd16xx::ssd2683::Config {{ mono: ssd16xx::Mono::UI, ..EPD_CONFIG }};");
+                } else {
+                    let _ = writeln!(w, "pub const EPD_SPEC: ssd16xx::Spec = ssd16xx::Spec::{ctor}(EPD_GLASS);\npub const EPD_CONFIG: ssd16xx::PanelConfig = ssd16xx::PanelConfig {{ rotation: EPD_ROTATION, ..ssd16xx::PanelConfig::new(&EPD_SPEC) }};\npub const EPD_CRASH: ssd16xx::PanelConfig = ssd16xx::PanelConfig {{ mono: ssd16xx::Mono::UI, ..EPD_CONFIG }};");
+                }
+                if let Some(LineRef::Pin(b)) = &part.busy {
+                    let _ = writeln!(w, "pub const SCREEN_BUSY_PULL_UP: bool = {};", b.pull_up);
+                }
+                if let Some(n) = self.screen_supply() {
+                    let _ = writeln!(w, "/// The e-paper's supply: high = on.\npub const SCREEN_SUPPLY_HIGH: bool = {};", self.line[n].active_high());
+                }
+            }
+            if part.chip == "st7305" {
+                let _ = writeln!(w, "/// The reflective LCD: the glass as the board mounts it, its set-up.\npub const RLCD: st7305::Panel = st7305::Panel {{ width: {}, height: {}, col_offset: {}, row_offset: {}, swap_xy: {}, mirror_x: {}, mirror_y: {}, invert: {} }};\npub const RLCD_SETUP: [st7305::Cmd; st7305::SEQUENCE_LEN] = st7305::sequence(&RLCD);",
+                    s.pixels[0], s.pixels[1], s.offset[0], s.offset[1], s.swap_xy, s.mirror_x, s.mirror_y, s.invert);
+            }
             if let Some(table) = dcs_table(&part.chip) {
                 let mut madctl = Vec::new();
                 for (on, bit) in [
@@ -1770,6 +1868,9 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         }
         if let Some(b) = self.touch_bus() {
             let _ = writeln!(w, "/// The touch chip's own I2C bus.\npub const TOUCHBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
+        }
+        if let Some(b) = self.oled_bus() {
+            let _ = writeln!(w, "/// The OLED's own I2C bus.\npub const SCREENBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
         }
         if let Some(b) = self.main_i2c().filter(|b| *b != "i2c") {
             let _ = writeln!(w, "/// The board's I2C bus.\npub const I2C_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
@@ -2181,6 +2282,14 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
                     pins.push((format!("screen_{pin}"), g));
                 }
             }
+            for (pin, r) in [("reset", &part.reset), ("busy", &part.busy)] {
+                if let Some(LineRef::Pin(p)) = r {
+                    pins.push((format!("screen_{pin}"), p.pin));
+                }
+            }
+            if let Some(n) = self.screen_supply() {
+                pins.push(("screen_supply".into(), self.line[n].pin.unwrap()));
+            }
             if let Some(b) = &part.bus {
                 for (pin, gpio, _) in self.bus[b].pins() {
                     pins.push((format!("screen_{pin}"), gpio));
@@ -2465,6 +2574,8 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             _ => None,
         };
         out.push(("dsp_reset", dsp_reset));
+        // an e-paper's supply, on for good
+        out.push(("screen_supply", self.screen_supply()));
         Ok(out)
     }
 

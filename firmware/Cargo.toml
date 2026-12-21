@@ -148,6 +148,28 @@ board-respeaker-xvf = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up
 board-satellite1 = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
 # DOIT S3 AIBox: no screen, a plain LED (emulator-verified only)
 board-doit-aibox = ["chip-esp32s3", "audiokit/ram-hot"]
+# OLED boards, 128x64 and 128x32 (emulator-verified only)
+board-bread-s3-nt26 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-wk-s3-dev = ["chip-esp32s3", "audiokit/ram-hot"]
+board-hu-087 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-xzcube-0in96 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-qebabe-xiaoche = ["chip-esp32s3", "audiokit/ram-hot"]
+board-eda-robot-pro = ["chip-esp32s3", "audiokit/ram-hot"]
+board-minispk-0in96 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
+board-kevin-box-1 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-kevin-box-2 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Headless boards (emulator-verified only)
+board-korvo-1 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+board-atom-echos3r = ["chip-esp32s3", "audiokit/ram-hot"]
+board-dfrobot-ai-cam = ["chip-esp32s3", "audiokit/ram-hot"]
+board-eda-super-bear = ["chip-esp32s3", "audiokit/ram-hot"]
+board-esp32-s3-cam = ["chip-esp32s3", "audiokit/ram-hot"]
+# 1-bit glasses on the e-paper profile: the reflective LCD, SSD1677, SSD2683, the SSD1608 class
+# (emulator-verified only)
+board-rlcd-4in2 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-epaper-3in97 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-zectrix-note4 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
+board-maza-ai-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # LILYGO T-Circle-S3 V1.1 (ESP32-S3): round, a PDM microphone and an I2S amplifier.
 # Emulator-verified only.
 board-t-circle-s3-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
@@ -419,6 +441,7 @@ enumset = { version = "1", optional = true }
 halbus = { path = "../drivers/bus/halbus" }
 ssd16xx = { path = "../drivers/display/ssd16xx" }
 ssd1306 = { path = "../drivers/display/ssd1306" }
+st7305 = { path = "../drivers/display/st7305" }
 ws2812 = { path = "../drivers/led/ws2812" }
 es8311 = { path = "../drivers/audio/es8311" }
 es8156 = { path = "../drivers/audio/es8156" }

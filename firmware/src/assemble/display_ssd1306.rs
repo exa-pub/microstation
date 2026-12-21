@@ -1,5 +1,5 @@
-//! A monochrome OLED (SSD1306, SH1106) on the board's I2C bus as the station's `Display`, and
-//! the crash screen.
+//! A monochrome OLED (SSD1306, SH1106) on the board's I2C bus, or on one of its own, as the
+//! station's `Display`, and the crash screen.
 //!
 //! The RGB565 framebuffer is the picture; a flush turns the dirty area's bounding box into
 //! the controller's 1-bit pages (light = lit) and writes the pages it touches. The set-up runs
@@ -162,12 +162,12 @@ impl embedded_graphics_core::draw_target::DrawTarget for Bits {
 pub fn crash_screen(title: &str, text: &str) {
     use esp_hal::i2c::master::{Config, I2c};
     let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
-    let Ok(i2c) = I2c::new(desc::periph!(p, i2c), Config::default()) else {
+    let Ok(i2c) = I2c::new(desc::periph!(p, screen), Config::default()) else {
         return;
     };
     let i2c = i2c
-        .with_sda(desc::pin!(p, i2c_sda))
-        .with_scl(desc::pin!(p, i2c_scl));
+        .with_sda(desc::pin!(p, screen_sda))
+        .with_scl(desc::pin!(p, screen_scl));
     let mut oled = ssd1306::Oled::new(halbus::BlockingI2c(i2c), desc::OLED_ADDR, &desc::OLED);
     let mut bits = Bits([0; BITS]);
     crate::fb::draw_crash_text(&mut bits, title, text);

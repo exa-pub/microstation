@@ -1,0 +1,102 @@
+# MiniSpeaker 0.96": the 0.96" 128×64 SH1106 on I2C, an I2S microphone and amplifier, BOOT and the
+# volume keys, a battery on an ADC. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `minispeaker-0.96` (RealDeco's ESPHome configuration: the SH1106 rotated 180
+# degrees; a 132-column controller behind a 128-wide glass, 2 columns in). Emulator-verified only.
+# Not driven: the WS2812.
+
+[board]
+vendor = "Generic"
+verified = "emulator"
+title = "MiniSpeaker 0.96\""
+m5emu = "minispeaker-0.96"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 41, scl = 42 },
+  { id = "i2s_mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "i2s_spk", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 40 },
+  { id = "vol-", pin = 39 },
+]
+strip = [
+  { id = "led", pin = 48, leds = 1 },
+]
+battery = { pin = 1, ratio = 0.5 }
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s_spk"
+dout = 7
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s_mic"
+din = 6
+
+[[wiring.part]]
+id = "oled"
+chip = "sh1106"
+bus = "i2c"
+address = 0x3c
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "minispk-0in96"
+name = "MiniSpeaker 0.96 OLED"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+battery = "adc"
+
+# Rotated 180 degrees: both mirrors.
+[station.screen]
+part = "oled"
+pixels = [128, 64]
+color = "mono"
+refresh = "fast"
+offset = [2, 0]
+mirror_x = true
+mirror_y = true
+
+# BOOT, then the volume keys: next, select, back.
+[station.input]
+keys = ["boot", "vol+", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# Bread Compact LCD's levels (an I2S MEMS microphone and amplifier), not measured.
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

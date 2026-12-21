@@ -18,7 +18,7 @@ use uikit::canvas::{Canvas, Surface, Target, TextRun};
 use uikit::*;
 use uimodel::TalkModel as Talk;
 use uimodel::*;
-use ui_epaper::{Ask, Call, Paper, Screen, SIZE};
+use ui_epaper::{Ask, Call, Glass, Paper, Screen, Square};
 
 /// An RGB565 framebuffer.
 pub struct Fb {
@@ -879,8 +879,13 @@ scenes! {
 
 /// Render a scene: the frontend's frame, then a sample app where an app owns pixels.
 pub fn render(scene: &Scene) -> Fb {
-    let p = (scene.build)();
-    let mut fb = Fb::new(SIZE as usize, SIZE as usize);
+    render_on::<Square>(scene)
+}
+
+/// Render a scene on glass `G`.
+pub fn render_on<G: Glass>(scene: &Scene) -> Fb {
+    let p = (scene.build)().into_glass::<G>();
+    let mut fb = Fb::new(G::W as usize, G::H as usize);
     p.render(&mut fb).unwrap();
     if let Some(r) = p.app_area() {
         sample_app(&mut fb, r, p.data.home.app.is_some());

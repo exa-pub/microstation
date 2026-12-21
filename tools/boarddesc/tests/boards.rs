@@ -40,12 +40,14 @@ fn every_board_reads_and_writes_out() {
             "atk-s3-box0",
             "atk-s3-box2",
             "atk-s3-box3",
+            "atom-echos3r",
             "atoms3r-cam-echo",
             "atoms3r-echo",
             "atoms3r-m12-echo",
             "atoms3r-pyramid",
             "box-lite",
             "bread-s3-lcd",
+            "bread-s3-nt26",
             "bread-s3-oled32",
             "bread-s3-oled64",
             "bread-s3cam",
@@ -64,11 +66,15 @@ fn every_board_reads_and_writes_out() {
             "cores3-se",
             "cyber-vocat-v20",
             "cyber-vocat-v21",
+            "dfrobot-ai-cam",
             "doit-aibox",
             "du-chatx",
+            "eda-robot-pro",
+            "eda-super-bear",
             "eda-tv-pro",
             "electron-bot",
             "epaper-1in54-v2",
+            "epaper-3in97",
             "es3c28p",
             "es3c35p",
             "es3c40p",
@@ -77,10 +83,15 @@ fn every_board_reads_and_writes_out() {
             "esp-vocat-v12",
             "esp32-s3-box",
             "esp32-s3-box-3",
+            "esp32-s3-cam",
             "genjutech-1in54",
+            "hu-087",
             "jc3636k718c",
             "jiuchuan-s3",
+            "kevin-box-1",
+            "kevin-box-2",
             "kevin-sp-v4",
+            "korvo-1",
             "korvo-2",
             "lc-s3-1in54",
             "lcd-0in85",
@@ -91,6 +102,8 @@ fn every_board_reads_and_writes_out() {
             "magiclick-2p4",
             "magiclick-2p5",
             "magiclick-2p5a1",
+            "maza-ai-s3",
+            "minispk-0in96",
             "minsi-k08-dual",
             "movecall-cuican",
             "movecall-moji",
@@ -98,8 +111,10 @@ fn every_board_reads_and_writes_out() {
             "nulllab-vox-v3",
             "otto-robot",
             "p4-func-ev-v16",
+            "qebabe-xiaoche",
             "respeaker-lite",
             "respeaker-xvf",
+            "rlcd-4in2",
             "rymcu-bigsmart",
             "s3-audio-board",
             "s3-box-3-tt21100",
@@ -130,15 +145,18 @@ fn every_board_reads_and_writes_out() {
             "touch-lcd-7c",
             "unihiker-k10",
             "voice-pe",
+            "wk-s3-dev",
             "xingzhi-abs-2in0",
             "xingzhi-metal",
             "xzcube-0in85",
+            "xzcube-0in96",
             "xzcube-1in54",
             "xzvn-2in4-ml307",
             "xzvn-dtd",
             "xzvn-nvt",
             "yunliao-s3",
             "yuying-313lcd",
+            "zectrix-note4",
             "zhengchen-1in54",
             "zhengchen-cam",
         ]
@@ -800,4 +818,45 @@ fn voice_dsp_boards() {
     // a DSP is the microphone too, and cancels the echo
     let t = text("respeaker-lite");
     assert!(Board::parse(&t.replace("echo_ref = \"dsp\"", "echo_ref = \"none\"")).is_err());
+}
+
+#[test]
+fn an_oled_on_a_bus_of_its_own() {
+    let b = board("kevin-box-1");
+    let cfgs = b.cfgs().unwrap();
+    assert!(cfgs.contains(&("board_screen_bus", "own".into())));
+    assert!(b.firmware().unwrap().contains("pub const SCREENBUS_KHZ: u32 = 400;"));
+    // a second part on the OLED's bus is refused
+    let t = text("kevin-box-1").replace(
+        "id = \"adc\"\nchip = \"es7210\"\nbus = \"i2c\"",
+        "id = \"adc\"\nchip = \"es7210\"\nbus = \"oled\"",
+    );
+    assert!(Board::parse(&t).unwrap_err().contains("own bus holds only it"));
+}
+
+#[test]
+fn the_mono_glasses_take_the_e_paper_profile() {
+    for (id, display) in [
+        ("epaper-1in54-v2", "ssd16xx"),
+        ("epaper-3in97", "ssd16xx"),
+        ("maza-ai-s3", "ssd16xx"),
+        ("zectrix-note4", "ssd2683"),
+        ("rlcd-4in2", "st7305"),
+    ] {
+        let b = board(id);
+        assert_eq!(b.ui_profile().unwrap(), "epaper", "{id}");
+        assert!(b.cfgs().unwrap().contains(&("board_display", display.into())), "{id}");
+    }
+    // the picture, turned and scaled onto the glass
+    let fw = board("maza-ai-s3").firmware().unwrap();
+    assert!(fw.contains("Rotation::R270") && fw.contains("Spec::ssd1608(EPD_GLASS)"), "{fw}");
+    let fw = board("epaper-3in97").firmware().unwrap();
+    assert!(fw.contains("Glass::of_logical(800, 480, EPD_ROTATION)"), "{fw}");
+    assert!(board("epaper-3in97").cfgs().unwrap().contains(&("board_screen_scale", "2".into())));
+    assert!(board("epaper-1in54-v2").cfgs().unwrap().contains(&("board_screen_supply", "gpio".into())));
+    // rotation and scale are an e-paper's only
+    let t = text("kevin-box-1").replace("pixels = [128, 64]", "pixels = [128, 64]\nscale = 2");
+    assert!(Board::parse(&t).unwrap_err().contains("an e-paper's"));
+    let t = text("maza-ai-s3").replace("rotation = 270", "rotation = 45");
+    assert!(Board::parse(&t).is_err());
 }
