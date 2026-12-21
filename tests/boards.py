@@ -53,8 +53,7 @@ def build(id, soc):
     env = dict(os.environ, OUT=os.path.join(OUT, f"{id}.bin"))
     env.setdefault("CARGO_TARGET_DIR", os.path.join(OUT, f"fw-{soc}"))
     t0 = time.time()
-    # (the P4's bring-up image: the console's probes; the bench is the other chips' radio's)
-    extra = ["--features", "console-probe" if soc == "esp32p4" else "bringup"]
+    extra = ["--features", "bringup"]
     subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id] + extra,
                    env=env, check=True, stdout=subprocess.DEVNULL)
     return time.time() - t0
@@ -106,8 +105,8 @@ def run(id, image):
     out += [f"  note: {n}" for n in notes]
     errs += [f"wiring: {x}" for x in diffs]
     w, h = screen["pixels"] if screen else (0, 0)
-    # the console's lines: m5emu's `serial` is an S3's USB port (and the ESP32's UART0)
-    ser = "uart0" if soc == "esp32s3" and st.get("console") == "uart" else "serial"
+    # the console's lines: m5emu's `serial` is an S3's or a P4's USB port (and the ESP32's UART0)
+    ser = "uart0" if soc in ("esp32s3", "esp32p4") and st.get("console") == "uart" else "serial"
     # the first recording starts the codec (whose start is muted for its settling), the second
     # runs on it: 1 kHz at -26 dBFS for the microphones meanwhile
     script = [f"{MIC_AT} {ser} mic 300", f"{MIC_AT + 0.05} {ser} mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
@@ -233,18 +232,16 @@ def run(id, image):
                 errs.append("the co-processor did not come up")
         else:
             out.append(f"co-processor: no image ({cp_image}): not run")
-    # ---- I2C: every part with an address on an I2C bus answered (the P4's station drives none
-    # of its parts yet)
-    bare = soc == "esp32p4"
+    # ---- I2C: every part with an address on an I2C bus answered
     i2c = {bus["id"] for bus in b.get("wiring", {}).get("bus", []) if bus.get("kind") == "i2c"}
-    want = {v["address"] for v in parts.values() if v.get("bus") in i2c and "address" in v and not bare}
+    want = {v["address"] for v in parts.values() if v.get("bus") in i2c and "address" in v}
     # (`--debug i2c`: every start condition; an address nobody holds is "(no device)")
     acked = {int(a, 16) for a in re.findall(r"\[i2c\] start addr 0x([0-9a-f]{2}) [RW] \(pins", report)}
     missing = sorted(want - acked)
     out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
     # (an IMU, a current monitor, a fuel gauge, a charger, a sensor, a camera, an RTC or a
     # co-processor the station never reads may stay silent)
-    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030", "stm8") and "address" in v}
+    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030", "stm8", "lsm6ds3tr_c", "ina226", "sc2336") and "address" in v}
     if set(missing) - quiet:
         errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
     # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later

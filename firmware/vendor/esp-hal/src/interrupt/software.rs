@@ -104,10 +104,35 @@ impl<'d, const NUM: u8> SoftwareInterrupt<'d, NUM> {
             _ => {
                 crate::interrupt::free(|| {
                     reg.write(|w| w.cpu_intr().set_bit());
-                    // Wait for the interrupt to actually take effect.
-                    while !self.is_pending() {}
+                    // Wait for the interrupt to actually take effect, if it is this core's:
+                    // another core may take and clear its own before this one sees it pending,
+                    // and this core would wait for ever.
+                    if self.is_local() {
+                        while !self.is_pending() {}
+                    }
                 });
             }
+        }
+    }
+
+    /// The interrupt is mapped to the current core.
+    #[cfg(riscv)]
+    fn is_local(&self) -> bool {
+        cfg_select! {
+            multi_core => {
+                let interrupt;
+                for_each_sw_interrupt! {
+                    (all $( ($n:literal, $interrupt_name:ident, $f:ident) ),*) => {
+                        interrupt = match NUM {
+                            $($n => Interrupt::$interrupt_name,)*
+                            _ => unreachable!(),
+                        };
+                    };
+                }
+                crate::interrupt::mapped_to_raw(crate::system::Cpu::current(), interrupt as u32)
+                    .is_some()
+            }
+            _ => true,
         }
     }
 

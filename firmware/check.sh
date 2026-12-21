@@ -6,8 +6,7 @@
 #   ./check.sh              # every board under boards/
 #   ./check.sh core2-v11    # some of them
 #
-# Each board in its production configuration and with the bring-up console (the P4: the
-# console's probes; the bench is the other chips' radio's); the Core2 v1.3 in
+# Each board in its production configuration and with the bring-up console; the Core2 v1.3 in
 # cargo's default target directory, the others in one directory per chip
 # (target/check-<chip>), as their checks share every crate but the firmware. Nothing is linked:
 # that the images fit (code region, slot) is the CI's check (.github/workflows/boards.yml).
@@ -20,7 +19,7 @@ for id in $BOARDS; do
     soc=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "../boards/$id/board.toml")
     target=xtensa-$soc-none-elf
     bringup=",bringup"
-    [ "$soc" = esp32p4 ] && target=riscv32imafc-unknown-none-elf bringup=",console-probe"
+    [ "$soc" = esp32p4 ] && target=riscv32imafc-unknown-none-elf
     for extra in "" "$bringup"; do
         echo "== check: $id${extra:+, bring-up}"
         if [ "$id" = core2-v13 ]; then

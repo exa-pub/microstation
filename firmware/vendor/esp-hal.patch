@@ -103,6 +103,167 @@
  
              Poll::Ready(result)
          }
+--- a/esp-hal/src/interrupt/software.rs
++++ b/esp-hal/src/interrupt/software.rs
+@@ -104,13 +104,38 @@
+             _ => {
+                 crate::interrupt::free(|| {
+                     reg.write(|w| w.cpu_intr().set_bit());
+-                    // Wait for the interrupt to actually take effect.
+-                    while !self.is_pending() {}
++                    // Wait for the interrupt to actually take effect, if it is this core's:
++                    // another core may take and clear its own before this one sees it pending,
++                    // and this core would wait for ever.
++                    if self.is_local() {
++                        while !self.is_pending() {}
++                    }
+                 });
+             }
+         }
+     }
+ 
++    /// The interrupt is mapped to the current core.
++    #[cfg(riscv)]
++    fn is_local(&self) -> bool {
++        cfg_select! {
++            multi_core => {
++                let interrupt;
++                for_each_sw_interrupt! {
++                    (all $( ($n:literal, $interrupt_name:ident, $f:ident) ),*) => {
++                        interrupt = match NUM {
++                            $($n => Interrupt::$interrupt_name,)*
++                            _ => unreachable!(),
++                        };
++                    };
++                }
++                crate::interrupt::mapped_to_raw(crate::system::Cpu::current(), interrupt as u32)
++                    .is_some()
++            }
++            _ => true,
++        }
++    }
++
+     #[cfg(riscv)]
+     fn is_pending(&self) -> bool {
+         let interrupt;
+--- a/esp-hal/src/mipi_dsi/dpi.rs
++++ b/esp-hal/src/mipi_dsi/dpi.rs
+@@ -31,10 +31,12 @@
+ static VDMA_ISR_CHANNEL: atomic::AtomicU8 = atomic::AtomicU8::new(0);
+ 
+ const MAX_FBS: usize = 3;
+-/// LLIs in the circular DMA ring.  The ISR re-arms each one immediately after
+-/// the DMA consumes it, so the ring never suspends regardless of ring depth.
+-/// Two is sufficient; keeping it small reduces ISR overhead.
+-const NUM_LLIS: usize = 2;
++/// One LLI, the whole frame, marked last: the channel stops after each frame
++/// and the transfer-done ISR re-arms it and enables the channel again, as
++/// ESP-IDF's DPI panel does (`mipi_dsi_dma_trans_done_cb`). The LLIs ask for
++/// no block interrupts, so a ring re-armed on them would stop after its first
++/// pass.
++const NUM_LLIS: usize = 1;
+ const DMA_BURST_LEN: u32 = 256;
+ const FIFO_EMPTY_THRESHOLD: u32 = 1024 - DMA_BURST_LEN;
+ 
+@@ -133,17 +135,16 @@
+ 
+ // ── VDMA block-done ISR ───────────────────────────────────────────────────────
+ 
+-/// Fired by the DW-GDMA at the end of every frame block transfer.
++/// Fired by the DW-GDMA at the end of every frame (the transfer's end).
+ ///
+ /// Re-arms the LLI that the DMA just consumed (sets `LLI_VALID = 1` and
+-/// flushes the cache line to SRAM) so the DMA can use it again when the ring
+-/// comes back around.  This keeps the channel running indefinitely without
+-/// software ever needing to restart it.
++/// flushes the cache line to SRAM), points the channel at it and enables the
++/// channel again for the next frame.
+ #[crate::ram]
+ #[crate::handler]
+ fn vdma_block_done_isr() {
+-    let channel_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed) as usize;
+-    let ch = VDMA::regs().ch(channel_id);
++    let channel_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed);
++    let ch = VDMA::regs().ch(channel_id as usize);
+     ch.intclear0().write(|w| unsafe { w.bits(0xFFFFFFFF) });
+ 
+     LLI_STORAGE.with(|storage| {
+@@ -153,6 +154,7 @@
+         }
+ 
+         storage.writeback();
++        VdmaChannel::restart(channel_id, &storage[0]);
+     });
+ }
+ 
+@@ -399,15 +401,15 @@
+             VdmaChannel::new(vdma_channel_id).start(&storage[0]);
+         });
+ 
+-        // ── VDMA block-done interrupt ──────────────────────────────────────
+-        // Enable the block-transfer-done signal so the ISR fires after every
+-        // frame block and re-arms the consumed LLI.
++        // ── VDMA transfer-done interrupt ───────────────────────────────────
++        // Enable the transfer-done signal so the ISR fires after every frame,
++        // re-arms the LLI and starts the next one.
+         {
+             let ch = VDMA::regs().ch(vdma_channel_id as usize);
+             ch.intstatus_enable0()
+-                .write(|w| w.ch1_enable_block_tfr_done_intstat().set_bit());
++                .write(|w| w.ch1_enable_dma_tfr_done_intstat().set_bit());
+             ch.intsignal_enable0()
+-                .write(|w| w.ch1_enable_block_tfr_done_intsignal().set_bit());
++                .write(|w| w.ch1_enable_dma_tfr_done_intsignal().set_bit());
+         }
+         interrupt::bind_handler(Interrupt::DMA, vdma_block_done_isr);
+ 
+--- a/esp-hal/src/mipi_dsi/vdma.rs
++++ b/esp-hal/src/mipi_dsi/vdma.rs
+@@ -44,6 +44,7 @@
+ const CTRL_HI_BASE: u32 = (1 << 6) | (16 << 7) | (1 << 15) | (16 << 16);
+ 
+ const LLI_VALID: u32 = 1 << 31;
++const LLI_LAST: u32 = 1 << 30;
+ 
+ /// One VDMA link-list item (LLI).
+ #[repr(C)]
+@@ -96,7 +97,7 @@
+     pub(super) fn configure(&self, src_addr: u32, fb_size: usize, next: *const VdmaLinkItem) {
+         debug_assert!(fb_size.is_multiple_of(8), "fb_size must be a multiple of 8");
+         let block_ts = (fb_size / 8) as u32 - 1;
+-        let ctrl_hi = CTRL_HI_BASE | LLI_VALID; // no LLI_LAST → loop forever
++        let ctrl_hi = CTRL_HI_BASE | LLI_VALID | LLI_LAST; // one frame, then the ISR restarts
+         self.sar_lo.set(src_addr);
+         self.sar_hi.set(0);
+         self.dar_lo.set(DSI_BRG_MEM_BASE);
+@@ -134,7 +135,7 @@
+     /// **just-consumed** LLI from the ping-pong pair while the DMA is busy
+     /// with the other one.
+     pub(super) fn rearm(&self) {
+-        self.ctrl_hi.set(CTRL_HI_BASE | LLI_VALID);
++        self.ctrl_hi.set(CTRL_HI_BASE | LLI_VALID | LLI_LAST);
+     }
+ }
+ 
+@@ -195,6 +196,18 @@
+         self.ch_enable(true);
+     }
+ 
++    /// Points channel `channel_id` at `item` again and enables it (the next
++    /// frame; from the transfer-done ISR).
++    pub(super) fn restart(channel_id: u8, item: &VdmaLinkItem) {
++        let addr = item as *const VdmaLinkItem as u32;
++        let ch = VDMA::regs().ch(channel_id as usize);
++        ch.llp0()
++            .write(|w| unsafe { w.ch1_lms().bit(PORT_MEMORY != 0).ch1_loc0().bits(addr >> 6) });
++        unsafe { ch.llp1().write_with_zero(|w| w) };
++        let val: u32 = 0x0101 << channel_id;
++        unsafe { VDMA::regs().chen0().write(|w| w.bits(val)) };
++    }
++
+     fn ch_enable(&self, en: bool) {
+         let shift = self.channel_id;
+         let val: u32 = if en {
 --- a/esp-hal/src/psram/esp32.rs
 +++ b/esp-hal/src/psram/esp32.rs
 @@ -57,6 +57,23 @@

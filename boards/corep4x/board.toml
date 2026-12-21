@@ -1,0 +1,183 @@
+# M5Stack CoreP4X (ESP32-P4 v3, M5Stamp-P4X): the ST7102 480 x 480 on MIPI-DSI, a CST3530,
+# ES8311 + ES7210 (the ES8311's output on MIC3: the echo reference), an AW8737A, the M5PM1 and
+# the M5IOE1 that switches the panel, the touch, the codecs and dims the backlight; its WiFi the
+# ESP32-C6 on SDIO slot 1. Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `corep4x`; the expander's pins, the panel's table, stream and lanes: xiaozhi-esp32 2aadcead
+# `m5stack/corep4x`. Emulator-verified only.
+
+[board]
+vendor = "M5Stack"
+title = "CoreP4X"
+m5emu = "corep4x"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32p4"
+package = "ESP32-P4X (P4NRW32X, M5Stamp-P4X)"
+flash_mb = 16
+psram_mb = 32
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 11, scl = 9 },
+  { id = "dsi", kind = "dsi" },
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 6, ws = 4, dout = 3, din = 5 },
+  { id = "sd", kind = "sdmmc", clk = 10, cmd = 7, data = [8, 255, 255, 50] },
+  # the ESP32-C6's SDIO on pins 43..48 (m5emu's description; the order of the six a guess: only
+  # hardware tells)
+  { id = "wifi", kind = "sdmmc", clk = 43, cmd = 44, data = [45, 46, 47, 48] },
+]
+key = [
+  { id = "boot", pin = 35 },
+]
+coprocessor = { soc = "esp32c6", enable = 42, sdio_slot = 1, flash_mb = 4 }
+
+# the M5IOE1's IO1 (p0) the codecs' power, IO3 (p2) the AW8737A, IO8 (p7) the touch reset,
+# IO9 (PWM1) the backlight, IO10 (p9) the panel's power, IO11 (p10) its reset (xiaozhi's
+# `IOE1_PIN_*`)
+[wiring.lines]
+audio = "ioe.p0"
+amp_enable = "ioe.p2"
+speaker = { all = ["audio", "amp_enable"] }
+tp_reset = { from = "ioe.p7", active = "low" }
+backlight = "ioe.pwm1"
+lcd_power = "ioe.p9"
+lcd_reset = { from = "ioe.p10", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "audio"
+i2s = "i2s"
+dout = 3
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "audio"
+i2s = "i2s"
+din = 5
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "touch"
+chip = "cst3530"
+bus = "i2c"
+address = 0x1a
+int = 1
+reset = "tp_reset"
+
+[[wiring.part]]
+id = "ioe"
+chip = "m5ioe1"
+bus = "i2c"
+address = 0x4f
+
+[[wiring.part]]
+id = "pm"
+chip = "m5pm1"
+bus = "i2c"
+address = 0x6e
+
+[[wiring.part]]
+id = "imu"
+chip = "lsm6ds3tr_c"
+bus = "i2c"
+address = 0x6a
+
+[[wiring.part]]
+id = "rtc"
+chip = "rx8130ce"
+bus = "i2c"
+address = 0x32
+
+[[wiring.part]]
+id = "amp"
+chip = "aw8737a"
+supply = "audio"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7102"
+bus = "dsi"
+supply = "lcd_power"
+reset = "lcd_reset"
+backlight = "backlight"
+
+[[wiring.part]]
+id = "card"
+chip = "sdcard"
+bus = "sd"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "corep4x"
+name = "M5Stack CoreP4X"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+# (the M5PM1 and the M5IOE1 run at 100 kHz)
+[station.bus]
+i2c = { khz = 100 }
+
+[station.power]
+pmic = "pm"
+keep_on = ["dcdc", "ldo"]
+battery = "pmic"
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_power", on = true },
+  { line = "lcd_reset", on = true },
+  { line = "tp_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "tp_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [480, 480]
+color = "rgb565"
+refresh = "fast"
+lane_mbps = 600
+
+[station.input]
+touch = "touch"
+keys = []
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board (the BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

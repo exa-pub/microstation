@@ -16,6 +16,11 @@
 - S3 GDMA `black_box` around `INFO`: works around an Xtensa back-end crash of rustc 1.97.
 - ESP32 `irom_seg` up to 0x40400000, as ESP-IDF maps it (3 MB left the bring-up image no room).
 - ESP32-P4 code window (`ROM`) 6 MB, the P4's OTA slot (4 MB left no room for large screens).
+- P4 MIPI-DSI video: one DMA transfer per frame, restarted when it is done, as ESP-IDF does (the
+  ring of two descriptors stopped after a frame; [dsi-panels.md](dsi-panels.md)).
+- RISC-V `SoftwareInterrupt::raise` waits for its interrupt only on the core it is mapped to:
+  the P4's other core takes and clears its own first, and the raiser waited for ever (both
+  cores hung at the first wake across them).
 - P4 `TrngSource` (the SAR ADC as entropy) from esp-hal 1.3.0, and the RNG read from v3's
   `LP_TRNG`: the P4 has no radio to make its numbers random ([esp-hosted.md](esp-hosted.md)).
 - A DMA receive stream read on in its last descriptor from where the last read stopped

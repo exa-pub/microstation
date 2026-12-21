@@ -127,6 +127,16 @@ impl Touch {
             ),
             Err(e) => log::warn!("touch: no CST92xx at {TOUCH_ADDR:#04x}: {e:?}"),
         }
+        #[cfg(board_touch = "cst3530")]
+        {
+            let mut bus = self.bus.lock().await;
+            if let Err(e) = cst3530::Cst3530::new(Locked(&mut bus), TOUCH_ADDR)
+                .start()
+                .await
+            {
+                log::warn!("touch: no CST3530 at {TOUCH_ADDR:#04x}: {e:?}");
+            }
+        }
         #[cfg(board_touch = "st77922")]
         {
             let mut bus = self.bus.lock().await;
@@ -190,6 +200,9 @@ impl Touch {
             // (one point is enough: the first record)
             #[cfg(board_touch = "st77922")]
             let r = first(&st77922::St77922::new(i2c, TOUCH_ADDR).read().await.ok()?);
+            // (nothing new, or a frame with a bad checksum: keep the last)
+            #[cfg(board_touch = "cst3530")]
+            let r = first(&cst3530::Cst3530::new(i2c, TOUCH_ADDR).read().await.ok()??);
             #[cfg(board_touch = "cst92xx")]
             let r = {
                 drop(bus);

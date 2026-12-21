@@ -7,6 +7,23 @@
 //! opened by the board (`mem::set_app_half`); a board that does not (the S3: one mapping)
 //! has one PSRAM heap, with no code of its own.
 
+/// The core's cycle counter (bring-up measurements).
+#[cfg(feature = "bringup")]
+#[inline(always)]
+pub fn cycles() -> u32 {
+    let c: u32;
+    // SAFETY: reads the core's cycle counter
+    #[cfg(target_arch = "xtensa")]
+    unsafe {
+        core::arch::asm!("rsr.ccount {0}", out(reg) c, options(nomem, nostack))
+    };
+    #[cfg(target_arch = "riscv32")]
+    unsafe {
+        core::arch::asm!("csrr {0}, mcycle", out(reg) c, options(nomem, nostack))
+    };
+    c
+}
+
 /// The ESP32 rev3 cache live-lock erratum: a periodic interrupt on each core.
 #[cfg(feature = "chip-esp32")]
 pub mod kick;

@@ -360,6 +360,8 @@ pub struct ScreenFile {
     pub timing: Option<String>,
     pub colmod: Option<u8>,
     pub bounce_lines: Option<u16>,
+    /// A MIPI-DSI panel's lane bit rate, Mbps (its table and timing name `dsi_panel`'s).
+    pub lane_mbps: Option<u16>,
     /// An OLED's contrast (81h; default 127).
     pub contrast: Option<u8>,
     /// An e-paper's picture on the glass: 0, 90, 180 or 270 (a quarter turn counter-clockwise).
@@ -806,7 +808,9 @@ impl File {
                     }
                 })
             };
-            let rgb = p.chip.as_deref().and_then(crate::rgb_chip).is_some();
+            // (an ST7701S on a DSI bus is a MIPI-DSI panel, not an RGB one)
+            let on_dsi = p.bus.as_ref().is_some_and(|b| bus.get(b).is_some_and(|b| b.kind == "dsi"));
+            let rgb = p.chip.as_deref().and_then(crate::rgb_chip).is_some() && !on_dsi;
             let cs = match &p.cs {
                 // (an RGB panel's chip select is a line of its set-up bus)
                 _ if rgb => None,
@@ -1005,6 +1009,7 @@ impl File {
                     timing: s.timing.clone(),
                     colmod: s.colmod.unwrap_or(16),
                     bounce_lines: s.bounce_lines.unwrap_or(10),
+                    lane_mbps: s.lane_mbps,
                     setup,
                     contrast: s.contrast.unwrap_or(127),
                     rotation: s.rotation,

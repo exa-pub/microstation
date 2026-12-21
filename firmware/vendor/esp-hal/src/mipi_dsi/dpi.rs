@@ -31,10 +31,12 @@ use crate::{
 static VDMA_ISR_CHANNEL: atomic::AtomicU8 = atomic::AtomicU8::new(0);
 
 const MAX_FBS: usize = 3;
-/// LLIs in the circular DMA ring.  The ISR re-arms each one immediately after
-/// the DMA consumes it, so the ring never suspends regardless of ring depth.
-/// Two is sufficient; keeping it small reduces ISR overhead.
-const NUM_LLIS: usize = 2;
+/// One LLI, the whole frame, marked last: the channel stops after each frame
+/// and the transfer-done ISR re-arms it and enables the channel again, as
+/// ESP-IDF's DPI panel does (`mipi_dsi_dma_trans_done_cb`). The LLIs ask for
+/// no block interrupts, so a ring re-armed on them would stop after its first
+/// pass.
+const NUM_LLIS: usize = 1;
 const DMA_BURST_LEN: u32 = 256;
 const FIFO_EMPTY_THRESHOLD: u32 = 1024 - DMA_BURST_LEN;
 
@@ -133,17 +135,16 @@ pub struct DpiConfig {
 
 // ── VDMA block-done ISR ───────────────────────────────────────────────────────
 
-/// Fired by the DW-GDMA at the end of every frame block transfer.
+/// Fired by the DW-GDMA at the end of every frame (the transfer's end).
 ///
 /// Re-arms the LLI that the DMA just consumed (sets `LLI_VALID = 1` and
-/// flushes the cache line to SRAM) so the DMA can use it again when the ring
-/// comes back around.  This keeps the channel running indefinitely without
-/// software ever needing to restart it.
+/// flushes the cache line to SRAM), points the channel at it and enables the
+/// channel again for the next frame.
 #[crate::ram]
 #[crate::handler]
 fn vdma_block_done_isr() {
-    let channel_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed) as usize;
-    let ch = VDMA::regs().ch(channel_id);
+    let channel_id = VDMA_ISR_CHANNEL.load(atomic::Ordering::Relaxed);
+    let ch = VDMA::regs().ch(channel_id as usize);
     ch.intclear0().write(|w| unsafe { w.bits(0xFFFFFFFF) });
 
     LLI_STORAGE.with(|storage| {
@@ -153,6 +154,7 @@ fn vdma_block_done_isr() {
         }
 
         storage.writeback();
+        VdmaChannel::restart(channel_id, &storage[0]);
     });
 }
 
@@ -399,15 +401,15 @@ impl<'d> DsiDpi<'d> {
             VdmaChannel::new(vdma_channel_id).start(&storage[0]);
         });
 
-        // ── VDMA block-done interrupt ──────────────────────────────────────
-        // Enable the block-transfer-done signal so the ISR fires after every
-        // frame block and re-arms the consumed LLI.
+        // ── VDMA transfer-done interrupt ───────────────────────────────────
+        // Enable the transfer-done signal so the ISR fires after every frame,
+        // re-arms the LLI and starts the next one.
         {
             let ch = VDMA::regs().ch(vdma_channel_id as usize);
             ch.intstatus_enable0()
-                .write(|w| w.ch1_enable_block_tfr_done_intstat().set_bit());
+                .write(|w| w.ch1_enable_dma_tfr_done_intstat().set_bit());
             ch.intsignal_enable0()
-                .write(|w| w.ch1_enable_block_tfr_done_intsignal().set_bit());
+                .write(|w| w.ch1_enable_dma_tfr_done_intsignal().set_bit());
         }
         interrupt::bind_handler(Interrupt::DMA, vdma_block_done_isr);
 

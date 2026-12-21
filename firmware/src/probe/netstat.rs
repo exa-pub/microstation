@@ -112,12 +112,7 @@ pub async fn write(sock: &mut Socket, buf: &[u8]) -> Result<usize, Error> {
     done
 }
 
-fn cycles() -> u32 {
-    let count: u32;
-    // SAFETY: reads the core's cycle counter
-    unsafe { core::arch::asm!("rsr.ccount {0}", out(reg) count, options(nomem, nostack)) };
-    count
-}
+use crate::chip::cycles;
 
 fn core() -> usize {
     esp_hal::system::Cpu::current() as usize

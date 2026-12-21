@@ -35,6 +35,7 @@ DRIVER_CHIPS = {
                 "nv3023", "nv3030b", "jd9853", "gc9a01", "gc9d01n"],
     "dcs-qspi": ["st77916", "co5300", "sh8601", "spd2010", "axs15231b", "st77922"],
     "rgb-panel": ["st7701s", "gc9503", "st7262"],
+    "dsi-panel": ["ek79007", "ili9881c", "jd9365", "st7701s", "st7701", "hx8394", "st7102"],
     "xmos": ["xu316", "xvf3800"],
     "tlv320aic3x": ["tlv320aic3204", "tlv320aic3104"],
     "ssd16xx": ["ssd1681", "ssd1677", "ssd1608", "ssd16xx", "ssd2683"],

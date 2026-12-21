@@ -2003,11 +2003,7 @@ fn aecbench(blocks: u32, psram: bool) {
     };
     let internal = crate::mem::is_internal(storage.as_ptr());
     let mut aec = Aec::new(cfg, storage);
-    let cycles = || {
-        let c: u32;
-        unsafe { core::arch::asm!("rsr.ccount {0}", out(reg) c) };
-        c
-    };
+    let cycles = crate::chip::cycles;
     let mut seed = 0x1234_5678u32;
     let mut rnd = || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);

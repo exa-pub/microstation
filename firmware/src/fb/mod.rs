@@ -1,5 +1,5 @@
 //! The logical framebuffer every board draws into: RGB565, stored in the panel's wire order
-//! (big-endian; an RGB panel's little-endian, as LCD_CAM sends it) so that a flush is a plain
+//! (big-endian; an RGB or DSI panel's little-endian, as LCD_CAM and the DSI bridge read it) so that a flush is a plain
 //! copy. It lives wherever the allocator puts it
 //! (PSRAM) and is the single source of truth for the picture (UI, later apps and screenshots).
 //!
@@ -25,7 +25,7 @@ use embedded_graphics_core::{
 /// A pixel in the panel's wire order (an RGB panel's stream takes the low byte first).
 #[inline(always)]
 pub const fn wire(v: u16) -> [u8; 2] {
-    if cfg!(board_display = "rgb") {
+    if cfg!(any(board_display = "rgb", board_display = "dsi")) {
         v.to_le_bytes()
     } else {
         v.to_be_bytes()
@@ -35,7 +35,7 @@ pub const fn wire(v: u16) -> [u8; 2] {
 /// A pixel from the panel's wire order.
 #[inline(always)]
 pub const fn from_wire(b: [u8; 2]) -> u16 {
-    if cfg!(board_display = "rgb") {
+    if cfg!(any(board_display = "rgb", board_display = "dsi")) {
         u16::from_le_bytes(b)
     } else {
         u16::from_be_bytes(b)

@@ -1,0 +1,13 @@
+[package]
+name = "cst3530"
+version = "0.1.0"
+edition = "2021"
+description = "Hynitron CST3530 touch controller over I2C: 32-bit command words, the checksummed report and its clear, sleep; no_std, embedded-hal 1.0"
+license = "MIT"
+
+[dependencies]
+embedded-hal-async = "1.0"
+touchpoints = { path = "../touchpoints" }
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

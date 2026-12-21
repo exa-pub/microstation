@@ -11,8 +11,10 @@ use super::{I2cBus, Locked, desc};
 pub type PowerDev = BoardPower;
 
 /// The backlight's PWM: 25 kHz, out of hearing.
-#[cfg(board_backlight = "pwm")]
+#[cfg(all(board_backlight = "pwm", not(board_soc = "esp32p4")))]
 pub type BacklightPwm = esp_hal::ledc::channel::Channel<'static, esp_hal::ledc::LowSpeed>;
+#[cfg(all(board_backlight = "pwm", board_soc = "esp32p4"))]
+pub type BacklightPwm = super::ledc_p4::Ledc;
 
 pub struct BoardPower {
     #[allow(dead_code)]
@@ -25,7 +27,9 @@ pub struct BoardPower {
 }
 
 /// The backlight's pin as a PWM channel of the LEDC, dark.
-#[cfg(board_backlight = "pwm")]
+#[cfg(all(board_backlight = "pwm", board_soc = "esp32p4"))]
+pub(super) use super::ledc_p4::backlight as backlight_pwm;
+#[cfg(all(board_backlight = "pwm", not(board_soc = "esp32p4")))]
 pub(super) fn backlight_pwm(
     ledc: esp_hal::peripherals::LEDC<'static>,
     pin: impl esp_hal::gpio::OutputPin + 'static,
@@ -78,6 +82,7 @@ impl Power for BoardPower {
         }
         #[cfg(board_backlight = "pwm")]
         {
+            #[cfg(not(board_soc = "esp32p4"))]
             use esp_hal::ledc::channel::ChannelIFace;
             let duty = if desc::SCREEN_BACKLIGHT_HIGH {
                 percent

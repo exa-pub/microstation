@@ -63,6 +63,7 @@ fn every_board_reads_and_writes_out() {
             "core2-v10",
             "core2-v11",
             "core2-v13",
+            "corep4x",
             "cores3",
             "cores3-se",
             "cyber-vocat-v20",
@@ -118,6 +119,14 @@ fn every_board_reads_and_writes_out() {
             "otto-robot",
             "otto-robot-cam",
             "p4-func-ev-v16",
+            "p4-lcd-10in1",
+            "p4-lcd-3in4c",
+            "p4-lcd-4c",
+            "p4-lcd-4in3",
+            "p4-lcd-5",
+            "p4-lcd-7",
+            "p4-lcd-7b",
+            "p4-lcd-8",
             "qebabe-xiaoche",
             "respeaker-lite",
             "respeaker-xvf",
@@ -140,6 +149,7 @@ fn every_board_reads_and_writes_out() {
             "t-circle-s3-v10",
             "t-circle-s3-v11",
             "t-deck",
+            "tab5-p4x",
             "taiji-pi-s3",
             "taiji-pi-s3-pdm",
             "touch-3in49-v2",
@@ -235,22 +245,45 @@ fn caps_and_choices_follow_the_wiring() {
 }
 
 #[test]
-fn a_board_without_a_screen_is_headless() {
+fn a_dsi_panel_is_data_and_the_p4_its_dma() {
     let p4 = board("p4-func-ev-v16");
-    assert_eq!(p4.ui_profile().unwrap(), "headless");
+    assert_eq!(p4.ui_profile().unwrap(), "touch-rect");
     let c = p4.caps("p");
     for want in [
         "chip: \"ESP32-P4\"",
-        "width: 0",
+        "width: 1024",
         "psram_bytes: 33554432",
-        "mic: false",
+        "full_duplex: true",
     ] {
         assert!(c.contains(want), "p4: {want}\n{c}");
     }
-    assert!(p4
-        .firmware()
-        .unwrap()
-        .contains("($p:ident, uart) => { $p.UART0 }"));
+    let fw = p4.firmware().unwrap();
+    for want in [
+        "($p:ident, uart) => { $p.UART0 }",
+        "($p:ident, screen) => { $p.MIPI_DSI }",
+        "($p:ident, screen dma) => { $p.VDMA_CH0 }",
+        // (the I2S on the AHB GDMA)
+        "($p:ident, audio dma) => { $p.DMA_CH0 }",
+        "controller: dsi_panel::Controller::Ek79007, lanes: 2, lane_mbps: 1000",
+        "timing: dsi_panel::timing::EK79007_1024X600",
+        "PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::EK79007;",
+    ] {
+        assert!(fw.contains(want), "p4: {want}");
+    }
+    assert!(p4.cfgs().unwrap().contains(&("board_display", "dsi".into())));
+    // a DSI panel names its lanes' rate; its mounting is its table's
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/p4-func-ev-v16/board.toml"),
+    )
+    .unwrap();
+    let e = Board::parse(&text.replace("lane_mbps = 1000\n", ""))
+        .and_then(|b| b.firmware())
+        .unwrap_err();
+    assert!(e.contains("lane_mbps"), "{e}");
+    let e = Board::parse(&text.replace("lane_mbps = 1000\n", "lane_mbps = 1000\nmirror_x = true\n"))
+        .and_then(|b| b.firmware())
+        .unwrap_err();
+    assert!(e.contains("a DSI panel takes no"), "{e}");
 }
 
 fn paper_with(from: &str, to: &str) -> Result<Board, String> {

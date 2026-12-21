@@ -6,7 +6,7 @@ use stationsim::boards::{
 
 #[test]
 fn presets_map_to_the_ui_presets() {
-    assert_eq!(ALL.len(), 148);
+    assert_eq!(ALL.len(), 158);
     assert_eq!(CORE2_V13.screen_desc(), uimodel::ScreenDesc::CORE2_V13);
     assert_eq!(EPAPER_1IN54_V2.screen_desc(), uimodel::ScreenDesc::EPAPER_1IN54_V2);
     // full duplex needs the reference for the echo control: without it, turns
@@ -22,10 +22,10 @@ fn presets_map_to_the_ui_presets() {
         assert!(b.duplex_calls(), "{}", b.id);
     }
     assert_eq!(TOUCH_LCD_1IN83.screen.corner_radius, 40);
-    // the bring-up board: no screen, no audio
-    assert_eq!(P4_FUNC_EV_V16.screen.width, 0);
-    assert!(!P4_FUNC_EV_V16.audio.mic && !P4_FUNC_EV_V16.duplex_calls());
-    assert!(P4_FUNC_EV_V16.screen_desc().headless());
+    // the P4's EK79007 and its ES8311's own reference
+    assert_eq!(P4_FUNC_EV_V16.screen.width, 1024);
+    assert!(P4_FUNC_EV_V16.audio.mic && P4_FUNC_EV_V16.duplex_calls());
+    assert!(!P4_FUNC_EV_V16.screen_desc().headless());
     // headless: the light is the screen, a row of LEDs (a plain LED one 1-bit pixel)
     let ring = S3_AUDIO_BOARD.screen_desc();
     assert!(ring.headless() && ring.width == 7 && ring.full_duplex);

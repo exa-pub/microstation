@@ -2,14 +2,16 @@
 # docs/decisions/board-descriptor.md. Sources: Espressif's P4X user guide and m5emu's
 # `devices/espressif/src/esp32_p4_function_ev_board`.
 #
-# The station without its screen, touch and audio: the firmware has no MIPI-DSI screen, no GT911
-# and no ES8311 path on the P4 yet, so `[station]` uses none of those parts. Its WiFi is the
-# ESP32-C6 on SDIO slot 1 (ESP-Hosted). Emulator-verified only.
+# The EK79007 on MIPI-DSI, the GT911 polled (INT and RST not connected), the ES8311 alone
+# (its DAC's signal as the echo reference), the NS4150B's enable on GPIO 53, its WiFi the
+# ESP32-C6 on SDIO slot 1 (ESP-Hosted). The I2S clocks' pins are xiaozhi's (2aadcead
+# `espressif/esp32-p4-function-ev-board/config.h`: MCLK 13, BCLK 12, WS 10). Emulator-verified only.
 
 [board]
 vendor = "Espressif"
 title = "ESP32-P4X-Function-EV-Board v1.6"
 m5emu = "esp32-p4x-function-ev-board"
+verified = "emulator"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
@@ -25,7 +27,7 @@ psram = "hex"
 [wiring]
 bus = [
   { id = "i2c", kind = "i2c", sda = 7, scl = 8 },
-  { id = "i2s", kind = "i2s", dout = 9, din = 11 },
+  { id = "i2s", kind = "i2s", mclk = 13, bclk = 12, ws = 10, dout = 9, din = 11 },
   { id = "dsi", kind = "dsi" },
   { id = "sd", kind = "sdmmc", clk = 43, cmd = 44, data = [39, 40, 41, 42] },
   # the ESP32-C6's SDIO (P4X user guide: CLK 18, CMD 19, D0-D3 14-17; m5emu wires the slot,
@@ -34,15 +36,21 @@ bus = [
 ]
 coprocessor = { soc = "esp32c6", enable = 54, sdio_slot = 1, flash_mb = 4 }
 
+[wiring.lines]
+backlight = "gpio26"
+speaker = 53                                            # the NS4150B's enable
+
 [[wiring.part]]
 id = "lcd"
 chip = "ek79007"
 bus = "dsi"
+backlight = "backlight"
 
 [[wiring.part]]
 id = "touch"
 chip = "gt911"
 bus = "i2c"
+address = 0x5d
 addresses = [0x5d, 0x14]
 
 [[wiring.part]]
@@ -53,6 +61,12 @@ address = 0x18
 i2s = "i2s"
 din = 11
 dout = 9
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
 
 [[wiring.part]]
 id = "camera"
@@ -66,9 +80,39 @@ address = 0x30
 [station]
 id = "p4-func-ev-v16"
 name = "ESP32-P4X-Function-EV-Board"
-mic_rates = []
-speaker_rates = []
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
 console = "uart"
 
 [station.bus]
 i2c = { khz = 400 }
+
+# esp-bsp's 1 Gbps lanes, the EK79007's own table and 60 Hz stream
+[station.screen]
+part = "lcd"
+pixels = [1024, 600]
+color = "rgb565"
+refresh = "fast"
+lane_mbps = 1000
+
+[station.power]
+up = [{ line = "speaker", on = false }]
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

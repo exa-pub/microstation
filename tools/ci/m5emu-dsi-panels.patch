@@ -1,0 +1,115 @@
+diff --git a/crates/chips/src/display/dcs.rs b/crates/chips/src/display/dcs.rs
+index ad3ae3d..5d2c94e 100644
+--- a/crates/chips/src/display/dcs.rs
++++ b/crates/chips/src/display/dcs.rs
+@@ -123,7 +123,7 @@ impl Panel {
+     fn command(&mut self, b: u8) {
+         self.cmd = b; self.argn = 0; self.pixn = 0;
+         self.out.clear(); self.out_pos = 0;
+-        if self.bank.is_some() && b != 0xff && !(self.spec.jd_pages && b == 0x30) { return; }       // a Command2 register: its parameters are kept
++        if self.bank.is_some() && b != 0xff && !(self.spec.jd_pages && b == 0x30) && !(self.spec.e0_pages && b == 0xe0) { return; }       // a Command2 register: its parameters are kept
+         match b {
+             0x01 => self.reset(),
+             0x10 => { self.sleeping = true; self.version += 1; }
+@@ -145,7 +145,7 @@ impl Panel {
+     fn parameter(&mut self, b: u8) {
+         if self.argn < self.args.len() { self.args[self.argn] = b; }
+         self.argn += 1;
+-        if let Some(bank) = self.bank.filter(|_| self.cmd != 0xff && !(self.spec.jd_pages && self.cmd == 0x30)) {
++        if let Some(bank) = self.bank.filter(|_| self.cmd != 0xff && !(self.spec.jd_pages && self.cmd == 0x30) && !(self.spec.e0_pages && self.cmd == 0xe0)) {
+             let n = self.argn.min(self.args.len());
+             self.banked.insert((bank, self.cmd), self.args[..n].to_vec());
+             self.version += 1;
+@@ -156,6 +156,14 @@ impl Panel {
+                 self.bank = (b & 0x10 != 0).then_some(b & 0x0f);
+                 self.keep_ext();
+             }
++            0xff if self.argn == 3 && self.spec.ili_pages && self.args[..2] == [0x98, 0x81] => {
++                self.bank = (b != 0).then_some(b);
++                self.keep_ext();
++            }
++            0xe0 if self.argn == 1 && self.spec.e0_pages => {
++                self.bank = (b != 0).then_some(b);
++                self.keep_ext();
++            }
+             0x30 if self.argn == 1 && self.spec.jd_pages => {
+                 self.bank = (b != 0).then_some(b);
+                 self.keep_ext();
+@@ -398,8 +406,10 @@ impl Display for Panel {
+         let (w, h) = (w as usize, h as usize);
+         // ST7701S: SDIR.SS (BK0 C7h bit 2) mirrors the source direction, MADCTL.ML the gate
+         // direction (esp_lcd_st7701_rgb.c panel_st7701_mirror L322-345)
+-        let mirror_x = self.banked.get(&(0, 0xc7)).is_some_and(|v| v.first().is_some_and(|b| b & 0x04 != 0));
+-        let mirror_y = self.spec.command2_banks && self.madctl & 0x10 != 0;
++        let mirror_x = self.banked.get(&(0, 0xc7)).is_some_and(|v| v.first().is_some_and(|b| b & 0x04 != 0))
++            || self.spec.madctl_scan_bits && self.madctl & 0x01 != 0;
++        let mirror_y = self.spec.command2_banks && self.madctl & 0x10 != 0
++            || self.spec.madctl_scan_bits && self.madctl & 0x02 != 0;
+         let (cw, ch) = (w.min(mw), h.min(mh));
+         for row in 0..ch {
+             for col in 0..cw {
+diff --git a/crates/chips/src/display/ili9881c/mod.rs b/crates/chips/src/display/ili9881c/mod.rs
+index dd53fe4..f8d8803 100644
+--- a/crates/chips/src/display/ili9881c/mod.rs
++++ b/crates/chips/src/display/ili9881c/mod.rs
+@@ -5,5 +5,5 @@
+ //! IDs on page 1 (registers 00h..02h) only to log them (esp_lcd_ili9881c `panel_ili9881c_init`).
+ use super::{Interface, PanelSpec};
+ 
+-pub const ILI9881C_720X1280: PanelSpec = PanelSpec { interface: Interface::Dsi, ..PanelSpec::dcs("ILI9881C", 720, 1280, [0x98, 0x81, 0x0c]) };
++pub const ILI9881C_720X1280: PanelSpec = PanelSpec { interface: Interface::Dsi, ili_pages: true, ..PanelSpec::dcs("ILI9881C", 720, 1280, [0x98, 0x81, 0x0c]) };
+ pub const SPECS: &[PanelSpec] = &[ILI9881C_720X1280];
+diff --git a/crates/chips/src/display/jd9365/mod.rs b/crates/chips/src/display/jd9365/mod.rs
+index 5d84695..5538952 100644
+--- a/crates/chips/src/display/jd9365/mod.rs
++++ b/crates/chips/src/display/jd9365/mod.rs
+@@ -6,7 +6,7 @@
+ //! from the part number, as no datasheet is at hand.
+ use super::{Interface, PanelSpec};
+ 
+-pub const JD9365_800X1280: PanelSpec = PanelSpec { interface: Interface::Dsi, ..PanelSpec::dcs("JD9365", 800, 1280, [0x93, 0x65, 0x04]) };
++pub const JD9365_800X1280: PanelSpec = PanelSpec { interface: Interface::Dsi, e0_pages: true, ..PanelSpec::dcs("JD9365", 800, 1280, [0x93, 0x65, 0x04]) };
+ pub const JD9365_800X800: PanelSpec = JD9365_800X1280.glass("JD9365", 800, 800, 0, 0);
+ pub const JD9365_720X720: PanelSpec = JD9365_800X1280.glass("JD9365", 720, 720, 0, 0);
+ pub const SPECS: &[PanelSpec] = &[JD9365_800X1280, JD9365_800X800, JD9365_720X720];
+diff --git a/crates/chips/src/display/mod.rs b/crates/chips/src/display/mod.rs
+index a622109..96189f4 100644
+--- a/crates/chips/src/display/mod.rs
++++ b/crates/chips/src/display/mod.rs
+@@ -180,6 +180,16 @@ pub struct PanelSpec {
+     /// `vendor_specific_init_default`, which writes 11h, 29h and others on pages 01h..0Dh and
+     /// returns with `30 00` before its SLPOUT and DISPON).
+     pub jd_pages: bool,
++    /// Vendor register pages selected by `FF 98 81 0N` (Ilitek ILI9881C: esp-bsp 850ee48
++    /// `esp_lcd_ili9881c.c` `ILI9881C_CMD_CNDBKxSEL`): on pages 1..N commands are the page's
++    /// registers, not DCS.
++    pub ili_pages: bool,
++    /// Vendor register pages selected by `E0 0N` (Jadard JD9365: esp-iot-solution 11ba526
++    /// `esp_lcd_jd9365.c` `JD9365_CMD_PAGE`), as `ili_pages`.
++    pub e0_pages: bool,
++    /// MADCTL's bits 0 and 1 reverse the source and the gate scan of the video stream (the
++    /// ST7102 module of the CoreP4X, whose table ends with MADCTL 03h to right its glass).
++    pub madctl_scan_bits: bool,
+ }
+ 
+ impl PanelSpec {
+@@ -187,7 +197,7 @@ impl PanelSpec {
+     pub const fn dcs(name: &'static str, width: usize, height: usize, id: [u8; 3]) -> PanelSpec {
+         PanelSpec { name, controller: Controller::Dcs, interface: Interface::Spi4, mem_width: width, mem_height: height, x_offset: 0, y_offset: 0, width, height,
+                     id, id4: None, bgr_glass: false, ips: false, ext_readback: false, upside_down: false, rows_reversed: false, cols_reversed: false, swap_xy: false, dfc_scan: false, emissive: false,
+-                    brightness_reset: 0, ramctrl_endian: false, colmod_nv: false, colmod_01_16: false, command2_banks: false, on_at_reset: false, awake_at_reset: false, spd_pages: false, jd_pages: false }
++                    brightness_reset: 0, ramctrl_endian: false, colmod_nv: false, colmod_01_16: false, command2_banks: false, on_at_reset: false, awake_at_reset: false, spd_pages: false, jd_pages: false, ili_pages: false, e0_pages: false, madctl_scan_bits: false }
+     }
+     /// The picture's size on the glass, columns × rows: the window's, turned when `swap_xy`.
+     pub const fn shown(&self) -> (usize, usize) { if self.swap_xy { (self.height, self.width) } else { (self.width, self.height) } }
+diff --git a/crates/chips/src/display/st7102/mod.rs b/crates/chips/src/display/st7102/mod.rs
+index 78836cd..afd9fe6 100644
+--- a/crates/chips/src/display/st7102/mod.rs
++++ b/crates/chips/src/display/st7102/mod.rs
+@@ -10,5 +10,5 @@ use super::{Interface, PanelSpec};
+ /// The CoreP4X's module: xiaozhi's init sequence ends with MADCTL 03h (both scan directions
+ /// reversed), so the glass is taken to be mounted turned by 180 degrees, which that setting
+ /// rights (a **guess** from the firmware: the module sheet does not say).
+-pub const ST7102_480X480: PanelSpec = PanelSpec { interface: Interface::Dsi, upside_down: true, ..PanelSpec::dcs("ST7102", 480, 480, [0x71, 0x02, 0x00]) };
++pub const ST7102_480X480: PanelSpec = PanelSpec { interface: Interface::Dsi, upside_down: true, madctl_scan_bits: true, ..PanelSpec::dcs("ST7102", 480, 480, [0x71, 0x02, 0x00]) };
+ pub const SPECS: &[PanelSpec] = &[ST7102_480X480];
