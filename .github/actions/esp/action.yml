@@ -22,6 +22,8 @@ runs:
           echo "ESPUP_SHA256=f31411c64dffff4da0f0e23c432b9a5fda48942ff8695b8b21009ceb7007bcc0"
           echo "ESP_TOOLCHAIN=1.97.0.0"
           echo "ESP_TARGETS=esp32,esp32s3,esp32p4"
+          # (a cache key takes no commas)
+          echo "ESP_TARGETS_KEY=esp32-esp32s3-esp32p4"
           echo "ESPFLASH_VERSION=v4.7.0"
           echo "ESPFLASH_SHA256=8ab3bafeb212ccb1d7a9c422936b9bc86f8b00fe2731053ed8ab875c8d2f0c4d"
         } | tee -a "$GITHUB_ENV" | sed -n 's/^ESP_TOOLCHAIN=/toolchain=/p' >>"$GITHUB_OUTPUT"
@@ -32,7 +34,7 @@ runs:
         path: |
           ~/.rustup/toolchains/esp
           ~/export-esp.sh
-        key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}-${{ env.ESP_TARGETS }}
+        key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}-${{ env.ESP_TARGETS_KEY }}
 
     - name: espup
       if: steps.esp.outputs.cache-hit != 'true'
