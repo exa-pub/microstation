@@ -127,69 +127,27 @@ pub fn para_h(s: &str, font: &'static Font, w: i32, lines: u16) -> i32 {
 }
 
 /// The status bar: the title (or the remote activity) on the left; Wi-Fi, battery and the
-/// time on the right, as room allows.
+/// time on the right, as room allows. A title that would be cut takes the icons' room, then
+/// the time's, where that lets it show whole.
 pub fn status_bar(c: &mut Canvas<'_>, r: Rect, d: &Data, title: &str, font: &'static Font) {
     let th = c.th;
     c.fill(r, th.bg);
-    let st = &d.status;
-    let mut right = r.right();
-    let cy = r.y + r.h / 2;
-    if let Some((h, m)) = st.time {
-        let s = format!("{h}:{m:02}");
-        let w = text::measure(font, &s);
-        right -= w;
-        line(
-            c,
-            Rect::new(right, r.y, w + 1, r.h),
-            &s,
-            font,
-            th.text,
-            th.bg,
-            Align::Left,
-        );
-        right -= 6;
-    }
-    if let Some(p) = st.battery {
-        if r.w >= 200 {
-            right -= icons::BATTERY_W;
-            icons::battery(c, right, cy - icons::BATTERY_H / 2, p, st.charging, th.bg);
-            right -= 6;
-        }
-    }
-    match st.wifi {
-        WifiLevel::Bars(n) => {
-            right -= icons::BARS_W;
-            icons::signal_bars(
-                c,
-                right,
-                cy - icons::BARS_H / 2,
-                n,
-                th.text,
-                th.surface_press,
-            );
-            right -= 6;
-        }
-        WifiLevel::Off | WifiLevel::Connecting if r.w >= 200 => {
-            right -= 16;
-            icons::icon(c, right, cy - 8, 16, Icon::WifiOff, th.text_faint, th.bg);
-            right -= 6;
-        }
-        _ => {}
-    }
-    if matches!(st.cloud, CloudState::Offline) && r.w >= 160 {
-        right -= 16;
-        icons::icon(c, right, cy - 8, 16, Icon::CloudOff, th.danger, th.bg);
-        right -= 6;
-    }
-    if d.ear && r.w >= 200 {
-        right -= 16;
-        icons::icon(c, right, cy - 8, 16, Icon::Hearing, th.text_dim, th.bg);
-        right -= 4;
-    }
     let (title, col) = match &d.remote {
         Some(r) => (remote_text(r), th.accent),
         None => (title, th.text),
     };
+    let want = text::measure(font, title);
+    let fits = |right: i32| want <= right - r.x - 2;
+    let (time, icons) = if fits(indicators(None, r, d, font, true, true)) {
+        (true, true)
+    } else if fits(indicators(None, r, d, font, true, false)) {
+        (true, false)
+    } else if fits(r.right()) {
+        (false, false)
+    } else {
+        (true, true)
+    };
+    let right = indicators(Some(c), r, d, font, time, icons);
     line(
         c,
         Rect::new(r.x, r.y, right - r.x - 2, r.h),
@@ -199,6 +157,95 @@ pub fn status_bar(c: &mut Canvas<'_>, r: Rect, d: &Data, title: &str, font: &'st
         th.bg,
         Align::Left,
     );
+}
+
+/// The status bar's right side (the time, the icons, as asked and as room allows): where it
+/// begins. Draws on `c` if given.
+fn indicators(
+    mut c: Option<&mut Canvas<'_>>,
+    r: Rect,
+    d: &Data,
+    font: &'static Font,
+    time: bool,
+    icons: bool,
+) -> i32 {
+    let st = &d.status;
+    let mut right = r.right();
+    let cy = r.y + r.h / 2;
+    if let (Some((h, m)), true) = (st.time, time) {
+        let s = format!("{h}:{m:02}");
+        let w = text::measure(font, &s);
+        right -= w;
+        if let Some(c) = c.as_deref_mut() {
+            let th = c.th;
+            line(
+                c,
+                Rect::new(right, r.y, w + 1, r.h),
+                &s,
+                font,
+                th.text,
+                th.bg,
+                Align::Left,
+            );
+        }
+        right -= 6;
+    }
+    if !icons {
+        return right;
+    }
+    if let Some(p) = st.battery {
+        if r.w >= 200 {
+            right -= icons::BATTERY_W;
+            if let Some(c) = c.as_deref_mut() {
+                let bg = c.th.bg;
+                icons::battery(c, right, cy - icons::BATTERY_H / 2, p, st.charging, bg);
+            }
+            right -= 6;
+        }
+    }
+    match st.wifi {
+        WifiLevel::Bars(n) => {
+            right -= icons::BARS_W;
+            if let Some(c) = c.as_deref_mut() {
+                let th = c.th;
+                icons::signal_bars(
+                    c,
+                    right,
+                    cy - icons::BARS_H / 2,
+                    n,
+                    th.text,
+                    th.surface_press,
+                );
+            }
+            right -= 6;
+        }
+        WifiLevel::Off | WifiLevel::Connecting if r.w >= 200 => {
+            right -= 16;
+            if let Some(c) = c.as_deref_mut() {
+                let th = c.th;
+                icons::icon(c, right, cy - 8, 16, Icon::WifiOff, th.text_faint, th.bg);
+            }
+            right -= 6;
+        }
+        _ => {}
+    }
+    if matches!(st.cloud, CloudState::Offline) && r.w >= 160 {
+        right -= 16;
+        if let Some(c) = c.as_deref_mut() {
+            let th = c.th;
+            icons::icon(c, right, cy - 8, 16, Icon::CloudOff, th.danger, th.bg);
+        }
+        right -= 6;
+    }
+    if d.ear && r.w >= 200 {
+        right -= 16;
+        if let Some(c) = c.as_deref_mut() {
+            let th = c.th;
+            icons::icon(c, right, cy - 8, 16, Icon::Hearing, th.text_dim, th.bg);
+        }
+        right -= 4;
+    }
+    right
 }
 
 /// What the bot does on the station, as a title.
