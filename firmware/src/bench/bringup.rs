@@ -530,6 +530,24 @@ pub async fn exec(line: &str) -> bool {
             }
             _ => log::warn!("trace on [SECS] [K] | stop | dump | mark N | win EXTRA"),
         },
+        // `cpu [SECS]`: each core's idle time over SECS (1..=10: the idle counters are 32-bit
+        // cycles), in milliseconds per second (the scheduler's idle hook, `probe::netstat`; on
+        // the radio's chips its NET lines take the counters every second)
+        "cpu" => {
+            use crate::probe::netstat::IDLE_CYCLES;
+            let secs = dec(w.next()).unwrap_or(5).clamp(1, 10);
+            let idle = || IDLE_CYCLES.each_ref().map(|c| c.load(Relaxed));
+            let (i0, c0) = (idle(), crate::chip::cycles());
+            Timer::after_secs(secs as u64).await;
+            let (i1, c1) = (idle(), crate::chip::cycles());
+            let span = c1.wrapping_sub(c0).max(1) as u64;
+            let ms = |k: usize| i1[k].wrapping_sub(i0[k]) as u64 * 1000 / span;
+            log::info!(
+                "cpu: idle core 0 {} ms/s, core 1 {} ms/s over {secs} s",
+                ms(0),
+                ms(1)
+            );
+        }
         // a call's capture for the replay bench (`crate::probe::callcap`, `tools/callreplay`):
         // `callcap on [SECS]` (arm before the call; about 70 kB a second of PSRAM),
         // `callcap stop`, `callcap dump` (`#C` lines; `tools/hw/ws.py capture LOG FILE`)
@@ -1214,8 +1232,14 @@ pub async fn exec(line: &str) -> bool {
                 return true;
             };
             let n = dec(w.next()).unwrap_or(1).min(64);
-            if !(0x3FF0_0000..0x3FF8_0000).contains(&addr) || addr & 3 != 0 {
-                log::warn!("bringup: reg: peripheral registers only (3ff00000..3ff80000)");
+            // (the chip's peripheral registers; on the P4 also its internal RAM: DMA descriptors)
+            #[cfg(target_arch = "xtensa")]
+            let ok = (0x3FF0_0000..0x3FF8_0000).contains(&addr);
+            #[cfg(target_arch = "riscv32")]
+            let ok = (0x5000_0000..0x5020_0000).contains(&addr)
+                || (0x4FF0_0000..0x4FFC_0000).contains(&addr);
+            if !ok || addr & 3 != 0 {
+                log::warn!("bringup: reg: peripheral registers only");
                 return true;
             }
             for i in 0..n {

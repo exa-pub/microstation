@@ -89,6 +89,12 @@ pub enum At {
     /// An LED driver's channel: on = full duty.
     #[cfg(board_lines_on = "lp5562")]
     Lp5562(u8, lp5562::Channel),
+    /// A Waveshare DSI display's microcontroller (address): the panel's power and reset.
+    #[cfg(board_lines_on = "waveshare_dsi_mcu")]
+    WsDsiMcuPanel(u8),
+    /// Its backlight's duty: on = full.
+    #[cfg(board_lines_on = "waveshare_dsi_mcu")]
+    WsDsiMcuPwm(u8),
 }
 
 /// A line on a part, the level that means "on", the bus its part is on (0: the board's).
@@ -286,11 +292,41 @@ impl Switch for Remote {
                 .set_pwm(ch, if level { 0xff } else { 0 })
                 .await
                 .is_ok(),
+            // (Waveshare's drivers write 0x11, then 0x17; off is not in a source)
+            #[cfg(board_lines_on = "waveshare_dsi_mcu")]
+            At::WsDsiMcuPanel(addr) => {
+                let mut i2c = i2c;
+                let steps: &[u8] = if level { &[0x11, 0x17] } else { &[0x00] };
+                let mut ok = true;
+                for &v in steps {
+                    ok &= ws_dsi_mcu_write(&mut i2c, addr, WS_DSI_MCU_PANEL, v).await;
+                }
+                ok
+            }
+            #[cfg(board_lines_on = "waveshare_dsi_mcu")]
+            At::WsDsiMcuPwm(addr) => {
+                let mut i2c = i2c;
+                let duty = if level { 0xff } else { 0 };
+                ws_dsi_mcu_write(&mut i2c, addr, WS_DSI_MCU_PWM, duty).await
+            }
         };
         if !ok {
             log::warn!("lines: a line on the I2C bus did not switch");
         }
     }
+}
+
+/// A Waveshare DSI display's microcontroller: the panel's power and reset, the backlight's duty.
+#[cfg(board_lines_on = "waveshare_dsi_mcu")]
+const WS_DSI_MCU_PANEL: u8 = 0x95;
+#[cfg(board_lines_on = "waveshare_dsi_mcu")]
+pub(super) const WS_DSI_MCU_PWM: u8 = 0x96;
+
+/// A register of a Waveshare DSI display's microcontroller.
+#[cfg(board_lines_on = "waveshare_dsi_mcu")]
+pub(super) async fn ws_dsi_mcu_write(i2c: &mut Locked<'_>, addr: u8, reg: u8, v: u8) -> bool {
+    use embedded_hal_async::i2c::I2c as _;
+    i2c.write(addr, &[reg, v]).await.is_ok()
 }
 
 /// The level of an IO expander's input (a key), `None` when the expander did not answer.

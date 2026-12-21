@@ -105,6 +105,10 @@ pub async fn ui_task<F: Frontend, D: Display, I: Input>(
             }
             let t1 = Instant::now();
             display.flush(dirty.rects()).await;
+            // the audio engine, the microphone and a call's reader share this core: a frame is
+            // the longest the UI holds it (a large screen's frames, one after another, kept the
+            // engine from its ring past its end)
+            embassy_futures::yield_now().await;
             frames += 1;
             if frames == 1 {
                 shared

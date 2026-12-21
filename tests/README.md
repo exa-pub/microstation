@@ -12,6 +12,8 @@ image (`cloud_p4.py`).
 
 - Emulator: `M5EMU` points at an m5emu binary. The emulated device reaches the host at the
   docker bridge (`STATION_TEST_HOST`, default `172.17.0.1`); test servers listen there.
+- The cloud suites run another board's image with `STATION_BOARD=<id>` (default the Core2
+  v1.3): device, console, partitions and co-processor come from its descriptor.
 - The stage-3 wake-word test needs the wake-word evaluation set (`$WAKEWORD_DATA/evalset`, see
   [tools/wakeword-train](../tools/wakeword-train/README.md)); it is skipped without it.
 - Results go to `tests/evidence/` (never committed).

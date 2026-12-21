@@ -494,6 +494,7 @@ fn line_host(chip: &str) -> Option<&'static str> {
         "m5ioe1" => "m5ioe1",
         "m5pm1" => "m5pm1",
         "lp5562" => "lp5562",
+        "waveshare_dsi_mcu" => "waveshare_dsi_mcu",
         _ => return None,
     })
 }
@@ -554,7 +555,7 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
         "board_lines_on",
         &[
             "axp192", "axp2101", "m5pm1", "tca9554", "tca9555", "ch32v003", "aw9523b",
-            "pi4ioe5v6408", "m5ioe1", "lp5562",
+            "pi4ioe5v6408", "m5ioe1", "lp5562", "waveshare_dsi_mcu",
         ],
     ),
     // a second I2C bus with parts lines sit on (the AtomS3R's own, beside its base's)
@@ -1619,6 +1620,7 @@ impl Board {
         Ok(Some(match (line_host(&part.chip), pin, line.mv) {
             (Some("ch32v003"), "pwm", _) | (Some("lp5562"), _, _) => "expander-pwm",
             (Some("m5ioe1"), p, _) if p.starts_with("pwm") => "expander-pwm",
+            (Some("waveshare_dsi_mcu"), "pwm", _) => "expander-pwm",
             (Some("axp192" | "axp2101"), _, Some(_)) => "pmic-mv",
             _ => "line",
         }))
@@ -1684,6 +1686,11 @@ impl Board {
                 ),
                 _ => return Err(format!("line.{name}: {pin:?} is not r, g, b or w of an lp5562")),
             },
+            "waveshare_dsi_mcu" => match pin {
+                "panel" => format!("At::WsDsiMcuPanel({:#04x})", addr()?),
+                "pwm" => format!("At::WsDsiMcuPwm({:#04x})", addr()?),
+                _ => return Err(format!("line.{name}: {pin:?}: panel or pwm on a waveshare_dsi_mcu")),
+            },
             _ => unreachable!(),
         })
     }
@@ -1722,7 +1729,10 @@ impl Board {
     fn expanders(&self) -> Vec<(&String, &Part)> {
         self.part
             .iter()
-            .filter(|(_, p)| line_host(&p.chip).is_some_and(|h| !h.starts_with("axp")))
+            // (a Waveshare display's microcontroller needs no set-up)
+            .filter(|(_, p)| {
+                line_host(&p.chip).is_some_and(|h| !h.starts_with("axp") && h != "waveshare_dsi_mcu")
+            })
             .collect()
     }
 

@@ -60,7 +60,7 @@ pub enum SlaveEvent {
         reason: u16,
     },
     ScanDone,
-    /// The slave restarted its RPC (after a reset of its own).
+    /// The slave started again (after a reset of its own): its WiFi is not set up.
     Restarted,
 }
 
@@ -109,11 +109,23 @@ pub async fn call(req: &Request<'_>) -> Result<Response, Error> {
         }
     })
     .await
-    .map_err(|_| Error::NoAnswer)?;
+    .map_err(|_| {
+        // (the slave may have restarted: the link looks at the card)
+        crate::link::CHECK.signal(());
+        Error::NoAnswer
+    })?;
     match r.msg().status() {
         Ok(0) => Ok(r),
         Ok(e) => Err(Error::Status(e)),
         Err(_) => Err(Error::Status(-1)),
+    }
+}
+
+/// The slave started again: the link is down until the driver has set it up.
+pub(crate) fn restarted() {
+    crate::set_link(false);
+    if EVENTS.try_send(SlaveEvent::Restarted).is_err() {
+        EVENTS_LOST.fetch_add(1, Relaxed);
     }
 }
 
@@ -140,11 +152,10 @@ pub(crate) fn received(data: &[u8]) {
                     SlaveEvent::Disconnected { reason }
                 }
                 Ok(Event::ScanDone { .. }) => SlaveEvent::ScanDone,
-                Ok(Event::Init) => {
-                    crate::set_link(false);
-                    SlaveEvent::Restarted
+                // (every start: the link's start-up event says it first)
+                Ok(Event::Init | Event::Heartbeat(_) | Event::NoArgs(_) | Event::Other(_)) => {
+                    return;
                 }
-                Ok(Event::Heartbeat(_) | Event::NoArgs(_) | Event::Other(_)) => return,
                 Err(_) => {
                     log::warn!("esphost: a malformed event {}", m.id);
                     return;

@@ -13,6 +13,7 @@
 #   tests/run.sh stage3          # stage 3 (bots, chats, dictation, calls; apps) against fakegrok and buildsrv
 #   tests/run.sh stage3 call     # only the stage-3 tests whose names contain one of the words
 #
+#   STATION_BOARD=p4-lcd-7b tests/run.sh stage3 call   # another board (tests/harness/board.py)
 #   tests/run.sh stage4          # stage 4 (production's timing: slow watch, burst answers, long commands; voice features)
 #
 #   tests/run.sh update          # firmware self-update: four images (1.4.0, 1.5.0, 1.5.0-rc.1, a crashing 1.6.0), their
@@ -91,6 +92,7 @@ if [ "$1" = cloud ] || [ "$1" = stage3 ] || [ "$1" = stage4 ]; then
     # the build server of the bot's `build` command: its address is compiled into the image too
     export BUILDSRV=${BUILDSRV:-$HOST_TARGET/release/buildsrv}
     export BUILDSRV_PORT=${BUILDSRV_PORT:-18175}
+    BOARD=${STATION_BOARD:-core2-v13}
     cloud_image() {     # cloud_image OUT [VAR=VALUE…]: the cloud configuration, plus what is given
         out=$1
         shift
@@ -100,7 +102,7 @@ if [ "$1" = cloud ] || [ "$1" = stage3 ] || [ "$1" = stage4 ]; then
         # a production build would be looked up in the DNS of this machine's network)
         (cd "$ROOT/firmware" && env -u CARGO_TARGET_DIR STATION_API_BASE="https://$HOST:$PORT" STATION_WEB_BASE="https://$HOST:$PORT" \
             STATION_TEST_CA="$STATE/ca.pem" STATION_TIME_HOST="$HOST" STATION_TIME_PORT=$((PORT + 1)) STATION_TIME_PATH=/ \
-            STATION_BUILD_URL="http://$HOST:$BUILDSRV_PORT" STATION_UPDATE_URL=off STATION_DIM=off "$@" OUT="$out" ./build.sh)
+            STATION_BUILD_URL="http://$HOST:$BUILDSRV_PORT" STATION_UPDATE_URL=off STATION_DIM=off "$@" OUT="$out" ./build.sh "$BOARD")
     }
     if [ -z "$SKIP_BUILD" ]; then
         host_tools
@@ -118,7 +120,7 @@ if [ "$1" = cloud ] || [ "$1" = stage3 ] || [ "$1" = stage4 ]; then
         fi
         # built last: the ELF left in firmware/target belongs to this image
         echo "== firmware (cloud configuration: backend, login page and time from fakegrok at $HOST:$PORT, build server at $HOST:$BUILDSRV_PORT)"
-        cloud_image target/firmware-cloud.bin
+        if [ "$BOARD" = core2-v13 ]; then cloud_image target/firmware-cloud.bin; else cloud_image "target/$BOARD-cloud.bin"; fi
     fi
     # WiFi provisioning (once, cached in tests/.cache/) is done by e2e_cloud.py itself
     if [ "$SUITE" = stage3 ]; then exec python3 "$ROOT/tests/e2e_stage3.py" "$@"; fi

@@ -27,7 +27,7 @@ BUILDSRV_PORT = int(os.environ.get("BUILDSRV_PORT", "18175"))
 SEED = os.path.join(ROOT, "tools/hostsim/scripts/chat_seed.json")
 EXAMPLES = os.path.join(ROOT, "sdk/examples")
 PORT_BASE = int(os.environ.get("STAGE3_PORT_BASE", "18120"))   # (another run side by side: other ports)
-PSRAM_TOTAL = int(os.environ.get("STATION_PSRAM_LIMIT") or 4 * 1024 * 1024)   # see e2e_cloud.py
+PSRAM_TOTAL = cloud.PSRAM_TOTAL
 
 TESTS = []
 
@@ -197,7 +197,7 @@ class Lab(cloud.Lab):
         """Home -> the bots list: a tap on the clock face (the Core2: its A, B, C are below the
         screen), else on the dock's Chats."""
         mark = self.rig.mark()
-        if os.environ.get("STATION_DEVICE", "core2-v1.3").startswith("core2"):
+        if cloud.board.ID.startswith("core2"):
             self.rig.emu.tap(160, 100)
         else:
             self.rig.tap_text("Chats")
@@ -981,8 +981,9 @@ def test_a3_call_duplex(port):
         shot = rig.shot("call_open")
         if rig.find_text("Listening", shot):
             raise Skip("this board's calls take turns (test_a3_call)")
+        # (a large screen is drawn in parts: the picture may be still for a moment between them)
         for text in ("On the call", "You", "Bot", "Mute", "Hang up"):
-            expect(rig.find_text(text, shot), f"{text!r} is not on the full-duplex call screen ({shot})")
+            rig.wait_text(text, timeout=60)
         expect(re.search(r"audio: recording at 16000 Hz", rig.log_plain(mark)), "the call's microphone does not run at 16 kHz")
         m = re.search(r"audio: playing at (\d+) Hz", rig.log_plain(mark))
         expect(m, "the speaker is not open while the call is (full duplex)")
@@ -1956,7 +1957,7 @@ def main(tests=None, prefix="s3_", stage="stage-3", port_base=None, script=None)
             sys.exit(2)
     started = time.time()
     if os.environ.get("PROVISION") or not os.path.exists(cloud.KV_CACHE):
-        print("== WiFi provisioning by sound (once; cached in tests/.cache/wifi-kv.bin)", flush=True)
+        print(f"== WiFi provisioning by sound (once; cached in {cloud.KV_CACHE})", flush=True)
         try:
             cloud.provision(PORT_BASE + 19)
         except (Failure, FakeError) as e:

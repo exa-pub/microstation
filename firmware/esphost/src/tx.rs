@@ -164,6 +164,13 @@ pub(crate) fn done(out: Out) {
     }
 }
 
+/// Drops the queued control frame (the slave that was to read it restarted).
+pub(crate) fn flush_control() {
+    if let Some(out) = critical_section::with(|cs| S.borrow_ref(cs).ctl) {
+        done(out);
+    }
+}
+
 /// Drops every queued data frame (the link went down).
 pub(crate) fn flush_data() {
     critical_section::with(|cs| {

@@ -15,6 +15,8 @@ pub struct Hosted {
     connected: bool,
     /// Every configuration is given twice (`configure`).
     config_twice: bool,
+    /// The slave's start (`esphost::starts`) whose WiFi was set up.
+    start: u32,
 }
 
 impl Hosted {
@@ -24,6 +26,18 @@ impl Hosted {
         if !esphost::started().await {
             return None;
         }
+        let mut h = Hosted {
+            connected: false,
+            config_twice: false,
+            start: 0,
+        };
+        h.set_up().await.then_some(h)
+    }
+
+    /// The slave's WiFi as a station, set up for its current start.
+    async fn set_up(&mut self) -> bool {
+        self.start = esphost::starts();
+        self.connected = false;
         let step = async |what: &str, req: Request<'_>| match ctl::call(&req).await {
             Ok(r) => Some(r),
             Err(e) => {
@@ -41,14 +55,15 @@ impl Hosted {
             version.1,
             version.2
         );
-        step("WiFi", Request::WifiInit(&InitConfig::C6)).await?;
-        step("station mode", Request::SetMode(rpc::MODE_STA)).await?;
-        step("the start", Request::WifiStart).await?;
-        let mac = step("its address", Request::GetMac)
-            .await?
-            .msg()
-            .mac()
-            .ok()?;
+        let up = async || {
+            step("WiFi", Request::WifiInit(&InitConfig::C6)).await?;
+            step("station mode", Request::SetMode(rpc::MODE_STA)).await?;
+            step("the start", Request::WifiStart).await?;
+            step("its address", Request::GetMac).await?.msg().mac().ok()
+        };
+        let Some(mac) = up().await else {
+            return false;
+        };
         esphost::set_mac(mac);
         // the default is the driver's; handshakes time out at low levels on real access points
         // (as on the other chips: 20 dBm)
@@ -62,10 +77,18 @@ impl Hosted {
             mac[4],
             mac[5]
         );
-        Some(Hosted {
-            connected: false,
-            config_twice: version.0 == 2 && version.1 < 7,
-        })
+        self.config_twice = version.0 == 2 && version.1 < 7;
+        true
+    }
+
+    /// The slave restarted since its WiFi was set up (`esphost` re-acquired it): set it up
+    /// again before the next request. `false` if it refused.
+    async fn up(&mut self) -> bool {
+        if esphost::starts() == self.start {
+            return true;
+        }
+        log::warn!("wifi: the co-processor restarted: setting it up again");
+        self.set_up().await
     }
 
     /// Events that came before this moment belong to an earlier association.
@@ -103,6 +126,9 @@ impl Radio for Hosted {
     type Reason = u16;
 
     async fn scan(&mut self) -> Result<Vec<Ap<u8>>, ()> {
+        if !self.up().await {
+            return Err(());
+        }
         let fail = |e| log::warn!("wifi: scan: {e:?}");
         ctl::call(&Request::ScanStart { block: true })
             .await
@@ -130,6 +156,9 @@ impl Radio for Hosted {
     async fn configure(&mut self, t: &Target<'_, u8>) -> Result<(), Rejected> {
         if t.ssid.len() > 32 || t.password.len() > 64 {
             return Err(Rejected::Credentials);
+        }
+        if !self.up().await {
+            return Err(Rejected::Driver);
         }
         let cfg = StaConfig {
             ssid: t.ssid.as_bytes(),
@@ -209,6 +238,9 @@ impl Radio for Hosted {
     }
 
     async fn set_power_saving(&mut self, on: bool) -> Result<(), ()> {
+        if !self.up().await {
+            return Err(());
+        }
         let ps = if on { rpc::PS_MIN_MODEM } else { rpc::PS_NONE };
         ctl::call(&Request::SetPs(ps))
             .await

@@ -17,15 +17,14 @@ from station import (AP_PASSWORD, EVIDENCE, ROOT, Failure, Rig, evidence_dir, ho
                      rgb565_key, tone_level)
 from fakegrok import FakeError, FakeGrok
 
-CLOUD_IMAGE = os.environ.get("STATION_CLOUD_IMAGE", os.path.join(ROOT, "firmware/target/firmware-cloud.bin"))
+import board
+# the board's image, its flash and partitions ($STATION_BOARD, tests/harness/board.py)
+from board import APP_OFF, APP_SLOT, CLOUD_IMAGE, FLASH_SIZE, KV_LEN, KV_OFF
 CACHE = os.path.join(ROOT, "tests/.cache")
-KV_CACHE = os.path.join(CACHE, "wifi-kv.bin")
-KV_OFF, KV_LEN = 0x820000, 0x20000          # the settings partition (firmware/partitions.csv)
-APP_OFF, APP_SLOT = 0x20000, 0x400000       # the first application slot
-FLASH_SIZE = 16 * 1024 * 1024
-# what the image maps: the emulator gives 4 MiB, a test image can be built to take less
-# (STATION_PSRAM_LIMIT; the first real board mapped 2 MiB)
-PSRAM_TOTAL = int(os.environ.get("STATION_PSRAM_LIMIT") or 4 * 1024 * 1024)
+KV_CACHE = os.path.join(CACHE, "wifi-kv.bin" if board.ID == "core2-v13" else f"wifi-kv-{board.ID}.bin")
+# what the image maps: the ESP32 4 MiB, the other chips the board's PSRAM; a test image can be
+# built to take less (STATION_PSRAM_LIMIT; the first real board mapped 2 MiB)
+PSRAM_TOTAL = int(os.environ.get("STATION_PSRAM_LIMIT") or (4 if board.SOC == "esp32" else board.DESC["chip"].get("psram_mb", 0)) * 1024 * 1024)
 PORT_BASE = 18120
 
 # the end of a log line (after the colour reset): a value captured in front of it is complete
@@ -75,7 +74,7 @@ def fresh_flash(name, image=None):
     interest) and an empty data partition."""
     image = image or CLOUD_IMAGE
     with open(image, "rb") as f: img = bytearray(f.read())
-    if len(img) != FLASH_SIZE: raise Failure(f"{image}: {len(img)} bytes, expected a merged 16 MiB image")
+    if len(img) != FLASH_SIZE: raise Failure(f"{image}: {len(img)} bytes, expected a merged image of the whole flash ({FLASH_SIZE >> 20} MiB)")
     with open(KV_CACHE, "rb") as f: kv = f.read()
     img[KV_OFF:KV_OFF + KV_LEN] = kv
     os.makedirs(os.path.join(CACHE, "flash"), exist_ok=True)
@@ -1094,7 +1093,7 @@ def main():
             sys.exit(2)
     started = time.time()
     if os.environ.get("PROVISION") or not os.path.exists(KV_CACHE):
-        print("== WiFi provisioning by sound (once; cached in tests/.cache/wifi-kv.bin)", flush=True)
+        print(f"== WiFi provisioning by sound (once; cached in {KV_CACHE})", flush=True)
         try:
             provision(PORT_BASE + len(TESTS))
         except (Failure, FakeError) as e:

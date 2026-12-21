@@ -21,6 +21,11 @@
 - **No retries.** A failed transfer loses its frame; a call without an answer in 10 s fails.
   The slave does not signal free buffers: while a frame waits for one, the count is read again
   after 1 ms (its flow control, not a retry).
+- **A C6 that restarts on its own** loses the card's set-up: its transfers fail, or (in m5emu)
+  it falls silent. After a failed transfer or an unanswered call the host reads the card's
+  IO_ENABLE; without function 1 it starts the C6 again as at power-on. The second start-up
+  event tells the WiFi driver to set the slave up again; the station reconnects as after a lost
+  link. The RPC's own `ESPInit` event is not needed for this.
 - **Entropy:** without a radio the RNG needs the SAR ADC; the P4's TRNG is backported from
   esp-hal 1.3 and read where v3 silicon has it (`LP_TRNG`).
 
@@ -39,6 +44,7 @@ needs of the host:
 
 ## Only hardware tells
 
-SDIO at 40 MHz and its sampling phase, the 1.5 s boot wait after the C6's reset, byte-mode
+SDIO at 40 MHz and its sampling phase, the 1.5 s boot wait after the C6's reset, what a C6
+that restarted does on the bus (a timeout, or a card that answers unset), byte-mode
 transfers whose length is not a multiple of 4, DMA and cache coherence, `LP_TRNG` on v3,
 throughput and the call's CPU load.
