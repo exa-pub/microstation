@@ -139,7 +139,10 @@ fn workdir(name: &str) -> PathBuf {
 fn release(dir: &Path, version: &str) -> PathBuf {
     let out = dir.join(format!("v{version}"));
     std::fs::create_dir_all(&out).unwrap();
-    for (chip, board) in [(CHIP_ESP32, "core2-v13"), (CHIP_ESP32S3, "epaper-1in54-v2")] {
+    for (chip, soc, board) in [
+        (CHIP_ESP32, "esp32", "core2-v13"),
+        (CHIP_ESP32S3, "esp32s3", "epaper-1in54-v2"),
+    ] {
         let seed = Version::parse(version).unwrap().0 as u64 ^ chip as u64;
         let app = dir.join(format!("{board}-{version}-app.bin"));
         std::fs::write(&app, test_image_versioned(chip, seed, 20_000, version)).unwrap();
@@ -149,6 +152,8 @@ fn release(dir: &Path, version: &str) -> PathBuf {
         run(Command::new(fwpack)
             .args(["pack", "--image", app.to_str().unwrap()])
             .args([
+                "--chip",
+                soc,
                 "--board",
                 board,
                 "--build",
@@ -295,7 +300,8 @@ fn released(root: &Path) -> Vec<String> {
         .unwrap()
         .filter_map(|e| {
             let id = e.unwrap().file_name().into_string().unwrap();
-            let desc = std::fs::read_to_string(root.join(format!("boards/{id}/board.toml"))).ok()?;
+            let desc =
+                std::fs::read_to_string(root.join(format!("boards/{id}/board.toml"))).ok()?;
             desc.lines()
                 .any(|l| l.trim() == "verified = \"hardware\"")
                 .then_some(id)
@@ -323,7 +329,8 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         script.contains(&format!("RELEASES={REPO}\n"))
             && script.contains("ID=$1 ")
             && script.contains(r#"BASE="$OUT/$ID-$VERSION""#)
-            && script.contains(r#"--board "$ID" --build "$VERSION" -o "$BASE.gbfw""#)
+            && script.contains(r#"--chip "$SOC" --board "$ID" --build "$VERSION" -o "$BASE.gbfw""#)
+            && script.contains(r#"SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")"#)
             && script.contains(
                 r#"--base-url "$RELEASES/download/v$VERSION" -o "$OUT/manifest-$ID.json""#
             ),
@@ -333,17 +340,38 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     let cargo = read("firmware/Cargo.toml");
     // the scripts take any id and read the board's chip and flash from its descriptor
     let build = read("firmware/build.sh");
-    assert!(build.contains("DESC=../boards/$BOARD/board.toml"), "build.sh");
-    assert!(script.contains("DESC=../boards/$ID/board.toml"), "release.sh");
+    assert!(
+        build.contains("DESC=../boards/$BOARD/board.toml"),
+        "build.sh"
+    );
+    assert!(
+        script.contains("DESC=../boards/$ID/board.toml"),
+        "release.sh"
+    );
     let ci = read(".github/workflows/ci.yml");
     let boards = released(&root);
     assert!(boards.contains(&"core2-v13".to_string()), "{boards:?}");
     for id in &boards {
         // the descriptor names the board by its directory (firmware/build.rs reads it by the feature)
         let desc = read(&format!("boards/{id}/board.toml"));
-        assert!(desc.contains(&format!("\n[station]\nid = \"{id}\"\n")), "boards/{id}/board.toml: station.id");
-        assert!(cargo.contains(&format!("\nboard-{id} = [")), "feature board-{id}");
-        assert!(fwupdate::image::chip_of_board(id).is_some(), "chip of {id}");
+        assert!(
+            desc.contains(&format!("\n[station]\nid = \"{id}\"\n")),
+            "boards/{id}/board.toml: station.id"
+        );
+        assert!(
+            cargo.contains(&format!("\nboard-{id} = [")),
+            "feature board-{id}"
+        );
+        // fwpack takes the chip from the descriptor (release.sh: `--chip "$SOC"`)
+        let soc = desc
+            .lines()
+            .find_map(|l| l.strip_prefix("soc = \""))
+            .and_then(|l| l.strip_suffix('"'))
+            .unwrap_or_default();
+        assert!(
+            fwupdate::image::chip_of_soc(soc).is_some(),
+            "boards/{id}: chip {soc:?}"
+        );
         assert!(BoardId::new(id).is_some(), "{id} fits a package header");
     }
     // the CI's release matrix is the plan's list, which reads the same descriptors
@@ -357,7 +385,11 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         .arg("release")
         .output()
         .unwrap();
-    assert!(plan.status.success(), "{}", String::from_utf8_lossy(&plan.stderr));
+    assert!(
+        plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
     let quoted: Vec<String> = boards.iter().map(|id| format!("\"{id}\"")).collect();
     assert_eq!(
         String::from_utf8(plan.stdout).unwrap().trim(),

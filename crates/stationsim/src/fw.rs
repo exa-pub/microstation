@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use embedded_storage::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
-use fwupdate::image::{app_desc_version, chip_of_board, CHIP_ESP32};
+use fwupdate::image::{app_desc_version, chip_of_soc, CHIP_ESP32};
 use fwupdate::sim::{bootloader, package, partition_table, test_image_versioned, SimError};
 use fwupdate::{boot_check, BootReport, Layout, Slot, Version};
 
@@ -65,7 +65,7 @@ pub fn board_id(caps: &BoardCaps) -> &'static str {
 /// An application image for the board that reports `version` (about 150 kB; another
 /// `seed` gives another image of the same version).
 pub fn fw_image(caps: &BoardCaps, version: &str, seed: u64) -> Vec<u8> {
-    let chip = chip_of_board(board_id(caps)).unwrap_or(CHIP_ESP32);
+    let chip = chip_of_soc(caps.chip).unwrap_or(CHIP_ESP32);
     test_image_versioned(chip, seed, 150_000, version)
 }
 
@@ -108,7 +108,7 @@ impl World {
     /// update itself.
     pub fn fw_install(&self, version: &str) {
         let board = board_id(&self.caps);
-        let chip_id = chip_of_board(board).unwrap_or(CHIP_ESP32);
+        let chip_id = chip_of_soc(self.caps.chip).unwrap_or(CHIP_ESP32);
         let mut flash = fwupdate::sim::SimFlash::new(self.caps.flash_bytes as usize);
         // firmware/partitions.csv and partitions-8mb.csv
         let rows: &[(&str, u8, u8, u32, u32)] = if self.caps.flash_bytes > 8 * 1024 * 1024 {
