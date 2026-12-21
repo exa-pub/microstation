@@ -431,12 +431,12 @@ async fn link_task(c: assemble::Coprocessor) {
 }
 
 /// The C6's WiFi brought up as a station, the network started on its MAC address, then the
-/// WiFi driver (`net::wifi`). A C6 that refuses leaves the station without WiFi.
+/// WiFi driver (`net::wifi`). A C6 that does not come up leaves the station without WiFi.
 #[cfg(feature = "wifi-hosted")]
 #[embassy_executor::task]
 async fn wifi_task(spawner: Spawner) {
     let Some(radio) = net::wifi::hosted::Hosted::start().await else {
-        return;
+        net::wifi::run(net::wifi::hosted::Absent).await
     };
     spawner.spawn(net_task(esphost::Interface).unwrap());
     net::wifi::run(radio).await

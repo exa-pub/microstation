@@ -36,7 +36,7 @@ pub use tx::{FULL as TX_FULL, sta_can_send, sta_send, sta_tx_register_waker};
 static LINK_UP: AtomicBool = AtomicBool::new(false);
 static LINK_WAKER: Mutex<core::cell::RefCell<WakerRegistration>> =
     Mutex::new(core::cell::RefCell::new(WakerRegistration::new()));
-static STARTED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static STARTED: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 static MAC: Mutex<core::cell::Cell<[u8; 6]>> = Mutex::new(core::cell::Cell::new([0; 6]));
 
 pub(crate) fn link_up() -> bool {
@@ -52,14 +52,16 @@ pub(crate) fn set_link(up: bool) {
     }
 }
 
-pub(crate) fn set_started() {
-    STARTED.signal(());
+pub(crate) fn set_started(up: bool) {
+    STARTED.signal(up);
 }
 
-/// Waits until the slave has introduced itself: from then on [`ctl::call`] is answered.
-pub async fn started() {
-    STARTED.wait().await;
-    STARTED.signal(());
+/// Waits until the slave has introduced itself (`true`: from then on [`ctl::call`] is
+/// answered) or the link has given up (`false`: no card).
+pub async fn started() -> bool {
+    let up = STARTED.wait().await;
+    STARTED.signal(up);
+    up
 }
 
 /// The station's MAC address, once the driver has asked the slave for it.

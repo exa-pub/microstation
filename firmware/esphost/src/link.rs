@@ -132,6 +132,7 @@ pub async fn run(slot: Slot<'static, 1, Async>, mut reset: Output<'static>) -> !
 
 async fn halt(e: sdio::MmcError, what: &str) -> ! {
     log::error!("esphost: {what}: {e:?}; no WiFi");
+    crate::set_started(false);
     core::future::pending().await
 }
 
@@ -311,7 +312,7 @@ impl Link {
                 );
                 let cfg = init::host_config(&s);
                 self.slave = s;
-                crate::set_started();
+                crate::set_started(true);
                 // (queued: the control slot is free at start-up)
                 let _ =
                     embassy_futures::poll_once(tx::send_control(Iface::Priv, 0, PRIV_EVENT, |p| {

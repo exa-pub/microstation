@@ -21,7 +21,9 @@ impl Hosted {
     /// The slave's WiFi brought up as a station: its driver started, its MAC address handed to
     /// the network (`esphost::set_mac`). `None` if the slave refused (the log says why).
     pub async fn start() -> Option<Self> {
-        esphost::started().await;
+        if !esphost::started().await {
+            return None;
+        }
         let step = async |what: &str, req: Request<'_>| match ctl::call(&req).await {
             Ok(r) => Some(r),
             Err(e) => {
@@ -255,5 +257,46 @@ impl Radio for Hosted {
             Some(5) | Some(10) | Some(14) | Some(15) => WifiAuth::Enterprise,
             Some(_) => WifiAuth::Psk,
         }
+    }
+}
+
+/// A co-processor that did not come up: the WiFi driver still answers the station (every scan
+/// and join fails), the link stays down.
+pub struct Absent;
+
+impl Radio for Absent {
+    type Auth = u8;
+    type Reason = u16;
+
+    async fn scan(&mut self) -> Result<Vec<Ap<u8>>, ()> {
+        Err(())
+    }
+    async fn configure(&mut self, _t: &Target<'_, u8>) -> Result<(), Rejected> {
+        Err(Rejected::Driver)
+    }
+    async fn connect(&mut self) -> Result<Assoc, Option<u16>> {
+        Err(None)
+    }
+    async fn wait_for_disconnect(&mut self) -> Option<u16> {
+        core::future::pending().await
+    }
+    async fn disconnect(&mut self) {}
+    fn is_connected(&self) -> bool {
+        false
+    }
+    async fn rssi(&mut self) -> Option<i32> {
+        None
+    }
+    async fn set_power_saving(&mut self, _on: bool) -> Result<(), ()> {
+        Err(())
+    }
+    fn link_error(_r: u16, _secured: bool) -> LinkError {
+        LinkError::Other(0)
+    }
+    fn not_found(_r: u16) -> bool {
+        false
+    }
+    fn auth(a: Option<u8>) -> WifiAuth {
+        Hosted::auth(a)
     }
 }
