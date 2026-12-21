@@ -161,7 +161,8 @@ def run(id, image):
     panel = bool(screen and screen.get("backlight") == "panel")
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
     press = None
-    if steps or turn or levels:
+    # (a headless board without a key still gets its light's shots: korvo-1)
+    if steps or turn or levels or light_shots:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")
