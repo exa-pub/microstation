@@ -69,6 +69,18 @@ pub struct Wiring {
     /// Resistor ladders: keys that pull one analog pad to their own voltages.
     #[serde(default)]
     pub ladder: Vec<WLadder>,
+    /// Addressable LEDs (WS2812, SK6812) on one data pin.
+    #[serde(default)]
+    pub strip: Vec<WStrip>,
+}
+
+/// A string of addressable LEDs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WStrip {
+    pub id: String,
+    pub pin: u8,
+    pub leds: u16,
 }
 
 /// A ladder's analog pad and its voltage while no key is held.
@@ -239,6 +251,8 @@ pub struct StationFile {
     #[serde(default)]
     pub power: PowerFile,
     pub screen: Option<ScreenFile>,
+    /// The status light of a board without a screen.
+    pub light: Option<LightFile>,
     #[serde(default)]
     pub input: InputFile,
     #[serde(default)]
@@ -300,6 +314,18 @@ pub struct ScreenFile {
     pub table: Option<String>,
     /// ... and the one taken where RDDID reads `id` (the glass's revision).
     pub rddid: Option<crate::Rddid>,
+    /// An OLED's contrast (81h; default 127).
+    pub contrast: Option<u8>,
+}
+
+/// The status light: a strip of the wiring, or a named line with a plain LED on it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LightFile {
+    pub strip: Option<String>,
+    pub line: Option<String>,
+    /// The strip's LEDs: `ws2812` (the default) or `sk6812`.
+    pub chip: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -839,8 +865,41 @@ impl File {
                     invert: s.invert,
                     table: s.table.clone(),
                     rddid: s.rddid.clone(),
+                    contrast: s.contrast.unwrap_or(127),
                 })
             }
+        };
+        // ---- the status light
+        let light = match &st.light {
+            None => None,
+            Some(l) => Some(match (&l.strip, &l.line) {
+                (Some(id), None) => {
+                    let s =
+                        wiring.strip.iter().find(|s| &s.id == id).ok_or_else(|| {
+                            format!("station.light: no strip {id:?} in the wiring")
+                        })?;
+                    let chip = l.chip.clone().unwrap_or_else(|| "ws2812".into());
+                    if chip != "ws2812" && chip != "sk6812" {
+                        return Err(format!("station.light.chip {chip:?}: ws2812 or sk6812"));
+                    }
+                    crate::Light::Strip {
+                        id: id.clone(),
+                        pin: s.pin,
+                        leds: s.leds,
+                        chip,
+                    }
+                }
+                (None, Some(n)) if l.chip.is_none() => {
+                    if !line.contains_key(n) {
+                        return Err(match unusable.get(n) {
+                            Some(e) => format!("station.light: line {n:?}: {e}"),
+                            None => format!("station.light: no line {n:?}"),
+                        });
+                    }
+                    crate::Light::Line(n.clone())
+                }
+                _ => return Err("station.light: a strip (and its chip) or a line".into()),
+            }),
         };
         // ---- input: the touch panel's range and mounting are the wiring's
         let mut input = Input::default();
@@ -903,7 +962,10 @@ impl File {
                 high: k.active == Some(Level::High),
             });
         }
-        let mut knobs = wiring.key.iter().filter_map(|k| Some((k.id.clone(), k.encoder?)));
+        let mut knobs = wiring
+            .key
+            .iter()
+            .filter_map(|k| Some((k.id.clone(), k.encoder?)));
         input.knob = knobs.next();
         if knobs.next().is_some() {
             return Err("wiring.key: one encoder (a second is not read)".into());
@@ -977,6 +1039,7 @@ impl File {
             driven,
             power,
             screen,
+            light,
             input,
             audio,
             console,

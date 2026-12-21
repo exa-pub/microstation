@@ -1,0 +1,11 @@
+[package]
+name = "ui-headless"
+version = "0.1.0"
+edition = "2021"
+description = "MicroStation UI profile for a board without a screen: a status light (an LED ring, a strip, one RGB LED or a plain LED) shows the station's state, a key talks and wakes (no_std + alloc)"
+license = "MIT"
+
+[dependencies]
+uimodel = { path = "../../crates/uimodel" }
+uifocus = { path = "../../crates/uifocus" }
+embedded-graphics-core = "0.4"

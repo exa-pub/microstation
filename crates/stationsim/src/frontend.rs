@@ -1,7 +1,7 @@
 //! The simulator's frontend: the screens of the board the world simulates, picked by its
-//! screen and input class as the firmware picks a board's UI profile (`boarddesc`): a 1-bit
-//! screen `ui-epaper`, a round glass `ui-round`, a touch screen `ui-touch-rect`, keys only
-//! `ui-compact`.
+//! screen and input class as the firmware picks a board's UI profile (`boarddesc`): no screen
+//! `ui-headless`, a slow 1-bit screen `ui-epaper`, a fast one `ui-oled`, a round glass
+//! `ui-round`, a touch screen `ui-touch-rect`, keys only `ui-compact`.
 
 use core::convert::Infallible;
 
@@ -19,6 +19,10 @@ pub enum SimFrontend {
     Compact(Box<ui_compact::Compact>),
     /// `ui-round`.
     Round(Box<ui_round::Round>),
+    /// `ui-oled`.
+    Oled(Box<ui_oled::Oled>),
+    /// `ui-headless`.
+    Headless(Box<ui_headless::Headless>),
 }
 
 /// The profiles.
@@ -28,10 +32,16 @@ enum Profile {
     Epaper,
     Compact,
     Round,
+    Oled,
+    Headless,
 }
 
 fn profile(screen: &ScreenDesc) -> Profile {
     match screen {
+        s if s.headless() => Profile::Headless,
+        s if s.color == uimodel::ColorClass::Mono && s.refresh == uimodel::RefreshClass::Fast => {
+            Profile::Oled
+        }
         s if s.color == uimodel::ColorClass::Mono => Profile::Epaper,
         s if s.round() => Profile::Round,
         s if s.touch => Profile::TouchRect,
@@ -46,6 +56,8 @@ macro_rules! each {
             SimFrontend::WaveshareEpaper154($f) => $e,
             SimFrontend::Compact($f) => $e,
             SimFrontend::Round($f) => $e,
+            SimFrontend::Oled($f) => $e,
+            SimFrontend::Headless($f) => $e,
         }
     };
 }
@@ -58,6 +70,8 @@ macro_rules! by_profile {
             Profile::TouchRect => ui_touch_rect::Ui::$f($($arg),*),
             Profile::Compact => ui_compact::Compact::$f($($arg),*),
             Profile::Round => ui_round::Round::$f($($arg),*),
+            Profile::Oled => ui_oled::Oled::$f($($arg),*),
+            Profile::Headless => ui_headless::Headless::$f($($arg),*),
         }
     };
 }
@@ -69,6 +83,8 @@ impl Frontend for SimFrontend {
             Profile::TouchRect => Self::M5Core2(Box::new(Frontend::new(screen))),
             Profile::Compact => Self::Compact(Box::new(Frontend::new(screen))),
             Profile::Round => Self::Round(Box::new(Frontend::new(screen))),
+            Profile::Oled => Self::Oled(Box::new(Frontend::new(screen))),
+            Profile::Headless => Self::Headless(Box::new(Frontend::new(screen))),
         }
     }
 

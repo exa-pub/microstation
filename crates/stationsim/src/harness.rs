@@ -6,8 +6,8 @@ use embassy_futures::select::{select4, Either4};
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::{FrameBuf, TimeMode, TraceItem, World};
-use station::{app_task, AppParts, Exit};
 use station::platform::{InputEvent, Key, Net, TouchPhase};
+use station::{app_task, AppParts, Exit};
 use station::{audio_task, ui_task, Config, Shared};
 
 use crate::{SimFrontend, SimPlatform};

@@ -14,6 +14,8 @@ ui-touch-rect = { path = "../../ui/touch-rect" }
 ui-epaper = { path = "../../ui/epaper" }
 ui-compact = { path = "../../ui/compact" }
 ui-round = { path = "../../ui/round" }
+ui-oled = { path = "../../ui/oled" }
+ui-headless = { path = "../../ui/headless" }
 sonic = { path = "../sonic", default-features = false, features = ["std"] }
 # (the mock connections are offloadable as the firmware's are)
 grokvoice = { path = "../grokvoice", default-features = false }
