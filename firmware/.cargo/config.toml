@@ -13,6 +13,7 @@ rustflags = [
     "--cfg", "sha2_backend_soft=\"compact\"",
     # the panic handler's backtrace walks the frame pointers (esp-backtrace on RISC-V)
     "-C", "force-frame-pointers=yes",
+    # P4 silicon v3 has the bit manipulation extensions (docs/decisions/esp32p4.md)
     "-C", "target-feature=+zba,+zbb,+zbs",
 ]
 

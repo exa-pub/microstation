@@ -5,12 +5,6 @@ use core::{
     sync::atomic::{AtomicBool, Ordering::SeqCst},
 };
 
-/// What turns the backtrace into source lines.
-#[cfg(target_arch = "xtensa")]
-const ADDR2LINE: &str = "xtensa-esp32-elf-addr2line -pfiaCe station-fw";
-#[cfg(target_arch = "riscv32")]
-const ADDR2LINE: &str = "riscv32-esp-elf-addr2line -pfiaCe station-bare";
-
 /// How long the crash screen stays before the reboot.
 const HOLD_MS: u32 = 8000;
 
@@ -112,7 +106,14 @@ fn panic(info: &PanicInfo) -> ! {
         crate::mem::external_free(),
         esp_hal::system::Cpu::current()
     );
-    esp_println::println!("decode the backtrace: {ADDR2LINE} ADDRESS...");
+    #[cfg(target_arch = "xtensa")]
+    esp_println::println!(
+        "decode the backtrace: xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDRESS..."
+    );
+    #[cfg(target_arch = "riscv32")]
+    esp_println::println!(
+        "decode the backtrace: riscv32-esp-elf-addr2line -pfiaCe station-bare ADDRESS..."
+    );
     crate::assemble::crash_screen("Station crashed", msg.as_str());
     esp_println::println!("rebooting in {} ms", HOLD_MS);
     esp_hal::delay::Delay::new().delay_millis(HOLD_MS);
