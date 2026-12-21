@@ -1707,17 +1707,19 @@ pub const PANEL_SOFT_RESET: bool = {};",
             .and_then(|s| self.part[&s.part].bus.clone());
         let mut named: Vec<(String, &String, &Bus)> =
             self.bus.iter().map(|(n, b)| (n.clone(), n, b)).collect();
-        if let Some(b) = &screen_bus {
-            named.push(("screen".into(), b, &self.bus[b]));
-        }
-        if let Some(b) = audio_bus {
-            named.push(("audio".into(), b, &self.bus[b]));
-        }
-        if let Some(b) = mic_bus {
-            named.push(("mic".into(), b, &self.bus[b]));
-        }
-        if let Some(b) = self.touch_bus() {
-            named.push(("touchbus".into(), b, &self.bus[b]));
+        for (role, b) in [
+            ("screen", screen_bus.as_ref()),
+            ("audio", audio_bus),
+            ("mic", mic_bus),
+            ("touchbus", self.touch_bus()),
+        ] {
+            let Some(b) = b else { continue };
+            // (a bus named as its role is already there)
+            match self.bus.get_key_value(role) {
+                Some((n, _)) if n == b => {}
+                Some(_) => return Err(format!("bus.{role}: the name of another bus's role")),
+                None => named.push((role.into(), b, &self.bus[b])),
+            }
         }
         for (alias, name, bus) in named {
             if let Some((p, dma)) = self.periph(name, bus) {

@@ -1,0 +1,157 @@
+# Waveshare ESP32-S3-Touch-LCD-1.85 (ESP32-S3R8, ST77916 360 x 360 round on quad SPI, CST816S on
+# an I2C bus of its own, PCM5101A + APA2068, ICS-43434 I2S microphone, TCA9554, PCF85063A,
+# QMI8658, BOOT and PWR, a power latch). Format: docs/decisions/board-descriptor.md. Sources:
+# m5emu's `esp32-s3-touch-lcd-1.85` (`m5emu --wiring`; from Waveshare's demo and xiaozhi-esp32
+# `main/boards/waveshare/esp32-s3-touch-lcd-1.85`), the QSPI data lines and the RDDID pick from
+# xiaozhi's `config.h` and board file. Emulator-verified only. Not driven: the microSD slot.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-1.85"
+m5emu = "esp32-s3-touch-lcd-1.85"
+touch = [360, 360]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 11, scl = 10 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 40, data = [46, 45, 42, 41] },
+  { id = "i2c_touch", kind = "i2c", sda = 1, scl = 3 },
+  { id = "i2s_mic", kind = "i2s", bclk = 15, ws = 2, din = 39 },
+  { id = "i2s_spk", kind = "i2s", bclk = 48, ws = 38, dout = 47 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "power", pin = 6 },
+]
+battery = { pin = 8, ratio = 0.3333333432674408 }
+
+[wiring.lines]
+latch = { all = ["gpio7"] }                             # m5emu's "power latch"
+lcd_reset = { from = "io.p1", active = "low" }
+touch_reset = { from = "io.p0", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "st77916"
+bus = "qspi"
+cs = 21
+reset = "lcd_reset"
+backlight = "gpio5"
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c_touch"
+address = 0x15
+int = 4
+reset = "touch_reset"
+
+# the L/R strap high: the right slot
+[[wiring.part]]
+id = "mic"
+chip = "ics_43434"
+i2s = "i2s_mic"
+din = 39
+channel = "right"
+
+[[wiring.part]]
+id = "dac"
+chip = "pcm5101a"
+i2s = "i2s_spk"
+dout = 47
+
+# always on
+[[wiring.part]]
+id = "amp"
+part = "apa2068"
+after = "dac"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-1in85"
+name = "Waveshare ESP32-S3-Touch-LCD-1.85"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }               # xiaozhi: 80 MHz; RDDID at 3 MHz
+i2c = { khz = 400 }
+i2c_touch = { port = 1, khz = 400 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+# On battery the board runs only while PWR is held, until the latch is on: it comes first. LCD
+# and touch reset together through the expander.
+[station.power]
+latch = "latch"
+up = [
+  { line = "latch", on = true },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# Two revisions of the glass: RDDID 00 02 7F 7F takes the newer table, any other the first.
+[station.screen]
+part = "lcd"
+pixels = [360, 360]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 180
+table = "ST77916"
+invert = true                               # IPS: the vendor's table ends with INVON
+rddid = { id = [0x00, 0x02, 0x7f, 0x7f], table = "ST77916_V2" }
+
+[station.input]
+touch = "touch"
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "dac"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

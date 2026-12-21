@@ -133,6 +133,30 @@ board-t-circle-s3-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-yunliao-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # DFRobot UNIHIKER K10 (ESP32-S3): an ES7243E without a codec, an NS4168. Emulator-verified only.
 board-unihiker-k10 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Otto Robot (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
+board-otto-robot = ["chip-esp32s3", "audiokit/ram-hot"]
+# Xiaozhi AI-IoT Vietnam DTD (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
+board-xzvn-dtd = ["chip-esp32s3", "audiokit/ram-hot"]
+# Xiaozhi AI-IoT Vietnam NVT (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
+board-xzvn-nvt = ["chip-esp32s3", "audiokit/ram-hot"]
+# Nologo Xingzhi Cube 1.54" TFT (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
+board-xzcube-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Nologo Xingzhi Cube 0.85" TFT (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
+board-xzcube-0in85 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Minsi K08 Dual (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
+board-minsi-k08-dual = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCEDA EDA-TV-Pro (ESP32-S3): compact, an I2S microphone and amplifier, 8 MB flash. Emulator-verified only.
+board-eda-tv-pro = ["chip-esp32s3", "audiokit/ram-hot"]
+# ElectronBot (ESP32-S3): round, an I2S microphone and amplifier. Emulator-verified only.
+board-electron-bot = ["chip-esp32s3", "audiokit/ram-hot"]
+# Spotpear Ball v1 (ESP32-S3): round, an I2S microphone and amplifier. Emulator-verified only.
+board-spotpear-ball-v1 = ["chip-esp32s3", "audiokit/ram-hot"]
+# LILYGO T-Circle-S3 V1.0 (ESP32-S3): round, an I2S microphone and amplifier. Emulator-verified only.
+board-t-circle-s3-v10 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Taiji Pi ESP32-S3 (ESP32-S3): round, quad SPI panel, an I2S microphone and amplifier. Emulator-verified only.
+board-taiji-pi-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-1.85 (ESP32-S3): round, quad SPI panel, an I2S microphone and DAC. Emulator-verified only.
+board-touch-lcd-1in85 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
