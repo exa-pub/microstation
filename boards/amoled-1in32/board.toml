@@ -1,0 +1,136 @@
+# Waveshare ESP32-S3-Touch-AMOLED-1.32 (ESP32-S3-PICO-1-N8R8, CO5300 466 x 466 round AMOLED on
+# quad SPI, CST820, ES8311 alone, BOOT and PWR keys, a power latch). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `esp32-s3-touch-amoled-1.32`
+# (`m5emu --wiring`), the QSPI data lines and the panel's table from xiaozhi-esp32
+# `main/boards/waveshare/esp32-s3-touch-amoled-1.32`. Emulator-verified only. Not used: the keys
+# (a touch board).
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-AMOLED-1.32"
+m5emu = "esp32-s3-touch-amoled-1.32"
+verified = "emulator"
+touch = [466, 466]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 11, data = [12, 13, 14, 15] },
+  { id = "i2s", kind = "i2s", mclk = 38, bclk = 39, ws = 41, dout = 42, din = 40 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "power", pin = 17 },
+]
+
+[wiring.lines]
+codec_en = { from = "gpio16", pull = "high" }
+latch = { all = ["gpio18"] }                            # m5emu's `power latch`
+speaker = { all = ["gpio46"] }                          # the NS4150B's CTRL
+lcd_reset = { from = "gpio8", active = "low" }
+touch_reset = { from = "gpio7", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "codec_en"
+i2s = "i2s"
+din = 40
+dout = 42
+
+[[wiring.part]]
+id = "touch"
+chip = "cst820"
+bus = "i2c"
+address = 0x15
+int = 6
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "co5300"
+bus = "qspi"
+cs = 10
+reset = "lcd_reset"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "amoled-1in32"
+name = "Waveshare ESP32-S3-Touch-AMOLED-1.32"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# On battery the board runs only while PWR is held, until the latch is on: it comes first.
+[station.power]
+latch = "latch"
+up = [
+  { line = "latch", on = true },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# The glass is mounted half a turn from the CO5300's scan (xiaozhi: MADCTL C0h); it is columns
+# 6..471 of the controller's (xiaozhi's table), the same either way round on a 478-column scan
+# (m5emu). No backlight: the brightness is the panel's own (WRDISBV).
+[station.screen]
+part = "lcd"
+pixels = [466, 466]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 233
+table = "CO5300_132"
+offset = [6, 0]
+mirror_x = true
+mirror_y = true
+backlight = "panel"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

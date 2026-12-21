@@ -1,5 +1,5 @@
-//! The ESP32-S3: heaps, octal PSRAM in one mapping, the USB-Serial-JTAG console, the ids of
-//! its images.
+//! The ESP32-S3: heaps, octal PSRAM in one mapping, the console (USB-Serial-JTAG or UART0), the
+//! ids of its images.
 use esp_hal::{
     peripherals::PSRAM,
     psram::{Psram, PsramConfig, PsramMode, SpiRamFreq},
@@ -13,7 +13,10 @@ pub const CHIP_ID: u16 = fwupdate::image::CHIP_ESP32S3;
 /// space on the S3): the flash page the first mapped page of the running image comes from.
 pub const MMU_TABLE: usize = 0x600C_5000;
 /// The debug console's receiver.
+#[cfg(board_console = "usb-serial-jtag")]
 pub type ConsoleRx = esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>;
+#[cfg(board_console = "uart")]
+pub type ConsoleRx = esp_hal::uart::UartRx<'static, esp_hal::Async>;
 
 /// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. An LCD's SPI DMA
 /// buffer (8 KiB, `display_dcs`) comes out of the heap's share, not the main stack's.
@@ -32,6 +35,7 @@ pub fn early_init() {}
 /// A reset drops the USB-Serial-JTAG port; give the host up to 2 s to see it again (its
 /// start-of-frame packets) and 0.4 s to open it, so that the boot lines are not lost.
 /// (USB_SERIAL_JTAG INT_RAW, bit 1 = SOF received; not on a charger without a host)
+#[cfg(board_console = "usb-serial-jtag")]
 pub(super) fn before_heaps() {
     let d = esp_hal::delay::Delay::new();
     let mut sof = false;
@@ -46,6 +50,10 @@ pub(super) fn before_heaps() {
         d.delay_millis(400);
     }
 }
+
+/// (nothing to wait for: the log is on a UART)
+#[cfg(board_console = "uart")]
+pub(super) fn before_heaps() {}
 
 /// Heaps: reclaimed bootloader RAM + a static block (internal), then the PSRAM. Returns the
 /// bytes of PSRAM mapped.

@@ -1,0 +1,171 @@
+# Espressif ESP32-S3-Korvo-2 V3 with its LCD board (ESP32-S3-WROOM-1, ILI9342C class 320 x 240 on
+# SPI, TT21100, TCA9554, ES8311 + ES7210 loopback, keys on an ADC ladder). Format:
+# docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-korvo-2` (`m5emu --wiring`; esp-bsp, the ADF guide), xiaozhi-esp32
+# `main/boards/espressif/esp32-s3-korvo-2-v3.0` (the panel's CS on the expander, its mounting).
+# Emulator-verified only. Not used: the ladder keys and the touch key (a touch board), the LEDs,
+# the camera.
+
+[board]
+vendor = "Espressif"
+title = "ESP32-S3-Korvo-2 V3 with LCD board"
+m5emu = "esp32-s3-korvo-2"
+verified = "emulator"
+touch = [320, 240]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 17, scl = 18 },
+  # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
+  { id = "i2s", kind = "i2s", mclk = 16, bclk = 9, ws = 45, dout = 8, din = 10 },
+  { id = "spi", kind = "spi", sclk = 1, mosi = 0 },
+]
+key = [
+  { id = "home", touch_key = 0 },
+  { id = "rec", ladder = 5, volts = 2.41 },
+  { id = "mute", ladder = 5, volts = 1.98 },
+  { id = "play", ladder = 5, volts = 1.65 },
+  { id = "set", ladder = 5, volts = 1.11 },
+  { id = "vol-", ladder = 5, volts = 0.82 },
+  { id = "vol+", ladder = 5, volts = 0.38 },
+]
+ladder = [
+  { pin = 5, idle_v = 3.3 },
+]
+input = [
+  { to = "io.p4", from = "touch.int" },
+]
+
+[wiring.lines]
+lcd_reset = { from = "io.p2", active = "low" }          # the panel's and the touch panel's
+lcd_cs = { from = "io.p3", active = "low" }             # the panel's chip select (m5emu: its `cs`)
+backlight = "io.p1"
+led1 = { all = ["io.p6"] }
+led2 = { all = ["io.p7"] }
+speaker = { all = ["gpio48"] }                          # the NS4150's CTRL
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+# polled: its interrupt is an expander input
+[[wiring.part]]
+id = "touch"
+chip = "tt21100"
+bus = "i2c"
+address = 0x24
+reset = "lcd_reset"
+mount = { mirror_x = true }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 8
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output (board loopback)
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 10
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# no chip select of its own: the expander's P3 holds it (`lcd_cs`), the panel alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "ili9342c"
+bus = "spi"
+dc = 2
+reset = "lcd_reset"
+backlight = "backlight"
+
+[[wiring.part]]
+id = "dongle"
+chip = "rndis_4g"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "korvo-2"
+name = "Espressif ESP32-S3-Korvo-2 V3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_cs", on = true },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# the glass is mounted half a turn from the controller's scan (esp-bsp and xiaozhi mirror both
+# axes); BGR and inverted as the ESP32-S3-BOX's ILI9342C (m5emu's glass; xiaozhi's ILI9341
+# table sets BGR in its own MADCTL)
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+mirror_x = true
+mirror_y = true
+bgr = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the ESP32-S3-BOX's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

@@ -25,14 +25,24 @@ fn every_board_reads_and_writes_out() {
         [
             "aicoders3",
             "aipi-lite",
+            "amoled-1in32",
+            "amoled-1in43c",
             "amoled-1in75",
+            "amoled-1in75c",
+            "amoled-1in8",
+            "amoled-1in8-v2",
+            "amoled-2in06",
+            "amoled-2in16",
             "assistcore-1in83",
             "assistcore-2in0",
             "atk-dnesp32s3m",
+            "atk-s3-box0",
             "box-lite",
             "bread-s3-lcd",
+            "bread-s3cam",
             "cam-lcd-1in83",
             "cam-lcd-2in0",
+            "cam-lcd-2in8",
             "cam-lcd-3in5",
             "chd-box-2in8",
             "chd-box-3in5",
@@ -41,19 +51,24 @@ fn every_board_reads_and_writes_out() {
             "core2-v11",
             "core2-v13",
             "cyber-vocat-v20",
+            "cyber-vocat-v21",
+            "du-chatx",
             "eda-tv-pro",
             "electron-bot",
             "epaper-1in54-v2",
             "es3c28p",
+            "es3c35p",
             "es3c40p",
             "esp-sparkbot",
             "esp-vocat-v10",
+            "esp-vocat-v12",
             "esp32-s3-box",
             "esp32-s3-box-3",
             "genjutech-1in54",
             "jc3636k718c",
             "jiuchuan-s3",
             "kevin-sp-v4",
+            "korvo-2",
             "lc-s3-1in54",
             "lcd-0in85",
             "lcd-1in54",
@@ -78,11 +93,13 @@ fn every_board_reads_and_writes_out() {
             "t-circle-s3-v11",
             "taiji-pi-s3",
             "taiji-pi-s3-pdm",
+            "touch-3in49-v2",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
             "touch-lcd-1in85",
             "touch-lcd-1in85b",
             "touch-lcd-1in85c",
+            "touch-lcd-3in49",
             "touch-lcd-3in5",
             "touch-lcd-3in5b",
             "unihiker-k10",
@@ -94,7 +111,8 @@ fn every_board_reads_and_writes_out() {
             "xzvn-dtd",
             "xzvn-nvt",
             "yunliao-s3",
-            "zhengchen-cam"
+            "zhengchen-1in54",
+            "zhengchen-cam",
         ]
     );
     for (id, b) in &all {
@@ -481,6 +499,49 @@ fn an_amoled_s_brightness_is_the_panel_s() {
     assert!(Board::parse(&t).unwrap_err().contains("is an AMOLED's"));
     let t = text("amoled-1in75").replace("backlight = \"panel\"", "backlight = \"pwm\"");
     assert!(Board::parse(&t).is_err());
+}
+
+#[test]
+fn a_supply_that_feeds_a_chip_s_i2c_side_stays_on() {
+    // ESP-VoCat V1.2: GPIO48 supplies the codecs, which answer on I2C only while it is on
+    let b = board("esp-vocat-v12");
+    let fw = b.firmware().unwrap();
+    assert!(fw.contains("pub type AudioSupplyLine = super::lines::NoLine;"), "{fw}");
+    assert!(fw.contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, amp_enable) };"));
+    // `up` switches it on, once, and never off
+    let t = text("esp-vocat-v12").replace("  { line = \"codecs\", on = true },\n", "");
+    assert!(Board::parse(&t).unwrap_err().contains("bus_power"));
+    let t = text("esp-vocat-v12").replace(
+        "  { line = \"codecs\", on = true },\n",
+        "  { line = \"codecs\", on = true },\n  { line = \"codecs\", on = false },\n",
+    );
+    assert!(Board::parse(&t).unwrap_err().contains("bus_power"));
+    // without `bus_power` the engine switches it
+    let t = text("esp-vocat-v12").replace("bus_power = \"codecs\"\n", "");
+    assert!(!Board::parse(&t).unwrap().firmware().unwrap().contains("AudioSupplyLine = super::lines::NoLine"));
+}
+
+#[test]
+fn the_console_on_uart0_of_an_s3() {
+    let b = board("cyber-vocat-v21");
+    assert!(b.cfgs().unwrap().contains(&("board_console", "uart".into())));
+    let fw = b.firmware().unwrap();
+    assert!(fw.contains("($p:ident, uart_rx) => { $p.GPIO44 };"), "{fw}");
+    // GPIO19 and GPIO20 are the board's: not the USB port
+    let t = text("cyber-vocat-v21").replace("console = \"uart\"", "console = \"usb-serial-jtag\"");
+    let e = Board::parse(&t).unwrap_err();
+    assert!(e.contains("usb.dm"), "{e}");
+}
+
+#[test]
+fn an_es8311_without_mclk_is_clocked_from_bclk() {
+    let b = board("atk-s3-box0");
+    assert!(b.cfgs().unwrap().contains(&("board_codec_clock", "bclk".into())));
+    assert!(!board("aicoders3").cfgs().unwrap().iter().any(|(k, _)| *k == "board_codec_clock"));
+    // only an ES8311 that also takes the microphone (32 bit clocks a frame)
+    let t = text("touch-lcd-1in83").replace("mclk = 16, ", "");
+    assert!(t != text("touch-lcd-1in83"));
+    assert!(Board::parse(&t).unwrap_err().contains("without MCLK"));
 }
 
 #[test]

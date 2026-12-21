@@ -1,0 +1,159 @@
+# Espressif ESP-VoCat V1.2 (ESP32-S3-WROOM-1-N16R16VA, ST77916 360 x 360 round on quad SPI,
+# CST816T, ES8311 + ES7210 on a switched supply, BQ27220). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `esp-vocat` (`m5emu --wiring`), the QSPI
+# data lines and the panel's table from xiaozhi-esp32 `main/boards/espressif/esp-vocat`
+# (`config.h`, the `_2` pins; `DetectPcbVersion`: the codecs answer only while GPIO48 is high).
+# The LCD and the touch share one reset (active high on V1.2). Not driven: the fuel gauge, the
+# IMU, the head's touch pads. Emulator-verified only.
+
+[board]
+vendor = "Espressif"
+title = "Espressif ESP-VoCat (V1.2)"
+m5emu = "esp-vocat"
+verified = "emulator"
+touch = [360, 360]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R16VA"
+flash_mb = 16
+psram_mb = 16
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 2, scl = 1 },
+  { id = "i2s", kind = "i2s", mclk = 42, bclk = 40, ws = 39, dout = 41, din = 3 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "lcd", kind = "spi", sclk = 18, data = [46, 13, 11, 12] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+# the codecs' supply, which their I2C side answers behind (m5emu's `bus_power`): kept on
+codecs = "gpio48"
+lcd_reset = "gpio47"
+led = "gpio43"
+amp_enable = 15                                         # with `codecs`: m5emu's `speaker`
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "codecs"
+bus_power = "codecs"
+i2s = "i2s"
+dout = 41
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "codecs"
+bus_power = "codecs"
+i2s = "i2s"
+din = 3
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816t"
+bus = "i2c"
+address = 0x15
+int = 10
+reset = "lcd_reset"
+
+[[wiring.part]]
+id = "gauge"
+chip = "bq27220"
+bus = "i2c"
+address = 0x55
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "i2c"
+address = 0x68
+
+[[wiring.part]]
+id = "lcd"
+chip = "st77916"
+bus = "lcd"
+cs = 14
+reset = "lcd_reset"
+backlight = "gpio44"
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+supply = "codecs"
+enable = "amp_enable"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "esp-vocat-v12"
+name = "Espressif ESP-VoCat V1.2"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+lcd = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "codecs", on = true },
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [360, 360]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 180
+table = "ST77916_V2"
+invert = true                               # the vendor's table ends with INVON
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

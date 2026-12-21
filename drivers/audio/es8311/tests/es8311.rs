@@ -179,6 +179,22 @@ fn the_24_khz_setting_differs_only_in_the_dac_oversampling() {
 }
 
 #[test]
+fn without_mclk_the_master_clock_is_bclk_times_8() {
+    let image = |mclk_from_bclk| {
+        let bus = power_on_image();
+        let cfg = Config { mclk_from_bclk, ..Config::DEFAULT };
+        let mut codec = Es8311::new(bus.clone(), ADDR, cfg);
+        block_on(codec.init(SampleRate::Hz24000, &mut CountDelay::default())).unwrap();
+        bus.image(ADDR)
+    };
+    let (a, b) = (image(false), image(true));
+    let diff: Vec<usize> = (0..256).filter(|i| a[*i] != b[*i]).collect();
+    assert_eq!(diff, vec![0x01, 0x02]);
+    // MCLK_SEL (bit 7), pre-multiplier 8 (bits 4..3 = 3): es8311.c without `use_mclk`
+    assert_eq!((b[0x01], b[0x02]), (0xBF, 0x18));
+}
+
+#[test]
 fn changing_the_rate_rewrites_format_and_clock_registers_only() {
     let bus = power_on_image();
     let mut codec = Es8311::new(bus.clone(), ADDR, Config::DEFAULT);

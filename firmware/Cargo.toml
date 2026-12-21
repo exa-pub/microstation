@@ -175,6 +175,37 @@ board-t-cameraplus-v12 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-atk-dnesp32s3m = ["chip-esp32s3", "audiokit/ram-hot"]
 # Labplus mPython V3 (ESP32-S3): compact, quad PSRAM, ES8388. Emulator-verified only.
 board-mpython-v3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-AMOLED-1.75C, -2.16, -2.06, -1.8 (V1, V2), -1.32, -1.43C
+# (ESP32-S3): AMOLEDs, their brightness the panel's own. Emulator-verified only.
+board-amoled-1in75c = ["chip-esp32s3", "audiokit/ram-hot"]
+board-amoled-2in16 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-amoled-2in06 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-amoled-1in8 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-amoled-1in8-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-amoled-1in32 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-amoled-1in43c = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-CAM with the 2.8" LCD (ESP32-S3): CST328. Emulator-verified only.
+board-cam-lcd-2in8 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-3.49 V1 and V2 (ESP32-S3): AXS15231B 172 x 640 bars.
+# Emulator-verified only.
+board-touch-lcd-3in49 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-touch-3in49-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCDWIKI ES3C35P (ESP32-S3): ST77922 panel and touch. Emulator-verified only.
+board-es3c35p = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-S3-Korvo-2 V3 (ESP32-S3): LCD board, ES8311 + ES7210. Emulator-verified only.
+board-korvo-2 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP-VoCat V1.2 (ESP32-S3): round; the codecs' supply also their I2C side's.
+# Emulator-verified only.
+board-esp-vocat-v12 = ["chip-esp32s3", "audiokit/ram-hot"]
+# CyberAI Cyber VoCat v2.1 (ESP32-S3): round, the log on UART0. Emulator-verified only.
+board-cyber-vocat-v21 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+# Alientek ATK-DNESP32S3-BOX0 (ESP32-S3): compact, an ES8311 without MCLK. Emulator-verified only.
+board-atk-s3-box0 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Bread Compact ESP32-S3 CAM, Du ChatX, Zhengchen 1.54" TFT (ESP32-S3): an I2S microphone and
+# amplifier; GPIO19/20 are the board's, the log on UART0. Emulator-verified only.
+board-bread-s3cam = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+board-du-chatx = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+board-zhengchen-1in54 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
@@ -188,9 +219,14 @@ chip-esp32 = [
 ]
 # ESP32-S3: the log on the USB-Serial-JTAG port. The station's own receive path (esp-radio
 # `wifi::ownrx`) is the ESP32 MAC's: the S3 takes the WiFi library's, `blob-rx`.
-chip-esp32s3 = [
+chip-esp32s3 = ["soc-esp32s3", "esp-println/jtag-serial"]
+# ESP32-S3 with the log on UART0: a board whose `[station] console` is "uart" (its GPIO19 and
+# GPIO20 are not the USB port).
+chip-esp32s3-uart = ["soc-esp32s3", "esp-println/uart"]
+# (the S3's crates, without the log's port: a chip feature above selects it)
+soc-esp32s3 = [
     "esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3", "esp-alloc/esp32s3",
-    "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-println/jtag-serial", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
+    "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
     "blob-rx", "radio",
 ]
 # ESP32-P4: no radio of its own; the log on UART0; esp-backtrace's panic handler. The bring-up
