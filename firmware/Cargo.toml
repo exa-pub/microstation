@@ -492,8 +492,8 @@ sequential-storage = "8.0"
 
 allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
 
-# On RISC-V (the P4) MbedTLS's C is built by Espressif's RISC-V GCC (`riscv32-esp-elf-gcc`, which
-# `espup install --targets ...,esp32p4` brings), not by a `riscv32-unknown-elf-gcc`.
+# On RISC-V (the P4) MbedTLS's C is built by Espressif's RISC-V GCC (`riscv32-esp-elf-gcc`,
+# CONTRIBUTING.md), not by a `riscv32-unknown-elf-gcc`.
 [target.'cfg(target_arch = "riscv32")'.dependencies]
 mbedtls-rs = { version = "0.4.0", default-features = false, optional = true, features = ["force-esp-riscv-gcc"] }
 # ... and links no newlib: the two string functions MbedTLS takes from the C library

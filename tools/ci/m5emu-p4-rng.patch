@@ -1,8 +1,8 @@
 diff --git a/crates/soc/esp32p4/src/periph.rs b/crates/soc/esp32p4/src/periph.rs
-index 860e3af..46088e0 100644
+index 577eb33..3d66e51 100644
 --- a/crates/soc/esp32p4/src/periph.rs
 +++ b/crates/soc/esp32p4/src/periph.rs
-@@ -470,6 +470,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
+@@ -496,6 +496,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
      0xe2 "SYSTIMER" (systimer) => [src::SYSTIMER_T0, src::SYSTIMER_T1, src::SYSTIMER_T2];
      0xe5 "HP_SYS" (hp_sys) => [src::FROM_CPU0, src::FROM_CPU0 + 1, src::FROM_CPU0 + 2, src::FROM_CPU0 + 3];
      0xe6 "HP_SYS_CLKRST" (clkrst) => [];

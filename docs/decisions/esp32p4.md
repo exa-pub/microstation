@@ -13,8 +13,8 @@
   `const fn`). The running slot is the flash page the MMU maps for the application
   descriptor; the P4 reads its MMU through MSPI0's item registers.
 - **Backtraces need frame pointers** on RISC-V (`force-frame-pointers`).
-- **MbedTLS's C is built by Espressif's RISC-V GCC** (espup's `esp32p4` target), with the
-  Rust code's hard-float ABI. The C library calls the Xtensa images take from newlib come from
+- **MbedTLS's C is built by Espressif's RISC-V GCC** (`riscv32-esp-elf`, pinned beside espup),
+  with the Rust code's hard-float ABI. The C library calls the Xtensa images take from newlib come from
   `tinyrlibc` (`strchr`, `strstr`).
 - **Portable crypto:** `chachapoly` and curve25519-dalek run their Rust paths; no RISC-V
   assembly until a board shows it is needed.
