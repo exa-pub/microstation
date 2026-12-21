@@ -29,20 +29,25 @@ globalThis.fetch = async (url) => {
   return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
 };
 
+// The port chooser answers a while after the click, as a person picking a port does, so a check
+// that does not wait for the connection attempt fails every time, not once in a while. `chosen`
+// counts the ports handed out: the attempt has begun.
 const SERIAL_SHIM = `
-  window.__fake = { config: null, port: null, serial: null };
-  import('/test/fixtures.mjs').then((m) => { window.__fake.serial = new m.FakeSerial(); });
+  window.__fake = { config: null, port: null, serial: null, chosen: 0 };
+  const ready = import('/test/fixtures.mjs').then((m) => { window.__fake.serial = new m.FakeSerial(); return m; });
   Object.defineProperty(navigator, 'serial', { configurable: true, value: {
     async requestPort(opts) {
       window.__fake.filters = opts && opts.filters;
+      const m = await ready;
+      await new Promise((r) => setTimeout(r, 20));
       if (!window.__fake.config) throw new DOMException('No port selected by the user.', 'NotFoundError');
-      const m = await import('/test/fixtures.mjs');
       window.__fake.port = m.createFakePort(window.__fake.config, window.__fake.serial);
+      window.__fake.chosen++;
       return window.__fake.port;
     },
-    async getPorts() { return window.__fake.serial ? window.__fake.serial.getPorts() : []; },
-    addEventListener(t, f) { const go = () => window.__fake.serial ? window.__fake.serial.addEventListener(t, f) : setTimeout(go, 10); go(); },
-    removeEventListener(t, f) { window.__fake.serial && window.__fake.serial.removeEventListener(t, f); },
+    async getPorts() { await ready; return window.__fake.serial.getPorts(); },
+    addEventListener(t, f) { ready.then(() => window.__fake.serial.addEventListener(t, f)); },
+    removeEventListener(t, f) { ready.then(() => window.__fake.serial.removeEventListener(t, f)); },
   } });`;
 
 // where the window's parts are: [x, y, width, height]
@@ -77,10 +82,12 @@ async function run({ width, height, dark, tag, checks }) {
   const text = (page, id) => page.eval(`document.getElementById(${JSON.stringify(id)}).textContent`);
   const rowsText = (page) => page.eval(`[...document.querySelectorAll('#rows tr')].map((r) => r.querySelector('.ver').textContent + (r.classList.contains('selected') ? '*' : '')).join(' ')`);
   const banner = (page) => page.eval(`document.getElementById('banner').hidden ? null : document.getElementById('banner').dataset.code`);
-  const connect = async (page, cfg) => {
-    await page.eval(`window.__fake.config = ${JSON.stringify(cfg)}`);
-    await page.click('#connect');
-    await page.waitFor(`document.getElementById('conn').dataset.state !== 'busy' && !document.getElementById('connect').disabled`, 20000);
+  // one connection attempt, to its end: the page turns busy only once a port is chosen, a task
+  // or more after the click, so "not busy" alone is also true before the attempt begins
+  const connect = async (page, cfg, button = '#connect') => {
+    const chosen = await page.eval(`window.__fake.config = ${JSON.stringify(cfg)}; window.__fake.chosen`);
+    await page.click(button);
+    await page.waitFor(`window.__fake.chosen > ${chosen} && document.getElementById('conn').dataset.state !== 'busy' && !document.getElementById('connect').disabled`, 20000);
   };
   const flashEq = (page, tag2, name, from = 0) => page.eval(`(async () => {
     const img = new Uint8Array(await (await fetch('/fw/${tag2}/${name}')).arrayBuffer());
@@ -173,13 +180,11 @@ async function run({ width, height, dark, tag, checks }) {
   C((await page.eval(`document.getElementById('board').value`)) === 'epaper-1in54-v2', 'S3 behind a resetting open and a re-enumerating USB: connected');
   await page.click('#connect'); // disconnect
   // BOOT held while plugging in: the loader waits, Connect without reset
-  await page.eval(`window.__fake.config = { board: 'epaper-1in54-v2', inRom: true }`);
   await page.click('#connect-more');
   C(await page.eval(`!document.getElementById('connect-menu').hidden && document.activeElement.id === 'connect-noreset'`), 'connect menu opens with Connect without reset focused');
   await shot(page, '14-connect-menu');
-  await page.click('#connect-noreset');
-  await page.waitFor(`document.getElementById('conn').dataset.state === 'on'`, 20000);
-  C((await page.eval(`window.__fake.port.device.boots.length`)) === 0 && (await text(page, 'log')).includes('Attempt 1/2: no reset'), 'connect without reset: no reset, connected');
+  await connect(page, { board: 'epaper-1in54-v2', inRom: true }, '#connect-noreset');
+  C((await page.eval(`document.getElementById('conn').dataset.state`)) === 'on' && (await page.eval(`window.__fake.port.device.boots.length`)) === 0 && (await text(page, 'log')).includes('Attempt 1/2: no reset'), 'connect without reset: no reset, connected');
   await page.close();
 
   // errors
