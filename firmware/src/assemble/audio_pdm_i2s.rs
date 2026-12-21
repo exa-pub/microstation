@@ -40,8 +40,16 @@ const MIC_RING: usize = 32;
 /// Bytes dropped when a capture starts: 10 ms. The PDM filter starts with a burst of eight
 /// samples up to a quarter of full scale (measured: -8771, -319, 3270, -7721, 650, ...).
 const MIC_SETTLE: usize = MIC_CHUNK;
-/// bytes per DMA descriptor of the speaker ring: 32 ms of 16-bit stereo frames
-const SPK_CHUNK: usize = 2048;
+/// Bytes per DMA descriptor of the speaker ring: 128 stereo 16-bit frames, one block of the
+/// audio task (5.3 ms at 24 kHz). esp-hal links a descriptor to the running chain only once it
+/// is full, and on the board a link made while the DMA is close to the chain's end is not
+/// followed: the transfer ends with data queued and the restart drops it. Descriptors of 21 ms,
+/// filled 20 ms at a time, did that at the end of every answer of a call and at the start of
+/// about half (up to 85 ms of speech lost); one-block descriptors are linked long before the
+/// DMA gets near them.
+const SPK_CHUNK: usize = 512;
+/// Descriptors of the speaker ring: 85 ms at 24 kHz, 128 ms at 16 kHz.
+const SPK_RING: usize = 16;
 
 /// The peripherals of the audio path.
 pub struct Parts {
@@ -117,7 +125,7 @@ pub(super) fn init(
     };
     let speaker = Speaker {
         tx: Some(tx),
-        buf: Some(esp_hal::dma_tx_stream_buffer!(4 * SPK_CHUNK, SPK_CHUNK)),
+        buf: Some(esp_hal::dma_tx_stream_buffer!(SPK_RING * SPK_CHUNK, SPK_CHUNK)),
         amp: amp_spk,
         lock,
         route: route_spk,
@@ -691,8 +699,8 @@ impl SpeakerStream for SpeakerPlay<'_> {
                 SpkState::Filling(..) => self.start()?,
                 SpkState::Running(t) => {
                     if n == 0 {
-                        // room appears when a descriptor has been played: well within the
-                        // ring's 128 ms. No sign of life in twice that, or an error: start over
+                        // room appears when a descriptor has been played: within
+                        // milliseconds. No sign of life in 300 ms, or an error: start over
                         let room = embassy_time::with_timeout(
                             Duration::from_millis(300),
                             t.wait_for_available_async(),
