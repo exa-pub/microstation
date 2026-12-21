@@ -12,6 +12,9 @@
   - pull request: the boards the change touches (their directory, a driver they use, or
     every board for shared code) and the representatives, with the m5emu smoke test;
   - push to main: every board; nightly: every board with the smoke test.
+- **A board lives in `boards/<id>/` and its feature line only.** Shared code and tools take
+  its facts from the descriptor (fwpack its chip, by `release.sh`), so a board's pull request
+  runs that board and the representatives.
 - **Representatives:** one per SoC, audio topology and display class: Core2 v1.3 and v1.1,
   e-paper, BOX-3, Touch-LCD-1.83, MagiClick 2.5 (compact), Touch-LCD-1.85C (round, QSPI),
   SenseCAP Watcher (knob), Bread Compact S3 LCD (I2S microphone and amplifier), T-Circle-S3

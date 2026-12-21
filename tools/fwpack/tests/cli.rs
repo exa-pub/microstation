@@ -77,11 +77,16 @@ fn pack_verify_manifest() {
             "app.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.4.0",
         ],
     );
-    assert!(out.contains("core2-v13-1.4.0.gbfw: core2-v13 1.4.0"), "{out}");
+    assert!(
+        out.contains("core2-v13-1.4.0.gbfw: core2-v13 1.4.0"),
+        "{out}"
+    );
     ok(
         &dir,
         &[
@@ -90,6 +95,8 @@ fn pack_verify_manifest() {
             "app2.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.5.0",
             "--min-from",
@@ -126,9 +133,21 @@ fn pack_verify_manifest() {
     ] {
         assert!(out.contains(line), "missing {line:?} in:\n{out}");
     }
-    ok(&dir, &["verify", "next.gbfw", "--board", "core2-v13"]);
+    ok(
+        &dir,
+        &[
+            "verify",
+            "next.gbfw",
+            "--board",
+            "core2-v13",
+            "--chip",
+            "esp32",
+        ],
+    );
     let err = fails(&dir, &["verify", "next.gbfw", "--board", "epaper-1in54-v2"]);
     assert!(err.contains("not epaper-1in54-v2"), "{err}");
+    let err = fails(&dir, &["verify", "next.gbfw", "--chip", "esp32s3"]);
+    assert!(err.contains("the image is for ESP32"), "{err}");
 
     // the manifest
     let out = ok(
@@ -211,6 +230,8 @@ fn refusals() {
             "app.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
         ];
@@ -230,6 +251,8 @@ fn refusals() {
             "s3.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
         ],
@@ -243,11 +266,13 @@ fn refusals() {
             "s3.bin",
             "--board",
             "epaper-1in54-v2",
+            "--chip",
+            "esp32s3",
             "--version",
             "1.0.0",
         ],
     );
-    // unknown board needs --chip
+    // the chip is the caller's to give (release.sh: the board descriptor's)
     let err = fails(
         &dir,
         &[
@@ -298,6 +323,8 @@ fn refusals() {
             "bad.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
         ],
@@ -311,6 +338,8 @@ fn refusals() {
             "bad.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
             "--allow-invalid-image",
@@ -335,6 +364,8 @@ fn refusals() {
             "merged.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
         ],
@@ -351,6 +382,8 @@ fn refusals() {
             "two.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
         ],
@@ -366,6 +399,8 @@ fn refusals() {
             "app.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "1.0.0",
             "-o",
@@ -399,6 +434,8 @@ fn refusals() {
             "s3.bin",
             "--board",
             "epaper-1in54-v2",
+            "--chip",
+            "esp32s3",
             "--version",
             "1.0.0",
             "-o",
@@ -460,7 +497,18 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
     )
     .unwrap();
     // no --version: the image's own
-    let out = ok(&dir, &["pack", "--image", "app.bin", "--board", "core2-v13"]);
+    let out = ok(
+        &dir,
+        &[
+            "pack",
+            "--image",
+            "app.bin",
+            "--board",
+            "core2-v13",
+            "--chip",
+            "esp32",
+        ],
+    );
     assert!(out.contains("core2-v13-2.3.4.gbfw"), "{out}");
     ok(
         &dir,
@@ -470,6 +518,8 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "app.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "2.3.4",
         ],
@@ -482,6 +532,8 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "app.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "2.3.5",
         ],
@@ -495,6 +547,8 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "app.bin",
             "--board",
             "core2-v13",
+            "--chip",
+            "esp32",
             "--version",
             "2.3.5",
             "--force-version",
@@ -509,7 +563,15 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
     std::fs::write(dir.join("plain.bin"), test_image(CHIP_ESP32, 1, 20_000)).unwrap();
     let err = fails(
         &dir,
-        &["pack", "--image", "plain.bin", "--board", "core2-v13"],
+        &[
+            "pack",
+            "--image",
+            "plain.bin",
+            "--board",
+            "core2-v13",
+            "--chip",
+            "esp32",
+        ],
     );
     assert!(err.contains("--version is required"), "{err}");
 }
@@ -539,6 +601,8 @@ fn a_manifest_that_would_not_fit_the_stations_buffer_is_refused() {
                 "app.bin",
                 "--board",
                 "core2-v13",
+                "--chip",
+                "esp32",
                 "--version",
                 &version,
                 "-o",
