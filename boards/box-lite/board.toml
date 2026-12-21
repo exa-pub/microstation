@@ -1,0 +1,135 @@
+# Espressif ESP32-S3-BOX-Lite (ESP32-S3, 16 MB flash, 8 MB octal PSRAM): a 320 × 240 ST7789 on SPI,
+# three keys on a resistor ladder and BOOT, an ES8156 DAC with an NS4150, an ES7243E for the two
+# microphones (no reference wired). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-box-lite` (`m5emu --wiring`; from Espressif's esp-bsp
+# `esp-box-lite` and the board's schematic), xiaozhi-esp32 `boards/esp-box-lite` (the keys, the
+# reference taken from the playback). Emulator-verified only.
+
+[board]
+vendor = "Espressif"
+title = "Espressif ESP32-S3-BOX-Lite"
+m5emu = "esp32-s3-box-lite"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 8, scl = 18 },
+  { id = "spi", kind = "spi", sclk = 7, mosi = 6 },
+  # data out to the ES8156, in from the ES7243E
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 17, ws = 47, dout = 15, din = 16 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "prev", ladder = 1, volts = 2.41 },
+  { id = "enter", ladder = 1, volts = 1.98 },
+  { id = "next", ladder = 1, volts = 0.82 },
+]
+ladder = [
+  { pin = 1, idle_v = 3.3 },
+]
+
+[wiring.lines]
+pa = 46                                                 # the NS4150's CTRL
+power = "high"
+lcd_reset = { from = "gpio48", active = "low" }
+backlight = { from = "gpio45", active = "low" }
+
+[[wiring.part]]
+id = "dac"
+chip = "es8156"
+bus = "i2c"
+address = 0x08
+i2s = "i2s"
+dout = 15
+
+[[wiring.part]]
+id = "adc"
+chip = "es7243e"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 16
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+part = "ns4150"
+enable = "pa"
+after = "dac"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 5
+dc = 4
+reset = "lcd_reset"
+backlight = "backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "box-lite"
+name = "Espressif ESP32-S3-BOX-Lite"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "pa", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# Landscape: a quarter turn from the controller's scan (m5emu's glass); IPS glass
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_y = true
+invert = true
+
+# The ladder's keys as the compact profile's three: next, select, back
+[station.input]
+keys = ["next", "enter", "prev"]
+
+[station.audio]
+codec = "dac"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions. The levels are not measured: the DAC at the e-paper
+# board's -16 dB, the ES7243E's PGA at its BSP's 30 dB (microphone on AIN1, left).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_settle_ms = 60
+
+[station.adc]
+mic_inputs = [1]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 0

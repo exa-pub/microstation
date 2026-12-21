@@ -1,0 +1,12 @@
+[package]
+name = "es8156"
+version = "0.1.0"
+edition = "2021"
+description = "ES8156 stereo audio DAC on embedded-hal-async I2C: set-up, volume, mute, power-down; no_std"
+license = "MIT"
+
+[dependencies]
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

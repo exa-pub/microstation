@@ -1,6 +1,6 @@
-//! A touch panel: the FocalTech family (FT6336U), Hynitron CST816/CST820, Goodix GT911/GT1151,
-//! Parade TT21100 or the SPD2010's touch side (`board_touch`), on the board's I2C bus or one of
-//! its own (`board_touch_bus`). Points go through the board's transform
+//! A touch panel: the FocalTech family (FT6336U), Hynitron CST816/CST820 and CST9217/CST9220,
+//! Goodix GT911/GT1151, Parade TT21100, or the touch side of an SPD2010, AXS15231B or ST77922
+//! (`board_touch`), on the board's I2C bus or one of its own (`board_touch_bus`). Points go through the board's transform
 //! (`desc::TOUCH`); a panel taller than the screen has keys in the strip below it.
 use embassy_time::{Duration, Instant, Timer};
 #[cfg(board_touch_int = "gpio")]
@@ -19,6 +19,9 @@ pub struct Touch {
     bus: &'static I2cBus,
     #[cfg(board_touch_int = "gpio")]
     int: Flex<'static>,
+    /// (it remembers whether its firmware takes the reports' acknowledgement)
+    #[cfg(board_touch = "cst92xx")]
+    cst: cst92xx::Cst92xx<super::I2cDev>,
 }
 
 /// A GT911's INT at the level that picks its address, before the power-up's reset ends.
@@ -44,13 +47,22 @@ impl Touch {
             int.apply_input_config(&esp_hal::gpio::InputConfig::default());
             int.set_input_enable(true);
         }
-        Self { bus, int }
+        Self {
+            bus,
+            int,
+            #[cfg(board_touch = "cst92xx")]
+            cst: cst92xx::Cst92xx::new(super::I2cDev(bus), TOUCH_ADDR),
+        }
     }
 
     /// The controller on the bus, read every 20 ms (no interrupt line).
     #[cfg(not(board_touch_int = "gpio"))]
     pub(super) fn new(bus: &'static I2cBus) -> Self {
-        Self { bus }
+        Self {
+            bus,
+            #[cfg(board_touch = "cst92xx")]
+            cst: cst92xx::Cst92xx::new(super::I2cDev(bus), TOUCH_ADDR),
+        }
     }
 
     /// Before the first report: a GT911's INT low for 50 ms after its reset (linux
@@ -103,6 +115,28 @@ impl Touch {
                 log::warn!("touch: no TT21100 at {TOUCH_ADDR:#04x}: {e:?}");
             }
         }
+        // (debug-info mode, where current firmware reports; the legacy one back to normal)
+        #[cfg(board_touch = "cst92xx")]
+        match self.cst.probe(&mut embassy_time::Delay).await {
+            Ok(i) => log::info!(
+                "touch: {:?} project {:#06x} at {TOUCH_ADDR:#04x}, {} x {}",
+                i.variant,
+                i.project,
+                i.resolution.0,
+                i.resolution.1
+            ),
+            Err(e) => log::warn!("touch: no CST92xx at {TOUCH_ADDR:#04x}: {e:?}"),
+        }
+        #[cfg(board_touch = "st77922")]
+        {
+            let mut bus = self.bus.lock().await;
+            if let Err(e) = st77922::St77922::new(Locked(&mut bus), TOUCH_ADDR)
+                .probe()
+                .await
+            {
+                log::warn!("touch: no ST77922 touch at {TOUCH_ADDR:#04x}: {e:?}");
+            }
+        }
     }
 
     /// The number of touches and the first point, in the screen's coordinates; `None` when the
@@ -146,6 +180,22 @@ impl Touch {
                     .await
                     .ok()??,
             );
+            #[cfg(board_touch = "axs15231b")]
+            let r = first(
+                &axs15231b::Axs15231b::new(i2c, TOUCH_ADDR)
+                    .read()
+                    .await
+                    .ok()?,
+            );
+            // (one point is enough: the first record)
+            #[cfg(board_touch = "st77922")]
+            let r = first(&st77922::St77922::new(i2c, TOUCH_ADDR).read().await.ok()?);
+            #[cfg(board_touch = "cst92xx")]
+            let r = {
+                drop(bus);
+                // (no new snapshot: an echoed acknowledgement)
+                first(&self.cst.read().await.ok()??)
+            };
             r
         };
         if desc::TOUCH_MAPPED && n > 0 {

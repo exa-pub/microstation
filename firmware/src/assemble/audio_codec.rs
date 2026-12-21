@@ -1,7 +1,8 @@
 //! Audio on the S3: the I2S engine, both directions at once, at one fixed rate, for every way a
 //! board wires its sound:
 //!
-//! * a codec (`board_codec`: ES8311, ES8388, ES8389) takes both directions on one I2S;
+//! * a codec (`board_codec`: ES8311, ES8388, ES8389) takes both directions on one I2S; an
+//!   ES8156 is a DAC only, always beside an ADC;
 //! * with an ES7210 or an ES7243E (`board_adc`) the codec is the speaker's DAC and the ADC takes
 //!   the microphones (the ES7243E a stereo pair, the microphone left, no reference wired);
 //! * without a codec an I2S amplifier or DAC plays (MAX98357A, NS4168, PCM510x: no control
@@ -294,6 +295,7 @@ pub struct Engine {
             board_codec = "es8311",
             board_codec = "es8388",
             board_codec = "es8389",
+            board_codec = "es8156",
             board_adc = "es7210",
             board_adc = "es7243e"
         )),
@@ -480,6 +482,18 @@ impl Engine {
         )
     }
 
+    /// The ES8156: the speaker's DAC.
+    #[cfg(board_codec = "es8156")]
+    fn codec(&self) -> es8156::Es8156<I2cDev> {
+        es8156::Es8156::new(
+            self.i2c,
+            desc::CODEC_ADDR,
+            es8156::Config {
+                volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
+            },
+        )
+    }
+
     /// The ES8388: the microphone on the left ADC at its gain, the right ADC the speaker's signal
     /// at 0 dB on a board-loopback board (else a second microphone), the board's output pair.
     #[cfg(board_codec = "es8388")]
@@ -599,14 +613,20 @@ impl Engine {
     /// The codec (and the ADC), with MCLK running. (Without a codec or an ADC: nothing to set
     /// up; an I2S amplifier plays what its port carries.)
     async fn codec_up(&self) -> bool {
-        #[cfg(any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8389"))]
+        #[cfg(any(
+            board_codec = "es8311",
+            board_codec = "es8388",
+            board_codec = "es8389",
+            board_codec = "es8156"
+        ))]
+        #[allow(unused_mut)]
         let mut codec = self.codec();
         #[cfg(board_codec = "es8311")]
         if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
             log::warn!("audio: codec: {e:?}");
             return false;
         }
-        #[cfg(any(board_codec = "es8388", board_codec = "es8389"))]
+        #[cfg(any(board_codec = "es8388", board_codec = "es8389", board_codec = "es8156"))]
         if let Err(e) = codec.init().await {
             log::warn!("audio: codec: {e:?}");
             return false;
@@ -690,7 +710,7 @@ impl Engine {
 
     async fn stop(&mut self, run: Run) {
         self.amp.set(false).await;
-        #[cfg(any(board_codec = "es8311", board_codec = "es8388"))]
+        #[cfg(any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8156"))]
         let _ = self.codec().power_down().await;
         #[cfg(board_codec = "es8389")]
         let _ = self.codec().power_down(&mut Delay).await;
