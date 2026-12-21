@@ -55,6 +55,9 @@ The runtime:
 - A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
   down to the lowest dirty one. A touch chip may have an I2C bus of its own; no other part shares it.
+- An RGB panel's pins are a bus `kind = "rgb"` (m5emu has none); its controller's 3-wire bus
+  is a `spi` bus of SoC pins or expander `lines` ([rgb-panels.md](rgb-panels.md)). An i80
+  panel's bus is `kind = "i80"`: `wr` and eight `data`.
 
 ## Why
 

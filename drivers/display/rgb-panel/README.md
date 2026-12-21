@@ -10,11 +10,12 @@ reset line and supply, touch (`gt911`, `ft6336u`). MIPI-DSI ST7701S (P4) is not 
 **Layer:** drivers (`drivers/display`), over `embedded-hal`; used by the firmware's board runtime.
 
 **Descriptor:**
-- `[[wiring.part]]`: `chip` (`st7701s`, `gc9503`, `st7262`), `table` (an `init` constant), `cs`,
-  `scl`, `sda` as `<gpio>` or `<expander>.p<n>`, optional `reset`.
-- `[station.screen]`: `pixels`, `colmod` (16 or 18 bits), `madctl` (00h; GC9503 10h).
-- `[rgb]`: `pclk_hz`, `hsync`/`vsync` = `[pulse, back, front]`, `pclk_active_neg`, the
-  `pclk`, `de`, `hsync`, `vsync` pins and `data` (16 pins, B0 first), `bounce_lines`.
+- a bus `kind = "rgb"`: `pclk`, `de`, `hsync`, `vsync`, `data` (16 pins, B0 first; m5emu has
+  none);
+- the controller's part: `chip` (`st7701s`, `gc9503`, `st7262`), `bus` its 3-wire bus (a `spi`
+  bus whose `sclk`, `mosi` are SoC pins or `lines` on an expander), `cs`, optional `reset`;
+- `[station.screen]`: `timing` (a `timing` constant), `table` (an `init` constant; default
+  per controller), `colmod` (16 or 18), `bounce_lines` (default 10).
 - On the YuYing 3.13" the 3-wire SCL and SDA are R3 and R4: the set-up runs before LCD_CAM
   takes the pins.
 
@@ -26,27 +27,10 @@ reset line and supply, touch (`gt911`, `ft6336u`). MIPI-DSI ST7701S (P4) is not 
 | Waveshare S3 Touch LCD 4.3C / 7C | ST7262 | `ST7262_WAVESHARE_4_3C` / `_7C` | none |
 | Kevin YuYing 3.13" | GC9503, `GC9503_YUYING_376X960` | `RGB_376X960` | GPIO 48 cs, 17 scl, 16 sda |
 
-## LCD_CAM integration (board runtime, unverified on hardware)
+## LCD_CAM
 
-The vendored esp-hal has `lcd_cam::lcd::dpi::Dpi`; `Timing` maps onto its `FrameTiming`
-(`h_total`, `h_blank_front` = sync + back porch, the same vertically), 16-bit mode, RGB565
-little-endian words. What it needs around it:
-
-- **Frame buffer in PSRAM:** RGB565, `frame_bytes` (460,800 B at 480×480, 768,000 B at
-  800×480); one buffer and partial redraws, or two (1.5 MB at 800×480) to avoid tearing.
-  With 8 MB PSRAM and a call's ~2.25 MB this fits.
-- **Bounce buffers:** esp-idf streams through two internal-RAM buffers of N lines (10 to 20
-  on these boards: 19–32 KB), refilled from PSRAM on each DMA end-of-buffer interrupt, so a
-  slow PSRAM read never starves the panel. esp-hal has no such mode: a ring of two
-  descriptors over internal buffers and an IRAM interrupt that copies the next lines, on
-  the UI core. The copy is CPU time (32 MB/s at 16 MHz); the alternative, DMA straight from
-  the PSRAM buffer (`send(true, ..)` looping), costs no CPU but shifts the picture when the
-  bus is busy.
-- **pclk and PSRAM bandwidth:** while a line is visible the panel reads 2 bytes a clock
-  (`peak_read_bytes_per_s`: 32 MB/s at 16 MHz, 36 MB/s at 18 MHz), continuously, beside the
-  call's audio rings, TLS records and UI drawing. Octal PSRAM at 80 MHz DDR moves at most
-  160 MB/s raw; the sources run 16–18 MHz. Stay there; quad PSRAM halves the headroom.
-- **Flash writes** (kv, updates) switch the cache off: no PSRAM reads, so the stream
-  underruns for the write's length. The refill must sit in IRAM and skip, and the frame
-  restart at the next VSYNC (esp-idf's `RESTART_IN_VSYNC`); esp-idf avoids the gap by
-  running code from PSRAM (`SPIRAM_XIP_FROM_PSRAM`).
+The stream (`firmware/src/assemble/display_rgb.rs`): bounce buffers in internal RAM refilled
+by a memory-to-memory DMA, [decisions/rgb-panels.md](../../../docs/decisions/rgb-panels.md).
+`Timing` maps onto esp-hal's `FrameTiming` (`h_blank_front` = sync + back porch, the same
+vertically), 16-bit mode, RGB565 low byte first. A pixel clock of 16–18 MHz reads 32–36 MB/s of
+PSRAM while a line is visible (`peak_read_bytes_per_s`): octal PSRAM only.

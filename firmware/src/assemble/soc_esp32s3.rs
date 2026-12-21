@@ -18,12 +18,24 @@ pub type ConsoleRx = esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp
 #[cfg(board_console = "uart")]
 pub type ConsoleRx = esp_hal::uart::UartRx<'static, esp_hal::Async>;
 
-/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. An LCD's SPI DMA
-/// buffer (8 KiB, `display_dcs`) comes out of the heap's share, not the main stack's.
-#[cfg(not(any(board_display = "dcs-spi", board_display = "dcs-qspi")))]
+/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. An LCD's DMA
+/// buffer (8 KiB, `display_dcs`, `display_qspi`; an RGB stream's bounce buffers,
+/// `display_rgb`) comes out of the heap's share, not the main stack's.
+#[cfg(not(any(
+    board_display = "dcs-spi",
+    board_display = "dcs-qspi",
+    board_display = "dcs-i80",
+    board_display = "rgb"
+)))]
 const HEAP_STATIC: usize = 112 * 1024;
-#[cfg(any(board_display = "dcs-spi", board_display = "dcs-qspi"))]
+#[cfg(any(
+    board_display = "dcs-spi",
+    board_display = "dcs-qspi",
+    board_display = "dcs-i80"
+))]
 const HEAP_STATIC: usize = 104 * 1024;
+#[cfg(board_display = "rgb")]
+const HEAP_STATIC: usize = (112 * 1024 - super::display::STATIC_BYTES) & !1023;
 /// The bootloader's RAM that is free once the application runs (`dram2_seg` of esp-hal's
 /// linker script, 72 kB; a little stays for `.dram2_uninit` statics).
 const HEAP_RECLAIMED: usize = 64 * 1024;

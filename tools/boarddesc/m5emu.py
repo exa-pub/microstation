@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 # the wiring's keys the descriptor carries (m5emu's names), in the order they are written
 BUS_KEYS = ["id", "kind", "sda", "scl", "sclk", "mosi", "miso", "mclk", "bclk", "ws", "dout", "din", "tx", "rx",
-            "clk", "cmd", "data"]
+            "clk", "cmd", "wr", "pclk", "de", "hsync", "vsync", "data", "lines"]
 PART_KEYS = ["id", "chip", "part", "variant", "hook", "bus", "address", "addresses", "cs", "dc", "busy", "int",
              "reset", "supply", "enable", "backlight", "bus_power", "i2s", "din", "dout", "after", "echo_of", "echo_inputs",
              "channel", "size", "mount"]
@@ -80,13 +80,20 @@ def subset(w):
         parts.append(q)
     # (m5emu's voltages are f32s widened: to the millivolt)
     volts = lambda d, keys: {k: round(d[k], 3) if isinstance(d[k], float) else d[k] for k in keys if k in d}
-    out = {"bus": [{k: b[k] for k in BUS_KEYS if k in b} for b in w.get("bus", [])], "part": parts,
+    def bus(b):
+        out = {k: b[k] for k in BUS_KEYS if k in b}
+        if "lines" in out:
+            out["lines"] = {n: line(l) for n, l in out["lines"].items()}
+        return out
+    out = {"bus": [bus(b) for b in w.get("bus", [])], "part": parts,
            "lines": {n: line(l) for n, l in w.get("lines", {}).items()},
            "key": [volts(x, KEY_KEYS) for x in w.get("key", [])],
            "ladder": [volts(x, LADDER_KEYS) for x in w.get("ladder", [])],
            "input": [{"to": i["to"], "from": line(i["from"])} for i in w.get("input", [])]}
     if w.get("battery"):
         out["battery"] = {"pin": w["battery"]["pin"], "ratio": w["battery"]["ratio"]}
+    if w.get("expander_line"):
+        out["expander_line"] = [{"line": e["line"], "from": e["from"]} for e in w["expander_line"]]
     return out
 
 
@@ -122,7 +129,7 @@ def wiring_toml(w, notes=None):
         return f"  # {n}" if isinstance(n, str) else ""
 
     o = ["[wiring]\n"]
-    for table, key in (("bus", "id"), ("key", "id"), ("ladder", "pin"), ("input", "to")):
+    for table, key in (("bus", "id"), ("key", "id"), ("ladder", "pin"), ("input", "to"), ("expander_line", "line")):
         if w.get(table):
             o.append(f"{table} = [\n")
             for x in w[table]:
@@ -314,6 +321,8 @@ def compare(ours, dev):
         cmp(f"ladder.{pin}.idle_v", a.get("idle_v"), b.get("idle_v"))
     for to, a, b in by("input", "to", our_w, theirs_w):
         cmp_line(f"input.{to}", a["from"], b["from"])
+    for n, a, b in by("expander_line", "line", our_w, theirs_w):
+        cmp(f"expander_line.{n}", a["from"], b["from"])
     cmp("battery", our_w.get("battery"), theirs_w.get("battery"))
     # a line only one side names is a note unless the other side has it in place or in a
     # line of its own (`amp_enable` = the GPIO46 term of m5emu's `speaker`)

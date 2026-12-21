@@ -206,6 +206,20 @@ board-atk-s3-box0 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-bread-s3cam = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 board-du-chatx = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 board-zhengchen-1in54 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+# RGB panels on LCD_CAM (ESP32-S3): Espressif ESP32-S3-LCD-EV-Board (v1.5, v1.4) and -2,
+# Waveshare ESP32-S3-Touch-LCD-4B, -4.3C, -7C, Kevin YuYing 3.13" (its log on UART0).
+# Emulator-verified only.
+board-lcd-ev-board = ["chip-esp32s3", "audiokit/ram-hot"]
+board-lcd-ev-board-v14 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-lcd-ev-board-2 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-touch-lcd-4b = ["chip-esp32s3", "audiokit/ram-hot"]
+board-touch-lcd-4in3c = ["chip-esp32s3", "audiokit/ram-hot"]
+board-touch-lcd-7c = ["chip-esp32s3", "audiokit/ram-hot"]
+board-yuying-313lcd = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+# Alientek ATK-DNESP32S3-BOX and -BOX2 (ESP32-S3): compact, an ST7789 on an 8-bit i80 bus;
+# ES8311 without MCLK, ES8389. Emulator-verified only.
+board-atk-s3-box = ["chip-esp32s3", "audiokit/ram-hot"]
+board-atk-s3-box2 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
@@ -375,6 +389,7 @@ buttons = { path = "../drivers/input/buttons" }
 lipo-gauge = { path = "../drivers/power/lipo-gauge" }
 dcs-spi = { path = "../drivers/display/dcs-spi" }
 dcs-qspi = { path = "../drivers/display/dcs-qspi" }
+rgb-panel = { path = "../drivers/display/rgb-panel" }
 ft6336u = { path = "../drivers/touch/ft6336u" }
 cst816 = { path = "../drivers/touch/cst816" }
 gt911 = { path = "../drivers/touch/gt911" }

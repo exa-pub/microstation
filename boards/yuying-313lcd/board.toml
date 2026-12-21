@@ -1,0 +1,105 @@
+# Kevin YuYing 3.13" LCD: a GC9503 376 x 960 bar panel on RGB, set up over 3-wire SPI on pins
+# the stream takes afterwards (SCL and SDA are R3 and R4), ES8311 + amplifier, BOOT.
+# Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/kevin/yuying-313lcd` (config.h, pin_config.h, the `.cc`: the
+# set-up, the 16 MHz stream), m5emu's `kevin-yuying-313lcd`. Emulator-verified only.
+
+[board]
+vendor = "Kevin"
+title = "Kevin YuYing 3.13\" LCD"
+m5emu = "kevin-yuying-313lcd"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  # the panel's set-up: CS 48, SCL 17, SDA 16 (3-wire)
+  { id = "spi", kind = "spi", sclk = 17, mosi = 16 },
+  { id = "i2s", kind = "i2s", mclk = 42, bclk = 41, ws = 39, dout = 38, din = 40 },
+  # its picture (m5emu has no pins here: xiaozhi's; B0..B4, G0..G5, R0..R4)
+  { id = "rgb", kind = "rgb", pclk = 7, de = 15, hsync = 6, vsync = 5, data = [47, 21, 14, 13, 12, 11, 10, 9, 46, 3, 20, 19, 8, 18, 17, 16] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+speaker = { all = [45] }                                # the amplifier's enable
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 40
+dout = 38
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9503"
+bus = "spi"
+cs = 48
+backlight = "lcd_backlight"
+
+[wiring.lines.lcd_backlight]
+from = "gpio4"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "yuying-313lcd"
+name = "Kevin YuYing 3.13\" LCD"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"                            # GPIO19/20 (USB) are R0 and G5 of the stream
+
+[station.bus]
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [376, 960]
+color = "rgb565"
+refresh = "fast"
+timing = "RGB_376X960"
+table = "GC9503_YUYING_376X960"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

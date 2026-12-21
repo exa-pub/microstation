@@ -1,0 +1,156 @@
+# Waveshare ESP32-S3-Touch-LCD-7C: an ST7262 800 x 480 RGB IPS panel, GT911 touch, a CH32V003
+# expander (the touch panel's reset, the backlight's enable and PWM, the amplifiers), ES8389 + two
+# NS4150B, ES7210 with the codec's output on MIC3, BQ27220, PCF85063A; 32 MB of octal flash.
+# Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/waveshare/esp32-s3-touch-lcd-7c` (config.h: the RGB pins and
+# timing; the `.cc`: EXIO1..3 high, the touch reset with INT low, the backlight's duty),
+# m5emu's `esp32-s3-touch-lcd-7c`. Emulator-verified only (m5emu runs its flash as quad).
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-7C"
+m5emu = "esp32-s3-touch-lcd-7c"
+touch = [800, 480]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R16V"
+module = "ESP32-S3-WROOM-2-N32R16V"
+flash_mb = 32
+psram_mb = 16
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "i2s", kind = "i2s", mclk = 6, bclk = 44, ws = 16, dout = 15, din = 43 },
+  # B3..B7, G2..G7, R3..R7 (m5emu has no pins here: xiaozhi's config.h)
+  { id = "rgb", kind = "rgb", pclk = 7, de = 5, hsync = 46, vsync = 3, data = [14, 38, 18, 17, 10, 39, 0, 45, 9, 8, 21, 1, 2, 42, 41, 40] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+speaker = "io.p3"
+lcd_disp = "io.p2"                                      # the backlight's enable (DISP)
+
+[[wiring.part]]
+id = "io"
+chip = "ch32v003"
+bus = "i2c"
+address = 0x24
+
+[[wiring.part]]
+id = "codec"
+chip = "es8389"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+dout = 15
+
+[[wiring.part]]
+id = "gauge"
+chip = "bq27220"
+bus = "i2c"
+address = 0x55
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 43
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+# INT is low while the reset ends: address 0x5D
+[[wiring.part]]
+id = "touch"
+chip = "gt911"
+bus = "i2c"
+address = 0x5d
+addresses = [0x5d, 0x14]
+int = 4
+reset = { from = "io.p1", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7262"
+bus = "rgb"
+backlight = "io.pwm"
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-7c"
+name = "Waveshare ESP32-S3-Touch-LCD-7C"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_disp", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# The ST7262 is strapped: no set-up, the stream only.
+[station.screen]
+part = "lcd"
+pixels = [800, 480]
+color = "rgb565"
+refresh = "fast"
+timing = "ST7262_WAVESHARE_7C"
+
+[station.input]
+touch = "touch"
+keys = []                                   # BOOT (GPIO0) is G3 of the stream
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board (the BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

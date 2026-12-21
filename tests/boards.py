@@ -215,7 +215,9 @@ def run(id, image):
         drawn = total - max(count.values())
         diff = sum(1 for ra, rb in zip(a, bb) for x, y in zip(ra, rb) if x != y)
         out.append(f"screen: {len(count)} colours, {100 * drawn / total:.1f} % drawn; {diff} pixels changed in 1.5 s")
-        if drawn < total // 200:
+        # (0.5 % of the screen, at most what that is on 320 x 240: a large glass's first
+        # screen draws as many pixels as a small one's)
+        if drawn < min(total // 200, 384):
             errs.append("the screen is blank")
         if diff > len(a) * len(a[0]) // 50:
             errs.append(f"the screen is not stable ({diff} pixels changed)")

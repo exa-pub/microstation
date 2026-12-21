@@ -3,7 +3,7 @@
 //! The framebuffer lives in PSRAM and belongs to the APP core (the UI task draws into it). The
 //! shell that reads `/dev/screen.*` runs on the PRO core. ARCHITECTURE §5a rule 5 forbids
 //! sharing a PSRAM object between the cores, so `freeze` copies the frame: a small task on the
-//! APP core reads the framebuffer four rows at a time into a buffer in internal RAM, the PRO
+//! APP core reads the framebuffer a few rows at a time into a buffer in internal RAM, the PRO
 //! core copies each batch into a snapshot of its own. Both sides spin for the few milliseconds
 //! this takes; the PRO side gives up after half a second (a black screenshot, logged).
 //!
@@ -17,8 +17,13 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal}
 use embassy_time::{Duration, Instant};
 use station::platform::Screen;
 
-/// Rows per hand-over.
-const BATCH: usize = 4;
+/// Bytes per hand-over: four rows of 480 pixels, fewer of a wider screen.
+const XFER_BYTES: usize = 4 * 480 * 2;
+
+/// Rows per hand-over of a screen `w` pixels wide.
+const fn batch(w: usize) -> usize {
+    XFER_BYTES / (w * 2)
+}
 
 /// Where the framebuffer is (set once by the board; wire byte order, 2 bytes per pixel).
 static FRAME: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
@@ -32,14 +37,14 @@ static CONSUMED: AtomicU32 = AtomicU32::new(0);
 /// Bumped by the PRO core to start a transfer (and to abandon one).
 static EPOCH: AtomicU32 = AtomicU32::new(0);
 
-struct Xfer(UnsafeCell<[u8; BATCH * 480 * 2]>);
+struct Xfer(UnsafeCell<[u8; XFER_BYTES]>);
 // SAFETY: the two cores take turns, ordered by PRODUCED / CONSUMED.
 unsafe impl Sync for Xfer {}
-static XFER: Xfer = Xfer(UnsafeCell::new([0; BATCH * 480 * 2]));
+static XFER: Xfer = Xfer(UnsafeCell::new([0; XFER_BYTES]));
 
 /// Tell the screenshot path where the framebuffer is.
 pub fn register(frame: *mut u8, w: usize, h: usize) {
-    assert!(w <= 480);
+    assert!(batch(w) > 0);
     FRAME_W.store(w as u32, Release);
     FRAME_H.store(h as u32, Release);
     FRAME.store(frame, Release);
@@ -58,7 +63,8 @@ pub async fn serve() -> ! {
         if frame.is_null() {
             continue;
         }
-        let batches = h.div_ceil(BATCH);
+        let rows_of = batch(w);
+        let batches = h.div_ceil(rows_of);
         let t0 = Instant::now();
         'transfer: for k in 0..batches {
             // wait until the other core has taken the previous batch
@@ -68,12 +74,12 @@ pub async fn serve() -> ! {
                 }
                 core::hint::spin_loop();
             }
-            let rows = BATCH.min(h - k * BATCH);
+            let rows = rows_of.min(h - k * rows_of);
             // SAFETY: CONSUMED == k: the PRO core is not reading the buffer; the framebuffer
             // is only written by the UI task, which is not running while this task is.
             unsafe {
                 core::ptr::copy_nonoverlapping(
-                    frame.add(k * BATCH * w * 2),
+                    frame.add(k * rows_of * w * 2),
                     (*XFER.0.get()).as_mut_ptr(),
                     rows * w * 2,
                 );
@@ -110,7 +116,8 @@ impl CrossCoreScreen {
         EPOCH.fetch_add(1, AcqRel);
         REQUEST.signal(());
         let t0 = Instant::now();
-        let batches = self.h.div_ceil(BATCH);
+        let rows_of = batch(self.w);
+        let batches = self.h.div_ceil(rows_of);
         for k in 0..batches {
             while PRODUCED.load(Acquire) != k as u32 + 1 {
                 if t0.elapsed() > Duration::from_millis(500) {
@@ -119,8 +126,8 @@ impl CrossCoreScreen {
                 }
                 core::hint::spin_loop();
             }
-            let rows = BATCH.min(self.h - k * BATCH);
-            let at = k * BATCH * self.w * 2;
+            let rows = rows_of.min(self.h - k * rows_of);
+            let at = k * rows_of * self.w * 2;
             // SAFETY: PRODUCED == k + 1: the APP core has finished writing this batch
             unsafe {
                 core::ptr::copy_nonoverlapping(
@@ -159,7 +166,7 @@ impl Screen for CrossCoreScreen {
         match snap.get(at..at + out.len() * 2) {
             Some(src) => {
                 for (o, p) in out.iter_mut().zip(src.chunks_exact(2)) {
-                    *o = u16::from_be_bytes([p[0], p[1]]);
+                    *o = super::from_wire([p[0], p[1]]);
                 }
             }
             None => out.fill(0),

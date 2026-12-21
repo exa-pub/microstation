@@ -8,7 +8,7 @@
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
 //! | lines, power-up | `lines` (`board_lines_on`: PMIC and expander lines; `board_pmic`) |
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
-//! | screen | `display_dcs`, `display_qspi`, `display_ssd1681` (`board_display`) |
+//! | screen | `display_dcs` (SPI, i80), `display_qspi`, `display_rgb`, `display_ssd1681` (`board_display`) |
 //! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`) |
 //! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`) |
 //! | clock | `rtc` (`board_rtc`) |
@@ -62,8 +62,11 @@ mod power;
 #[path = "power_adc.rs"]
 mod power;
 
-#[cfg(board_display = "dcs-spi")]
+#[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
 #[path = "display_dcs.rs"]
+mod display;
+#[cfg(board_display = "rgb")]
+#[path = "display_rgb.rs"]
 mod display;
 #[cfg(board_display = "dcs-qspi")]
 #[path = "display_qspi.rs"]
@@ -73,6 +76,8 @@ mod display;
 mod display;
 #[cfg(feature = "bringup")]
 pub use display::{LCD_FB_BYTES, LCD_XFERS};
+#[cfg(all(feature = "bringup", board_display = "rgb"))]
+pub use display::LCD_BOUNCE_CYCLES;
 pub use display::{LCD_LOST, crash_screen};
 
 #[cfg(any(board_input = "touch", board_input = "both"))]
@@ -211,7 +216,8 @@ pub struct Board {
 /// Bring the board up on the PRO core: its power lines, heaps, PSRAM, the RTOS time base,
 /// the PMIC's power-up, buses, screen, input, audio.
 pub async fn init() -> Board {
-    let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    #[allow(unused_mut)] // (an RGB panel's set-up borrows pins the stream takes next)
+    let mut p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     // ---- the SoC's power lines first, at their power-up levels (a battery latch: on
     // battery the board runs only while its key is held until here)
     #[allow(unused_variables, unused_mut)]
@@ -255,7 +261,10 @@ pub async fn init() -> Board {
     lines::power_up(&mut lines).await;
 
     // ---- screen
-    #[cfg(all(board_display = "dcs-spi", not(board_screen_cs = "none")))]
+    #[cfg(all(
+        any(board_display = "dcs-spi", board_display = "dcs-i80"),
+        not(board_screen_cs = "none")
+    ))]
     let screen_cs = display::cs(desc::pin!(p, screen_cs));
     #[cfg(board_screen_cs = "none")]
     let screen_cs = display::NoCs;
@@ -269,6 +278,65 @@ pub async fn init() -> Board {
         desc::pin!(p, screen_dc),
     )
     .await;
+    #[cfg(board_display = "dcs-i80")]
+    let display = display::init(
+        desc::periph!(p, screen),
+        desc::periph!(p, screen dma),
+        desc::pin!(p, screen_wr).into(),
+        [
+            desc::pin!(p, screen_d0).into(),
+            desc::pin!(p, screen_d1).into(),
+            desc::pin!(p, screen_d2).into(),
+            desc::pin!(p, screen_d3).into(),
+            desc::pin!(p, screen_d4).into(),
+            desc::pin!(p, screen_d5).into(),
+            desc::pin!(p, screen_d6).into(),
+            desc::pin!(p, screen_d7).into(),
+        ],
+        screen_cs,
+        desc::pin!(p, screen_dc),
+    )
+    .await;
+    // an RGB panel: its controller's set-up (on SoC pins the stream may take next), the stream
+    #[cfg(board_panel_setup = "gpio")]
+    display::setup(display::pin_lines(
+        desc::pin!(p, setup_cs).reborrow(),
+        desc::pin!(p, setup_scl).reborrow(),
+        desc::pin!(p, setup_sda).reborrow(),
+    ))
+    .await;
+    #[cfg(board_panel_setup = "tca9554")]
+    display::setup(display::ExpLines::new(bus).await).await;
+    #[cfg(board_display = "rgb")]
+    let display = display::init(
+        desc::periph!(p, screen),
+        desc::periph!(p, screen dma),
+        desc::periph!(p, screen copy),
+        display::Pins {
+            pclk: desc::pin!(p, screen_pclk).into(),
+            de: desc::pin!(p, screen_de).into(),
+            hsync: desc::pin!(p, screen_hsync).into(),
+            vsync: desc::pin!(p, screen_vsync).into(),
+            data: [
+                desc::pin!(p, screen_d0).into(),
+                desc::pin!(p, screen_d1).into(),
+                desc::pin!(p, screen_d2).into(),
+                desc::pin!(p, screen_d3).into(),
+                desc::pin!(p, screen_d4).into(),
+                desc::pin!(p, screen_d5).into(),
+                desc::pin!(p, screen_d6).into(),
+                desc::pin!(p, screen_d7).into(),
+                desc::pin!(p, screen_d8).into(),
+                desc::pin!(p, screen_d9).into(),
+                desc::pin!(p, screen_d10).into(),
+                desc::pin!(p, screen_d11).into(),
+                desc::pin!(p, screen_d12).into(),
+                desc::pin!(p, screen_d13).into(),
+                desc::pin!(p, screen_d14).into(),
+                desc::pin!(p, screen_d15).into(),
+            ],
+        },
+    );
     #[cfg(board_display = "dcs-qspi")]
     let display = display::init(
         desc::periph!(p, screen),

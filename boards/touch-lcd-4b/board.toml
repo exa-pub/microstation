@@ -1,0 +1,181 @@
+# Waveshare ESP32-S3-Touch-LCD-4B: an ST7701S 480 x 480 RGB IPS panel set up over three pins of a
+# TCA9554, GT911 touch (its INT on the expander: polled), an AXP2101 (ALDO1 the audio's supply),
+# ES8311 + NS4150B, ES7210 with the codec's output on MIC3, PCF85063A, QMI8658.
+# Format: docs/decisions/board-descriptor.md.
+# Sources: xiaozhi-esp32 `boards/waveshare/esp32-s3-touch-lcd-4b` (config.h: the RGB pins and
+# 480 x 480 timing, 18-bit COLMOD; the `.cc`: the ST7701S table, the expander's lines), the
+# schematic's GPIO table, m5emu's `esp32-s3-touch-lcd-4b`. Emulator-verified only.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-4B"
+m5emu = "esp32-s3-touch-lcd-4b"
+touch = [480, 480]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "i2s", kind = "i2s", mclk = 5, bclk = 16, ws = 7, dout = 6, din = 15 },
+  # the ST7701S's 3-wire set-up on the expander: EXIO2 SCL, EXIO1 SDA (lines 102, 101)
+  { id = "setup", kind = "spi", sclk = 102, mosi = 101 },
+  # its picture (m5emu has no pins here: xiaozhi's config.h; B1..B5, G0..G5, R1..R5)
+  { id = "rgb", kind = "rgb", pclk = 9, de = 17, hsync = 46, vsync = 3, data = [40, 41, 42, 2, 1, 21, 8, 18, 45, 38, 39, 10, 11, 12, 13, 14] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+expander_line = [
+  { line = 100, from = "io.p0" },
+  { line = 101, from = "io.p1" },
+  { line = 102, from = "io.p2" },
+]
+
+[wiring.lines]
+speaker = "io.p3"
+aldo1 = "pmic.aldo1"
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 6
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "aldo1"
+i2s = "i2s"
+din = 15
+echo_of = "codec"
+echo_inputs = [3]
+
+# INT reaches only the expander (P6): polled, at the address its reset leaves
+[[wiring.part]]
+id = "touch"
+chip = "gt911"
+bus = "i2c"
+address = 0x5d
+addresses = [0x5d, 0x14]
+reset = { from = "io.p5", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7701s"
+bus = "setup"
+cs = 100
+reset = { from = "io.p7", active = "low" }
+backlight = { from = "gpio4", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-4b"
+name = "Waveshare ESP32-S3-Touch-LCD-4B"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+
+# DCDC1 is the 3.3 V of the SoC and every chip; ALDO1 the audio's
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { line = "aldo1", on = true },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [480, 480]
+color = "rgb565"
+refresh = "fast"
+timing = "RGB_480X480"
+table = "ST7701S_WAVESHARE_4B"
+colmod = 18
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board (the BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]
