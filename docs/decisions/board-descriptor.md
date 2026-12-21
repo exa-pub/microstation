@@ -36,18 +36,23 @@ the UI profile where needed, tuning measured on the board. The caps derive from 
 
 The runtime:
 
-- Lines on parts go over I2C; only the PMICs and expanders a board uses are linked. An
-  expander is set up, outputs off, before its first line in `up`.
+- Lines on parts go over I2C; only the PMICs, expanders and LED drivers a board uses are
+  linked. Such a part is set up, outputs off, before its first line in `up` (an M5PM1 first:
+  its set-up wakes it).
+- The board's I2C bus is the one named `i2c`, else the one its audio parts are on. A second
+  one holds only parts with lines (the AtomS3R's LP5562); the touch chip may have its own.
+- A supply the screen or another part shares with the audio stays on: `up` switches it.
 - A SoC line starts at its first level in `up`; later steps run in order.
 - A DCS panel without `cs` (tied active, or held by a line in `up`) must be alone on its bus.
 - Backlight: a SoC pin is PWM, a PMIC rail its voltage (`backlight_mv`), an expander's `pwm`
-  its duty, any other line on/off. An AMOLED has none: `[station.screen] backlight = "panel"`
+  or an LED driver's channel its duty, any other line on/off. An AMOLED has none: `[station.screen] backlight = "panel"`
   is its own brightness (WRDISBV), sent between two frames.
 - A GT911's INT holds its `address`'s level through `up`, whose reset straps the address.
 - Keys: `[station.input] keys` names the ones the UI reads, as A, B, C (default: every key on
   a SoC pin); a key to ground gets the pull-up. Keys on a resistor ladder (one pad, on ADC1)
   are read every 20 ms: each is held while the pad is within halfway of its neighbours' volts. One `encoder` key is a knob: its detents are
   clicks of A and C, its push (the one key) B. `[station.power] off_key` drops the latch.
+  `pmic` as the last key is an M5PM1's power key: a click is that key, two switch the board off.
 - A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
   down to the lowest dirty one. A touch chip may have an I2C bus of its own; no other part shares it.

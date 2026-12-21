@@ -1,0 +1,143 @@
+# M5Stack StickS3. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `sticks3` (`m5emu --wiring sticks3`: xiaozhi-esp32 `m5stack/stick-s3`, the
+# K150 schematic V0.6), M5GFX. Emulator-verified only (m5emu has a stub of the M5PM1: its power
+# key is not modelled).
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack StickS3"
+m5emu = "sticks3"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import); the amplifier's
+# supply and enable named (m5emu: speaker = all of them)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "spi", kind = "spi", sclk = 40, mosi = 39 },
+  { id = "i2s", kind = "i2s", mclk = 18, bclk = 17, ws = 15, dout = 14, din = 16 },
+]
+key = [
+  { id = "key1", pin = 11 },
+  { id = "key2", pin = 12 },
+]
+input = [
+  { to = "pm.p0", from = "high" },
+]
+
+[wiring.lines]
+ir = "gpio46"
+amp_enable = "pm.p3"
+lcd_reset = { from = "gpio21", active = "low" }
+speaker = { all = ["supply", "pm.p3"] }
+supply = { from = "pm.p2", pull = "high" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "supply"
+i2s = "i2s"
+din = 16
+dout = 14
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "i2c"
+address = 0x68
+
+[[wiring.part]]
+id = "pm"
+chip = "m5pm1"
+bus = "i2c"
+address = 0x6e
+
+[[wiring.part]]
+id = "amp"
+chip = "aw8737a"
+supply = "supply"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789v2"
+bus = "spi"
+cs = 41
+dc = 45
+reset = "lcd_reset"
+supply = "supply"
+backlight = "gpio38"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "sticks3"
+name = "M5Stack StickS3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+# (the M5PM1 runs at 100 kHz, its default)
+[station.bus]
+i2c = { khz = 100 }
+spi = { port = 2, mhz = 40 }
+
+# The M5PM1 is the PMIC: its 3.3 V DC-DC and LDO stay on; G2 switches the LCD and audio
+# supply (on for good), G3 the amplifier.
+[station.power]
+pmic = "pm"
+keep_on = ["dcdc", "ldo"]
+battery = "pmic"
+up = [
+  { line = "supply", on = true },
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# 135 x 240 in the middle of the ST7789's 240 x 320 RAM (M5GFX: columns from 52, rows from 40),
+# IPS glass
+[station.screen]
+part = "lcd"
+pixels = [135, 240]
+color = "rgb565"
+refresh = "fast"
+offset = [52, 40]
+invert = true
+
+# KEY1 (the face): next; KEY2 (the side): select; the power key (a click): back. Two clicks
+# of the power key switch the board off.
+[station.input]
+keys = ["key1", "key2", "pmic"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

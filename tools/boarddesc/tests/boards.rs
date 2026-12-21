@@ -28,18 +28,24 @@ fn every_board_reads_and_writes_out() {
             "amoled-1in75",
             "assistcore-1in83",
             "assistcore-2in0",
+            "atk-box3",
             "atk-dnesp32s3m",
+            "atoms3r-echo",
+            "atoms3r-pyramid",
             "box-lite",
             "bread-s3-lcd",
             "cam-lcd-1in83",
             "cam-lcd-2in0",
             "cam-lcd-3in5",
+            "chain-captain",
             "chd-box-2in8",
             "chd-box-3in5",
             "chd-s3-eye",
             "core2-v10",
             "core2-v11",
             "core2-v13",
+            "cores3",
+            "cores3-se",
             "cyber-vocat-v20",
             "eda-tv-pro",
             "electron-bot",
@@ -73,6 +79,9 @@ fn every_board_reads_and_writes_out() {
             "sp-box-1in28",
             "spotpear-ball-v1",
             "spotpear-tv",
+            "stackchan",
+            "sticks3",
+            "stopwatch",
             "t-cameraplus-v12",
             "t-circle-s3-v10",
             "t-circle-s3-v11",
@@ -94,7 +103,7 @@ fn every_board_reads_and_writes_out() {
             "xzvn-dtd",
             "xzvn-nvt",
             "yunliao-s3",
-            "zhengchen-cam"
+            "zhengchen-cam",
         ]
     );
     for (id, b) in &all {
@@ -135,7 +144,7 @@ fn caps_and_choices_follow_the_wiring() {
     assert_eq!(paper.ui_profile().unwrap(), "epaper");
     let fw = core2.firmware().unwrap();
     // the AXP192's GPIO4 resets the panel, active low: on = low
-    assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp192Gpio(4), high: false }"));
+    assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp192Gpio(4), high: false, bus: 0 }"));
     assert!(
         fw.contains(
             "PowerOp::Line(LINE_LCD_RESET, true),\n    PowerOp::DelayMs(20),\n    PowerOp::Line(LINE_LCD_RESET, false)"
@@ -241,9 +250,9 @@ fn a_pmic_swap_is_data() {
     );
     let fw = v11.firmware().unwrap();
     assert!(fw.contains(
-        "LINE_SPEAKER: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo3), high: true }"
+        "LINE_SPEAKER: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo3), high: true, bus: 0 }"
     ));
-    assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo2), high: false }"));
+    assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo2), high: false, bus: 0 }"));
     assert!(fw.contains("pub const BACKLIGHT_RAIL: axp2101::Rail = axp2101::Rail::Bldo1;"));
     assert!(fw.contains("PMIC_KEEP_ON: u8 = axp2101::Rail::Dcdc1.enable().1;"));
     // a source in place in the power-up: the 5 V boost
@@ -255,7 +264,7 @@ fn lines_in_m5emus_syntax() {
     let (v11, v13) = (board("core2-v11"), board("core2-v13"));
     // the AXP192's `speaker`: all of `pmic.on` (the SoC runs) and GPIO2
     let fw = v13.firmware().unwrap();
-    assert!(fw.contains("LINE_SPEAKER: Remote = Remote { at: At::Axp192Gpio(2), high: true }"));
+    assert!(fw.contains("LINE_SPEAKER: Remote = Remote { at: At::Axp192Gpio(2), high: true, bus: 0 }"));
     assert!(fw.contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) };"));
     // the v1.1's LED is lit while the AXP2101 is on: a line the firmware cannot switch, fine
     // until something it uses names it
@@ -345,8 +354,8 @@ fn lines_on_an_expander() {
         .unwrap()
         .contains(&("board_lines_on", "tca9554".into())));
     let fw = b.firmware().unwrap();
-    assert!(fw.contains("LINE_SPEAKER: Remote = Remote { at: At::Tca9554(0x20, 1), high: true }"));
-    assert!(fw.contains("Expander { chip: ExpChip::Tca9554(tca9554::Variant::Tca9554), addr: 0x20, outputs: 0x0002, levels: 0x0000 }"));
+    assert!(fw.contains("LINE_SPEAKER: Remote = Remote { at: At::Tca9554(0x20, 1), high: true, bus: 0 }"));
+    assert!(fw.contains("Expander { chip: ExpChip::Tca9554(tca9554::Variant::Tca9554), addr: 0x20, outputs: 0x0002, levels: 0x0000, bus: 0 }"));
     // set up before its first line in the power-up
     assert!(
         fw.contains("PowerOp::Expander(0),\n    PowerOp::Line(LINE_SPEAKER, false),"),

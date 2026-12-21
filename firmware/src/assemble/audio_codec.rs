@@ -9,7 +9,12 @@
 //!   bus, only its enable), and the microphone is an ADC, an I2S MEMS microphone or a PDM
 //!   microphone (`board_mic`: `i2s`, `pdm`; no reference: calls take turns);
 //! * the microphone on an I2S port of its own (`board_mic_port = "own"`, its own clocks; a PDM
-//!   microphone on I2S0, the only port with the PDM filter), else on the transmitter's.
+//!   microphone on I2S0, the only port with the PDM filter), else on the transmitter's;
+//! * an amplifier set up over I2C (`board_amp`): an AW88298 plays the I2S itself (the CoreS3:
+//!   no codec, an ES7210 hears its output), an AW87559 after the codec; the engine sets it up
+//!   with the codec, mutes it while nothing plays and powers it down with the codec;
+//! * the codecs' MCLK from a clock generator (`board_mclk`: an Si5351 on the Echo Pyramid),
+//!   set to 256 fs before they are.
 //!
 //! Where the microphone and the speaker share one LRCK the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
@@ -297,7 +302,9 @@ pub struct Engine {
             board_codec = "es8389",
             board_codec = "es8156",
             board_adc = "es7210",
-            board_adc = "es7243e"
+            board_adc = "es7243e",
+            board_amp = "aw88298",
+            board_amp = "aw87559"
         )),
         allow(dead_code)
     )]
@@ -565,6 +572,34 @@ impl Engine {
         )
     }
 
+    /// The AW88298: the speaker on the I2S, its attenuation the DAC's.
+    #[cfg(board_amp = "aw88298")]
+    fn amp_chip(&self) -> aw88298::Aw88298<I2cDev> {
+        aw88298::Aw88298::new(self.i2c, desc::AMP_ADDR)
+    }
+
+    /// The AW87559 after the codec.
+    #[cfg(board_amp = "aw87559")]
+    fn amp_chip(&self) -> aw87559::Aw87559<I2cDev> {
+        aw87559::Aw87559::new(self.i2c, desc::AMP_ADDR)
+    }
+
+    /// The amplifier on I2C on (unmuted) while the speaker plays, else off (muted).
+    async fn amp_i2c(&self, on: bool) {
+        #[cfg(board_amp = "aw88298")]
+        let r = self.amp_chip().set_mute(!on).await.map_err(|_| ());
+        #[cfg(board_amp = "aw87559")]
+        let r = self.amp_chip().set_enabled(on).await.map_err(|_| ());
+        #[cfg(not(any(board_amp = "aw88298", board_amp = "aw87559")))]
+        let r: Result<(), ()> = {
+            let _ = on;
+            Ok(())
+        };
+        if r.is_err() {
+            log::warn!("audio: amplifier not switched");
+        }
+    }
+
     /// The microphone's gain while the codec is up (a stream for a loud source opened or
     /// closed).
     async fn set_mic_gain(&self, db: u8) {
@@ -613,6 +648,21 @@ impl Engine {
     /// The codec (and the ADC), with MCLK running. (Without a codec or an ADC: nothing to set
     /// up; an I2S amplifier plays what its port carries.)
     async fn codec_up(&self) -> bool {
+        // the codecs' MCLK first: 256 fs from the clock generator
+        #[cfg(board_mclk = "si5351")]
+        {
+            let (addr, out, xtal) = desc::MCLK_CLOCK;
+            let mut clock = si5351::Si5351::new(self.i2c, addr, xtal);
+            let ok = clock.init(si5351::Load::Pf10).await.is_ok()
+                && clock
+                    .set_mclk(out, I2S_RATE, &mut embassy_time::Delay)
+                    .await
+                    .is_ok();
+            if !ok {
+                log::warn!("audio: the MCLK generator did not answer");
+                return false;
+            }
+        }
         #[cfg(any(
             board_codec = "es8311",
             board_codec = "es8388",
@@ -645,6 +695,37 @@ impl Engine {
         #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
         if let Err(e) = self.adc().init().await {
             log::warn!("audio: ADC: {e:?}");
+            return false;
+        }
+        // the amplifier, muted until the speaker plays: the AW88298 on the transmitter's frame
+        // (four TDM slots beside an ES7210: 64 bit clocks), at the DAC's attenuation
+        #[cfg(board_amp = "aw88298")]
+        {
+            let bck = if SLOTS == 4 {
+                aw88298::Bck::Fs64
+            } else {
+                aw88298::Bck::Fs32
+            };
+            let mut amp = self.amp_chip();
+            let ok = amp.init_with(I2S_RATE, bck).await.is_ok()
+                && amp
+                    .set_volume_half_db(DAC_ATT_HALF_DB.load(Relaxed))
+                    .await
+                    .is_ok()
+                && amp.set_mute(true).await.is_ok();
+            if !ok {
+                log::warn!("audio: the amplifier did not answer");
+                return false;
+            }
+        }
+        #[cfg(board_amp = "aw87559")]
+        if self
+            .amp_chip()
+            .set_gain_half_db(desc::AMP_GAIN_HALF_DB)
+            .await
+            .is_err()
+        {
+            log::warn!("audio: the amplifier did not answer");
             return false;
         }
         true
@@ -710,6 +791,10 @@ impl Engine {
 
     async fn stop(&mut self, run: Run) {
         self.amp.set(false).await;
+        #[cfg(board_amp = "aw88298")]
+        let _ = self.amp_chip().power_down().await;
+        #[cfg(board_amp = "aw87559")]
+        let _ = self.amp_chip().set_enabled(false).await;
         #[cfg(any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8156"))]
         let _ = self.codec().power_down().await;
         #[cfg(board_codec = "es8389")]
@@ -893,6 +978,7 @@ pub async fn engine_task(mut e: Engine) {
             if spk != amp {
                 amp = spk;
                 e.amp.set(amp).await;
+                e.amp_i2c(amp).await;
             }
             if run.tt.is_done() || run.rt.is_done() {
                 // a ring ran dry or full: start both again (the codec keeps its set-up)
@@ -935,6 +1021,7 @@ pub async fn engine_task(mut e: Engine) {
         if failed {
             STATE.store(FAILED, Relaxed);
             e.amp.set(false).await;
+            e.amp_i2c(false).await;
             e.supply.set(false).await;
             while MIC_ON.load(Relaxed) || SPK_ON.load(Relaxed) {
                 Timer::after(Duration::from_millis(50)).await;

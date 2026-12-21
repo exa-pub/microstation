@@ -1,0 +1,140 @@
+# M5Stack AtomS3R on the Atomic Echo Base. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `atoms3r-echo-base` (`m5emu --wiring atoms3r-echo-base`: xiaozhi-esp32
+# `m5stack/atoms3r-echo-base`, M5GFX's AtomS3R). Emulator-verified only.
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack AtomS3R + Atomic Echo Base"
+m5emu = "atoms3r-echo-base"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import); the LCD reset named
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "sys", kind = "i2c", sda = 45, scl = 0 },
+  { id = "base", kind = "i2c", sda = 38, scl = 39 },
+  { id = "spi", kind = "spi", sclk = 15, mosi = 21 },
+  { id = "i2s", kind = "i2s", bclk = 8, ws = 6, dout = 5, din = 7 },
+]
+key = [
+  { id = "screen", pin = 41 },
+]
+
+[wiring.lines]
+blue = "led.b"
+green = "led.g"
+ir = "gpio47"
+red = "led.r"
+lcd_reset = { from = "gpio48", active = "low" }
+speaker = { from = "io.p0", pull = "high" }
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "sys"
+address = 0x68
+
+[[wiring.part]]
+id = "led"
+chip = "lp5562"
+bus = "sys"
+address = 0x30
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "base"
+address = 0x18
+i2s = "i2s"
+din = 7
+dout = 5
+
+[[wiring.part]]
+id = "io"
+chip = "pi4ioe5v6408"
+bus = "base"
+address = 0x43
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7735s"
+bus = "spi"
+cs = 14
+dc = 42
+reset = "lcd_reset"
+backlight = "led.w"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atoms3r-echo"
+name = "M5Stack AtomS3R + Echo Base"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+# The Echo Base's bus is the board's (the codec, the expander); the AtomS3R's own carries the
+# LP5562, whose W channel is the backlight.
+[station.bus]
+base = { khz = 400 }
+sys = { port = 1, khz = 400 }
+spi = { port = 2, mhz = 40 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# 128 x 128 of the ST7735S's 132 x 132 RAM from (2, 1), the glass mounted half a turn round
+# (both axes mirrored: the window from (2, 3)), IPS, BGR filters
+[station.screen]
+part = "lcd"
+pixels = [128, 128]
+color = "rgb565"
+refresh = "fast"
+offset = [2, 3]
+mirror_x = true
+mirror_y = true
+bgr = true
+invert = true
+
+[station.input]
+keys = ["screen"]
+
+# The ES8311 runs without MCLK: the Echo Base has none.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

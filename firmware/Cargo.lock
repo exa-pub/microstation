@@ -172,6 +172,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "aw87559"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "aw88298"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "aw9523b"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "axp192"
 version = "0.1.0"
 dependencies = [
@@ -2584,6 +2608,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "lp5562"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "m5ioe1"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "m5pm1"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2812,6 +2860,14 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pcf85063a"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "pi4ioe5v6408"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
@@ -3359,6 +3415,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "si5351"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "signature"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3501,6 +3565,9 @@ version = "0.7.0"
 dependencies = [
  "allocator-api2",
  "audiokit",
+ "aw87559",
+ "aw88298",
+ "aw9523b",
  "axp192",
  "axp2101",
  "axs15231b",
@@ -3552,15 +3619,20 @@ dependencies = [
  "libm",
  "lipo-gauge",
  "log",
+ "lp5562",
+ "m5ioe1",
+ "m5pm1",
  "mbedtls-rs",
  "nb 1.1.0",
  "netrun",
  "nettcp",
  "pcf85063a",
+ "pi4ioe5v6408",
  "portable-atomic",
  "rand_core 0.10.1",
  "rtos-trace",
  "sequential-storage",
+ "si5351",
  "sonic",
  "spd2010",
  "ssd16xx",

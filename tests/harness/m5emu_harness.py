@@ -96,8 +96,10 @@ def bmp_to_rgb(bmp):
 
 
 class Emu:
-    def __init__(self, images, device="core2-v1.3", port=None, args=(), log_path=None, connect_ws=True, fast=False):
-        """images: list of command-line image arguments ("merged.bin", "0x10000:app.bin", ...)."""
+    def __init__(self, images, device=None, port=None, args=(), log_path=None, connect_ws=True, fast=False):
+        """images: list of command-line image arguments ("merged.bin", "0x10000:app.bin", ...);
+        `device`: m5emu's device (default $STATION_DEVICE, else the Core2 v1.3)."""
+        device = device or os.environ.get("STATION_DEVICE", "core2-v1.3")
         self.port = port or free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         cmd = [M5EMU, "--device", device, "--port", str(self.port), *(["--fast"] if fast else []), *args, *images]

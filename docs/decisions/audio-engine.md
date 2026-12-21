@@ -6,8 +6,12 @@
   the board wires; the descriptor's parts pick what it sets up:
   - a codec on one I2S: ES8311, ES8388, ES8389;
   - an ADC beside it for the microphones: ES7210, ES7243E;
-  - without a codec, an I2S amplifier or DAC (MAX98357A, NS4168, PCM510x) and an ADC, an I2S
-    MEMS microphone or a PDM microphone.
+  - without a codec, an I2S amplifier or DAC (MAX98357A, NS4168, PCM510x; an AW88298 set up
+    over I2C) and an ADC, an I2S MEMS microphone or a PDM microphone;
+  - after a codec, an amplifier switched over I2C (AW87559).
+- An amplifier on I2C is set up with the codec and muted while nothing plays. Where the I2S
+  has no MCLK and the codecs need one, a clock generator makes it (`[station.audio] mclk`: an
+  Si5351 output at 256 fs).
 - The speaker's port runs at one rate (`[station.codec] rate`, 24 kHz). A microphone on a port
   of its own runs at the same rate on its own clocks; the engine decimates it to 16 kHz as on
   a shared port. A PDM microphone sits on I2S0, the only port with the PDM filter.
@@ -18,7 +22,7 @@
   `mic_pga_db` only for an ES8311's microphone.
 - Without an echo reference (`software-only`) calls take turns, as on the Core2. With one
   (an ES8389's or an ES8311's internal DAC signal, an ES8388's or an ES7210's input wired to
-  the speaker) calls are full duplex.
+  the speaker, the CoreS3's AW88298 output on the ES7210) calls are full duplex.
 - An amplifier without an enable pin is switched by its supply, unless the microphone shares
   that supply: then it is on while the audio runs. A board without an `i2c` bus runs without one.
 

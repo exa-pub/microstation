@@ -1,0 +1,152 @@
+# M5Stack Chain Captain. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `chain-captain` (`m5emu --wiring chain-captain`: M5Stack's Chain Captain User
+# Demo, the V0.6 schematic), xiaozhi-esp32 `m5stack/chain-captain`. Emulator-verified only (m5emu
+# has a stub of the M5PM1).
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack Chain Captain"
+m5emu = "chain-captain"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import); the amplifier's
+# supply and enable named (m5emu: speaker = all of them)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 3, scl = 2 },
+  { id = "spi", kind = "spi", sclk = 15, mosi = 16 },
+  { id = "i2s", kind = "i2s", mclk = 40, bclk = 38, ws = 41, dout = 42, din = 39 },
+]
+key = [
+  { id = "ok", pin = 1 },
+  { id = "prev", pin = 4 },
+  { id = "next", pin = 5 },
+]
+
+[wiring.lines]
+blue = "ioe.pwm1"
+codec_power = "ioe.p4"
+green = "ioe.pwm2"
+ir = "gpio48"
+red = "ioe.pwm4"
+amp_enable = 21
+speaker = { all = ["codec_power", "gpio21"] }
+
+[[wiring.part]]
+id = "ioe"
+chip = "m5ioe1"
+bus = "i2c"
+address = 0x4f
+
+[[wiring.part]]
+id = "pm"
+chip = "m5pm1"
+bus = "i2c"
+address = 0x6e
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "i2c"
+address = 0x68
+
+[[wiring.part]]
+id = "rtc"
+chip = "rx8130ce"
+bus = "i2c"
+address = 0x32
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "codec_power"
+i2s = "i2s"
+din = 39
+dout = 42
+
+[[wiring.part]]
+id = "amp"
+chip = "aw8737a"
+supply = "codec_power"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "jd9853"
+bus = "spi"
+cs = 45
+dc = 46
+reset = { from = "ioe.p0", active = "low" }
+supply = "ioe.p11"
+backlight = "ioe.pwm3"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "chain-captain"
+name = "M5Stack Chain Captain"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+# (the M5PM1 and the M5IOE1 run at 100 kHz)
+[station.bus]
+i2c = { khz = 100 }
+spi = { port = 2, mhz = 40 }
+
+[station.power]
+pmic = "pm"
+keep_on = ["dcdc", "ldo"]
+battery = "pmic"
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_supply", on = true },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# 240 x 240 of the JD9853's 240 x 320 RAM, turned half a turn (LovyanGFX: offset_rotation 2,
+# memory_height 320)
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+offset = [0, 80]
+mirror_x = true
+mirror_y = true
+
+# NEXT: next; OK: select; PREV: back
+[station.input]
+keys = ["next", "ok", "prev"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

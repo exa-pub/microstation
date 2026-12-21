@@ -185,17 +185,18 @@ def run(id, image):
         out.append(f"boot: {m.group(1)} up at {m.group(2)} ms")
     else:
         errs.append("no boot line")
-    # ---- I2C: every part with an address on the I2C bus answered (the bare image of a chip
+    # ---- I2C: every part with an address on an I2C bus answered (the bare image of a chip
     # without the station's radio drives none)
     bare = soc == "esp32p4"
-    want = {v["address"] for v in parts.values() if v.get("bus") == "i2c" and "address" in v and not bare}
+    i2c = {bus["id"] for bus in b.get("wiring", {}).get("bus", []) if bus.get("kind") == "i2c"}
+    want = {v["address"] for v in parts.values() if v.get("bus") in i2c and "address" in v and not bare}
     # (`--debug i2c`: every start condition; an address nobody holds is "(no device)")
     acked = {int(a, 16) for a in re.findall(r"\[i2c\] start addr 0x([0-9a-f]{2}) [RW] \(pins", report)}
     missing = sorted(want - acked)
     out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
-    # (an IMU, a current monitor, a fuel gauge, a charger, a sensor or a camera the station never
-    # reads may stay silent)
-    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308") and "address" in v}
+    # (an IMU, a current monitor, a fuel gauge, a charger, a sensor, a camera, an RTC or a
+    # co-processor the station never reads may stay silent)
+    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030") and "address" in v}
     if set(missing) - quiet:
         errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
     # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later

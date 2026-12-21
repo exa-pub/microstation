@@ -5,6 +5,9 @@
 //!   Keys on an IO expander's inputs (`board_keys = "gpio-expander"`) or on a resistor ladder
 //!   (`gpio-ladder`: one ADC pad, a key held while the pad's voltage is in its window,
 //!   `desc::LADDER_KEYS`) are read every [`POLL_MS`].
+//!   The PMIC's power key (`board_pmic_key`: an M5PM1's) reports clicks, read every
+//!   [`POLL_MS`]: a click is a press of its key ([`CLICK_MS`] long); a double click switches
+//!   the board off (on USB the PMIC keeps it running).
 //!   `buttons`: 20 ms debounce, a key held since power-on is ignored until it is released.
 //!   Every debounced edge goes to the UI stamped with the time of the edge, not the time it is
 //!   delivered: a refresh in progress (0.6 s on e-paper) cannot turn a click into a hold. The
@@ -37,9 +40,16 @@ use super::{
     lines::Switch,
 };
 
-/// How often the keys on an expander or a ladder are read.
-#[cfg(any(board_keys = "gpio-expander", board_keys = "gpio-ladder"))]
+/// How often the keys on an expander, a ladder or the PMIC are read.
+#[cfg(any(
+    board_keys = "gpio-expander",
+    board_keys = "gpio-ladder",
+    board_pmic_key = "m5pm1"
+))]
 const POLL_MS: u64 = 20;
+/// A click of the PMIC's power key as a press this long (past the debounce).
+#[cfg(board_pmic_key = "m5pm1")]
+const CLICK_MS: u64 = 60;
 
 #[allow(dead_code)] // (with both: `input_both`)
 pub type InputDev = Keys;
@@ -147,8 +157,32 @@ impl Keys {
         // the ladder's keys: held or not, the next read
         #[cfg(board_keys = "gpio-ladder")]
         let (mut held, mut poll) = ([false; KEYS - SOC_KEYS], 0u64);
+        // the PMIC's power key: held until this time after a click, the next read
+        #[cfg(board_pmic_key = "m5pm1")]
+        let (mut click_until, mut pmic_poll) = (0u64, 0u64);
         loop {
             let now = Instant::now().as_millis();
+            #[cfg(board_pmic_key = "m5pm1")]
+            if now >= pmic_poll {
+                let presses = {
+                    let mut bus = super::lines::bus_locked(0).await;
+                    m5pm1::M5pm1::new(super::Locked(&mut bus), desc::PMIC_ADDR)
+                        .take_key_presses()
+                        .await
+                };
+                match presses {
+                    Ok(p) if p.double => {
+                        log::warn!("power: the power key clicked twice: off");
+                        let mut bus = super::lines::bus_locked(0).await;
+                        let _ = m5pm1::M5pm1::new(super::Locked(&mut bus), desc::PMIC_ADDR)
+                            .power_off()
+                            .await;
+                    }
+                    Ok(p) if p.single => click_until = now + CLICK_MS,
+                    _ => {}
+                }
+                pmic_poll = now + POLL_MS;
+            }
             #[cfg(board_keys = "gpio-expander")]
             if now >= poll {
                 for (level, at) in exp.iter_mut().zip(desc::EXP_KEYS) {
@@ -168,7 +202,9 @@ impl Keys {
                 poll = now + POLL_MS;
             }
             #[cfg(board_keys = "gpio")]
-            let pressed = core::array::from_fn(|i| self.pins[i].is_high() == KEY_HIGH[i]);
+            let pressed = core::array::from_fn(|i| {
+                i < SOC_KEYS && self.pins[i].is_high() == KEY_HIGH[i]
+            });
             #[cfg(board_keys = "gpio-ladder")]
             let pressed = core::array::from_fn(|i| {
                 if i < SOC_KEYS {
@@ -186,6 +222,14 @@ impl Keys {
                 };
                 high == KEY_HIGH[i]
             });
+            #[cfg(board_pmic_key = "m5pm1")]
+            let pressed = {
+                let mut p: [bool; KEYS] = pressed;
+                if let Some(k) = desc::PMIC_KEY {
+                    p[k] = now < click_until;
+                }
+                p
+            };
             for t in state.update(now, pressed) {
                 let at = Instant::from_millis(t.at_ms);
                 match t.event {
@@ -239,6 +283,10 @@ impl Keys {
                 .unwrap_or(now + 3_600_000);
             #[cfg(any(board_keys = "gpio-expander", board_keys = "gpio-ladder"))]
             let deadline = deadline.min(poll);
+            #[cfg(board_pmic_key = "m5pm1")]
+            let deadline = deadline
+                .min(pmic_poll)
+                .min(if click_until > now { click_until } else { u64::MAX });
             // a key's edge, the knob's, a deadline, a blink
             let edges = select_array(self.pins.each_mut().map(|p| p.wait_for_any_edge()));
             #[cfg(board_knob = "gpio")]
