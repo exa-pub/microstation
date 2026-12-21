@@ -126,7 +126,8 @@ def run(id, image):
     # in a branch of its own
     wkeys = b.get("wiring", {}).get("key", [])
     order = st.get("input", {}).get("keys")
-    keys = [next(k for k in wkeys if k["id"] == i) for i in order] if order else [k for k in wkeys if "pin" in k]
+    # (`pmic`: the PMIC's power key, which m5emu does not model)
+    keys = [next(k for k in wkeys if k["id"] == i) for i in order if i != "pmic"] if order else [k for k in wkeys if "pin" in k]
     knob = any("encoder" in k for k in wkeys)
 
     def tap(k, at, ms):
