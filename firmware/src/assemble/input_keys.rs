@@ -2,8 +2,9 @@
 //!
 //! * **Keys** (`desc::KEYS`): each pin's pressed level from the descriptor (to ground with the
 //!   SoC's pull-up, or driven high); each is `KEY_OF`'s key (A, B, C; a knob's push is B).
-//!   Keys on an IO expander's inputs (`board_keys = "gpio-expander"`) are read every
-//!   [`POLL_MS`].
+//!   Keys on an IO expander's inputs (`board_keys = "gpio-expander"`) or on a resistor ladder
+//!   (`gpio-ladder`: one ADC pad, a key held while the pad's voltage is in its window,
+//!   `desc::LADDER_KEYS`) are read every [`POLL_MS`].
 //!   `buttons`: 20 ms debounce, a key held since power-on is ignored until it is released.
 //!   Every debounced edge goes to the UI stamped with the time of the edge, not the time it is
 //!   delivered: a refresh in progress (0.6 s on e-paper) cannot turn a click into a hold. The
@@ -36,8 +37,8 @@ use super::{
     lines::Switch,
 };
 
-/// How often the keys on an expander are read.
-#[cfg(board_keys = "gpio-expander")]
+/// How often the keys on an expander or a ladder are read.
+#[cfg(any(board_keys = "gpio-expander", board_keys = "gpio-ladder"))]
 const POLL_MS: u64 = 20;
 
 #[allow(dead_code)] // (with both: `input_both`)
@@ -60,8 +61,39 @@ pub fn blink(ms: u32) {
     BLINK.signal(ms);
 }
 
+/// The resistor ladder's pad on the ADC, at 11 dB, calibrated to millivolts.
+#[cfg(board_keys = "gpio-ladder")]
+pub(super) struct Ladder {
+    adc: esp_hal::analog::adc::Adc<'static, desc::AdcPeriph, esp_hal::Blocking>,
+    pad: esp_hal::analog::adc::AdcPin<
+        desc::LadderPin,
+        desc::AdcPeriph,
+        esp_hal::analog::adc::AdcCalCurve<desc::AdcPeriph>,
+    >,
+}
+
+#[cfg(board_keys = "gpio-ladder")]
+impl Ladder {
+    pub(super) fn new(adc: desc::AdcPeriph, pin: desc::LadderPin) -> Self {
+        use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
+        let mut cfg = AdcConfig::new();
+        let pad = cfg.enable_pin_with_cal::<_, AdcCalCurve<desc::AdcPeriph>>(pin, Attenuation::_11dB);
+        Self {
+            adc: Adc::new(adc, cfg),
+            pad,
+        }
+    }
+
+    /// The pad's voltage, mV.
+    fn read_mv(&mut self) -> Option<u16> {
+        nb::block!(self.adc.read_oneshot(&mut self.pad)).ok()
+    }
+}
+
 pub struct Keys {
     pins: [Input<'static>; SOC_KEYS],
+    #[cfg(board_keys = "gpio-ladder")]
+    ladder: Ladder,
     /// The encoder's contacts A and B.
     #[cfg(board_knob = "gpio")]
     knob: [Input<'static>; 2],
@@ -73,6 +105,7 @@ impl Keys {
     pub(super) fn new(
         pins: [AnyPin<'static>; SOC_KEYS],
         #[cfg(board_knob = "gpio")] knob: [AnyPin<'static>; 2],
+        #[cfg(board_keys = "gpio-ladder")] ladder: Ladder,
         led: desc::LedLine,
         latch: desc::LatchLine,
     ) -> Self {
@@ -85,6 +118,8 @@ impl Keys {
         });
         Self {
             pins,
+            #[cfg(board_keys = "gpio-ladder")]
+            ladder,
             #[cfg(board_knob = "gpio")]
             knob: knob.map(|p| Input::new(p, InputConfig::default().with_pull(Pull::Up))),
             led,
@@ -109,6 +144,9 @@ impl Keys {
         // the expander's keys: their last levels (released: high), the next read
         #[cfg(board_keys = "gpio-expander")]
         let (mut exp, mut poll) = ([true; KEYS - SOC_KEYS], 0u64);
+        // the ladder's keys: held or not, the next read
+        #[cfg(board_keys = "gpio-ladder")]
+        let (mut held, mut poll) = ([false; KEYS - SOC_KEYS], 0u64);
         loop {
             let now = Instant::now().as_millis();
             #[cfg(board_keys = "gpio-expander")]
@@ -120,8 +158,25 @@ impl Keys {
                 }
                 poll = now + POLL_MS;
             }
-            #[cfg(not(board_keys = "gpio-expander"))]
+            #[cfg(board_keys = "gpio-ladder")]
+            if now >= poll {
+                if let Some(mv) = self.ladder.read_mv() {
+                    for (h, (lo, hi)) in held.iter_mut().zip(desc::LADDER_KEYS) {
+                        *h = (lo..hi).contains(&mv);
+                    }
+                }
+                poll = now + POLL_MS;
+            }
+            #[cfg(board_keys = "gpio")]
             let pressed = core::array::from_fn(|i| self.pins[i].is_high() == KEY_HIGH[i]);
+            #[cfg(board_keys = "gpio-ladder")]
+            let pressed = core::array::from_fn(|i| {
+                if i < SOC_KEYS {
+                    self.pins[i].is_high() == KEY_HIGH[i]
+                } else {
+                    held[i - SOC_KEYS]
+                }
+            });
             #[cfg(board_keys = "gpio-expander")]
             let pressed = core::array::from_fn(|i| {
                 let high = if i < SOC_KEYS {
@@ -182,7 +237,7 @@ impl Keys {
                 .flatten()
                 .min()
                 .unwrap_or(now + 3_600_000);
-            #[cfg(board_keys = "gpio-expander")]
+            #[cfg(any(board_keys = "gpio-expander", board_keys = "gpio-ladder"))]
             let deadline = deadline.min(poll);
             // a key's edge, the knob's, a deadline, a blink
             let edges = select_array(self.pins.each_mut().map(|p| p.wait_for_any_edge()));

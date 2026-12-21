@@ -81,6 +81,14 @@ board-sp-box-1in28 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Seeed Studio SenseCAP Watcher (ESP32-S3): round, quad SPI panel, touch and a knob.
 # Emulator-verified only.
 board-sensecap-watcher = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-AMOLED-1.75 (ESP32-S3): round AMOLED, CST9217. Emulator-verified only.
+board-amoled-1in75 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-3.5B (ESP32-S3): AXS15231B panel and touch.
+# Emulator-verified only.
+board-touch-lcd-3in5b = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP32-S3-BOX-Lite (ESP32-S3): compact, keys on an ADC ladder, ES8156 + ES7243E.
+# Emulator-verified only.
+board-box-lite = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
 # CHD ESP32-S3-EYE (ESP32-S3): compact. Emulator-verified only.
 board-chd-s3-eye = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP-SparkBot (ESP32-S3): compact. Emulator-verified only.
@@ -289,6 +297,7 @@ enumset = { version = "1", optional = true }
 halbus = { path = "../drivers/bus/halbus" }
 ssd16xx = { path = "../drivers/display/ssd16xx" }
 es8311 = { path = "../drivers/audio/es8311" }
+es8156 = { path = "../drivers/audio/es8156" }
 es8388 = { path = "../drivers/audio/es8388" }
 es8389 = { path = "../drivers/audio/es8389" }
 pcf85063a = { path = "../drivers/misc/pcf85063a" }
@@ -301,6 +310,9 @@ cst816 = { path = "../drivers/touch/cst816" }
 gt911 = { path = "../drivers/touch/gt911" }
 tt21100 = { path = "../drivers/touch/tt21100" }
 spd2010 = { path = "../drivers/touch/spd2010" }
+cst92xx = { path = "../drivers/touch/cst92xx" }
+axs15231b = { path = "../drivers/touch/axs15231b" }
+st77922 = { path = "../drivers/touch/st77922" }
 touchpoints = { path = "../drivers/touch/touchpoints" }
 axp192 = { path = "../drivers/power/axp192" }
 axp2101 = { path = "../drivers/power/axp2101" }

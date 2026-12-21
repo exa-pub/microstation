@@ -66,6 +66,17 @@ pub struct Wiring {
     #[serde(default)]
     pub input: Vec<WInput>,
     pub battery: Option<WBattery>,
+    /// Resistor ladders: keys that pull one analog pad to their own voltages.
+    #[serde(default)]
+    pub ladder: Vec<WLadder>,
+}
+
+/// A ladder's analog pad and its voltage while no key is held.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WLadder {
+    pub pin: u8,
+    pub idle_v: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -188,6 +199,9 @@ pub struct WKey {
     /// A key on an IO expander's input `input`.
     pub expander: Option<String>,
     pub input: Option<u8>,
+    /// A key on the resistor ladder of pad `ladder`: the pad's voltage while it is held.
+    pub ladder: Option<u8>,
+    pub volts: Option<f32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -280,6 +294,8 @@ pub struct ScreenFile {
     pub invert: bool,
     /// A backlight on a PMIC rail: the voltages the firmware dims it across (mV).
     pub backlight_mv: Option<[u16; 2]>,
+    /// `panel`: no backlight, the panel's own brightness (an AMOLED's WRDISBV).
+    pub backlight: Option<String>,
     /// A quad SPI panel's set-up table (`dcs_qspi::init`; default: the controller's).
     pub table: Option<String>,
     /// ... and the one taken where RDDID reads `id` (the glass's revision).
@@ -793,6 +809,13 @@ impl File {
                     }
                     Some(LineRef::Pin(_)) => unreachable!(),
                 };
+                let panel_brightness = match s.backlight.as_deref() {
+                    None => false,
+                    Some("panel") => true,
+                    Some(other) => {
+                        return Err(format!("station.screen.backlight {other:?}: \"panel\" (else the wiring's backlight line)"))
+                    }
+                };
                 match (&backlight, s.backlight_mv) {
                     (Some(n), Some(mv)) => line.get_mut(n).unwrap().mv = Some(mv),
                     (None, Some(_)) => {
@@ -806,6 +829,7 @@ impl File {
                     color: s.color.clone(),
                     refresh: s.refresh.clone(),
                     backlight,
+                    panel_brightness,
                     corner_radius: s.corner_radius,
                     offset: s.offset,
                     swap_xy: s.swap_xy,
@@ -850,8 +874,11 @@ impl File {
                     wiring
                         .key
                         .iter()
-                        .find(|k| &k.id == id && (k.pin.is_some() || k.expander.is_some()))
-                        .ok_or_else(|| format!("station.input.keys: no key {id:?} on a pin"))
+                        .find(|k| {
+                            &k.id == id
+                                && (k.pin.is_some() || k.expander.is_some() || k.ladder.is_some())
+                        })
+                        .ok_or_else(|| format!("station.input.keys: no key {id:?} on a pin, an expander or a ladder"))
                 })
                 .collect::<Result<_, _>>()?,
             None => wiring.key.iter().filter(|k| k.pin.is_some()).collect(),
@@ -862,11 +889,17 @@ impl File {
                 (None, None) => None,
                 _ => return Err(format!("wiring.key.{}: expander and input", k.id)),
             };
+            let ladder = match (k.ladder, k.volts) {
+                (Some(pad), Some(v)) => Some((pad, v)),
+                (None, None) => None,
+                _ => return Err(format!("wiring.key.{}: ladder and volts", k.id)),
+            };
             // (a key to ground gets the SoC's pull-up)
             input.keys.push(Key {
                 id: k.id.clone(),
                 pin: k.pin,
                 at,
+                ladder,
                 high: k.active == Some(Level::High),
             });
         }

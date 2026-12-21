@@ -1,0 +1,157 @@
+# Waveshare ESP32-S3-Touch-LCD-3.5B: a 320 × 480 AXS15231B (IPS) on quad SPI with its touch side
+# on I2C, an AXP2101, a TCA9554 (the panel's reset, the amplifier), an ES8311 with an NS4150B, a
+# PCF85063A, a QMI8658. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-touch-lcd-3.5b` (`m5emu --wiring`; from xiaozhi-esp32
+# `boards/waveshare/esp32-s3-touch-lcd-3.5b` and Waveshare's wiki), the QSPI data lines and the
+# panel's table from xiaozhi's `config.h` and board file. Emulator-verified only.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-3.5B"
+m5emu = "esp32-s3-touch-lcd-3.5b"
+verified = "emulator"
+touch = [320, 480]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 5, data = [1, 2, 3, 4] },
+  # dout: to the codec's DSDIN; din: from the codec's ASDOUT
+  { id = "i2s", kind = "i2s", mclk = 44, bclk = 13, ws = 15, dout = 16, din = 14 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+powered = "pmic.on"
+speaker = "io.p7"
+lcd_reset = { from = "io.p1", active = "low" }          # the panel's and its touch side's
+backlight = 6
+aldo1 = "pmic.aldo1"
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 14
+dout = 16
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# the AXS15231B's touch side: polled (no interrupt line), reset with the panel
+[[wiring.part]]
+id = "touch"
+chip = "axs15231b"
+bus = "i2c"
+address = 0x3b
+
+[[wiring.part]]
+id = "lcd"
+chip = "axs15231b"
+bus = "qspi"
+cs = 12
+reset = "lcd_reset"
+backlight = "backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-3in5b"
+name = "Waveshare ESP32-S3-Touch-LCD-3.5B"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# DCDC1 is the 3.3 V of the SoC and every chip; the battery's ADC, gauge and detection on; the
+# panel's reset ends its touch side's too (200 ms until it answers)
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { line = "aldo1", on = true },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 100 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 200 },
+]
+
+# Portrait; frames go as full-width bands from row 0 (no RASET on this bus).
+[station.screen]
+part = "lcd"
+pixels = [320, 480]
+color = "rgb565"
+refresh = "fast"
+table = "AXS15231B_35B"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The codec runs both directions at one rate; streams are resampled at the edge. Levels not
+# measured on a board yet (the e-paper board's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
