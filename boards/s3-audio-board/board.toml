@@ -1,0 +1,123 @@
+# Waveshare ESP32-S3-AUDIO-Board: no screen, a ring of seven SK6812, BOOT and three keys on a
+# TCA9555, ES8311 + ES7210 with the speaker's signal on MIC3. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-audio-board` (`m5emu --wiring esp32-s3-audio-board`; xiaozhi's
+# `waveshare/esp32-s3-audio-board`, Waveshare's wiki). Emulator-verified only.
+
+[board]
+vendor = "Waveshare"
+verified = "emulator"
+title = "Waveshare ESP32-S3-AUDIO-Board"
+m5emu = "esp32-s3-audio-board"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 11, scl = 10 },
+  { id = "i2s", kind = "i2s", mclk = 12, bclk = 13, ws = 14, dout = 16, din = 15 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "key1", expander = "io", input = 9 },
+  { id = "key2", expander = "io", input = 10 },
+  { id = "key3", expander = "io", input = 11 },
+]
+strip = [
+  { id = "ring", pin = 38, leds = 7 },
+]
+
+[wiring.lines]
+speaker = "io.p8"
+
+[[wiring.part]]
+id = "io"
+chip = "tca9555"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 16
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 15
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "s3-audio-board"
+name = "Waveshare ESP32-S3-AUDIO-Board"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+# No screen: the ring is the status light.
+[station.light]
+strip = "ring"
+chip = "sk6812"
+
+# BOOT talks; KEY1..KEY3 are not read yet.
+[station.input]
+keys = ["boot"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# The BOX-3's levels (the same codec and ADC wiring), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

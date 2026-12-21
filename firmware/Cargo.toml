@@ -134,6 +134,13 @@ board-esp-vocat-v10 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Bread Compact ESP32-S3 with the 2.0" LCD: an I2S microphone and amplifier, no I2C.
 # Emulator-verified only.
 board-bread-s3-lcd = ["chip-esp32s3", "audiokit/ram-hot"]
+# Bread Compact ESP32-S3 with an SSD1306 OLED, 128x64 and 128x32 (emulator-verified only)
+board-bread-s3-oled64 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-bread-s3-oled32 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-AUDIO-Board: no screen, an SK6812 ring (emulator-verified only)
+board-s3-audio-board = ["chip-esp32s3", "audiokit/ram-hot"]
+# DOIT S3 AIBox: no screen, a plain LED (emulator-verified only)
+board-doit-aibox = ["chip-esp32s3", "audiokit/ram-hot"]
 # LILYGO T-Circle-S3 V1.1 (ESP32-S3): round, a PDM microphone and an I2S amplifier.
 # Emulator-verified only.
 board-t-circle-s3-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
@@ -220,6 +227,10 @@ board-cores3 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-cores3-se = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack StackChan (ESP32-S3): the CoreS3 head on the servo base. Emulator-verified only.
 board-stackchan = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack AtomS3R-CAM and AtomS3R-M12 + Atomic Echo Base (ESP32-S3): headless, one key.
+# Emulator-verified only.
+board-atoms3r-cam-echo = ["chip-esp32s3", "audiokit/ram-hot"]
+board-atoms3r-m12-echo = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack StickS3 (ESP32-S3): compact, M5PM1 (its power key: back, twice: off). Emulator-verified only.
 board-sticks3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack StopWatch (ESP32-S3): round AMOLED, M5PM1, M5IOE1. Emulator-verified only.
@@ -302,6 +313,8 @@ ui-touch-rect = { path = "../ui/touch-rect" }
 ui-epaper = { path = "../ui/epaper" }
 ui-compact = { path = "../ui/compact" }
 ui-round = { path = "../ui/round" }
+ui-oled = { path = "../ui/oled" }
+ui-headless = { path = "../ui/headless" }
 # firmware self-update: the boot check here, the service in crates/station
 fwupdate = { path = "../crates/fwupdate" }
 
@@ -384,6 +397,8 @@ enumset = { version = "1", optional = true }
 # the chips' drivers (drivers/), all of them: a board's constants pick what is linked
 halbus = { path = "../drivers/bus/halbus" }
 ssd16xx = { path = "../drivers/display/ssd16xx" }
+ssd1306 = { path = "../drivers/display/ssd1306" }
+ws2812 = { path = "../drivers/led/ws2812" }
 es8311 = { path = "../drivers/audio/es8311" }
 es8156 = { path = "../drivers/audio/es8156" }
 es8388 = { path = "../drivers/audio/es8388" }
@@ -472,6 +487,12 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.release.package.ui-round]
+opt-level = "s"
+
+[profile.release.package.ui-oled]
+opt-level = "s"
+
+[profile.release.package.ui-headless]
 opt-level = "s"
 
 [profile.release.package.uifocus]

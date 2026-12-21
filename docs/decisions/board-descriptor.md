@@ -60,6 +60,9 @@ The runtime:
 - A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
   down to the lowest dirty one. A touch chip may have an I2C bus of its own; no other part shares it.
+- An OLED (SSD1306, SH1106) sits on the board's `i2c` bus.
+- Without a screen, `[station.light]` names the status light: a `strip` of the wiring (`chip`
+  `ws2812` or `sk6812`, on the RMT) or a plain LED's `line` (then not the keys' blink LED).
 
 ## Why
 

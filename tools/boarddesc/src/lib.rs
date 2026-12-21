@@ -34,6 +34,8 @@ pub struct Board {
     pub driven: Vec<(u8, String)>,
     pub power: Power,
     pub screen: Option<Screen>,
+    /// The status light of a board without a screen.
+    pub light: Option<Light>,
     pub input: Input,
     pub audio: Audio,
     pub console: Console,
@@ -184,6 +186,21 @@ pub struct Screen {
     /// A quad SPI panel's set-up table, and another for a glass RDDID tells.
     pub table: Option<String>,
     pub rddid: Option<Rddid>,
+    /// An OLED's contrast.
+    pub contrast: u8,
+}
+
+/// The status light: a strip of addressable LEDs, or a plain LED on a named line.
+#[derive(Debug)]
+pub enum Light {
+    Strip {
+        id: String,
+        pin: u8,
+        leds: u16,
+        /// `ws2812` or `sk6812`.
+        chip: String,
+    },
+    Line(String),
 }
 
 /// The set-up table of a glass that RDDID tells (the Waveshare ST77916 boards).
@@ -311,7 +328,7 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         | "ch32v003" | "ch32v006" | "aw9523b" | "pi4ioe5v6408" | "m5ioe1" => "expander",
         "lp5562" => "led",
         "si5351" => "clock",
-        "ssd1681" => "display",
+        "ssd1681" | "ssd1306" | "sh1106" => "display",
         "bm8563" | "pcf8563" | "pcf85063a" => "rtc",
         "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" | "es8388" | "es8389" | "es8156" => "codec",
@@ -427,7 +444,9 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
-    ("board_display", &["dcs-spi", "dcs-qspi", "ssd1681"]),
+    ("board_display", &["dcs-spi", "dcs-qspi", "ssd1681", "ssd1306", "light"]),
+    // a headless board's status light: addressable LEDs, or a plain LED on a line
+    ("board_light", &["ws2812", "line"]),
     ("board_screen_cs", &["none"]),
     ("board_backlight", &["pmic-mv", "pwm", "expander-pwm", "line", "panel"]),
     (
@@ -471,8 +490,7 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_i2c", &["none"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
-    // ("none": no screen the firmware drives; such a board builds only the bring-up image)
-    ("ui_profile", &["touch-rect", "epaper", "compact", "round", "none"]),
+    ("ui_profile", &["touch-rect", "epaper", "compact", "round", "oled", "headless"]),
 ];
 
 // ------------------------------------------------------------------------------------------
@@ -557,6 +575,9 @@ impl Board {
         }
         for (gpio, what) in &self.driven {
             out.push((*gpio, format!("input.{what}"), false));
+        }
+        if let Some(Light::Strip { id, pin, .. }) = &self.light {
+            out.push((*pin, format!("strip.{id}"), true));
         }
         out
     }
@@ -715,6 +736,15 @@ impl Board {
                 }
             }
         }
+        if self.light.is_some() && self.screen.is_some() {
+            return Err("station.light: the status light of a board without a screen".into());
+        }
+        if let Some(s) = &self.screen {
+            let part = &self.part[&s.part];
+            if matches!(part.chip.as_str(), "ssd1306" | "sh1106") && part.bus.as_deref() != Some("i2c") {
+                return Err("screen: an OLED on the board's I2C bus `i2c`".into());
+            }
+        }
         match (&self.power.off_key, self.power.off_ms, &self.power.latch) {
             (None, None, _) => {}
             (Some(k), Some(_), Some(_)) => {
@@ -760,16 +790,12 @@ impl Board {
             return Err(format!("station.id {id:?}: at most 16 of a-z, 0-9, - and _"));
         }
         // ---- I2C buses: the board's (named `i2c`, else the one its audio parts are on), the
-        // touch chip's own, and one more for parts with lines (an LED driver)
-        let (main, touch_bus, aux) = (self.main_i2c(), self.touch_bus(), self.aux_i2c());
+        // touch chip's own, one more for parts with lines (an LED driver); others hold only parts
+        // the firmware leaves alone (a camera's SCCB)
+        let (main, touch_bus) = (self.main_i2c(), self.touch_bus());
         for (name, bus) in &self.bus {
             if bus.kind != "i2c" || Some(name) == main || Some(name) == touch_bus {
                 continue;
-            }
-            if Some(name) != aux {
-                return Err(format!(
-                    "bus.{name}: a third I2C bus (the board's, the touch chip's own, one for parts with lines)"
-                ));
             }
             let roles = [
                 &self.power.pmic,
@@ -786,6 +812,10 @@ impl Board {
                     ));
                 }
             }
+            let lines = self.part.values().any(|p| p.bus.as_ref() == Some(name) && line_host(&p.chip).is_some());
+            if lines && Some(name) != self.aux_i2c() {
+                return Err(format!("bus.{name}: a third I2C bus with parts with lines"));
+            }
             for k in &self.input.keys {
                 let on = k.at.as_ref().and_then(|a| self.part.get(a.split_once('.')?.0));
                 if on.is_some_and(|p| p.bus.as_ref() == Some(name)) {
@@ -795,7 +825,12 @@ impl Board {
         }
         // ---- one bus per peripheral
         let mut ports: BTreeMap<(&str, u8), &String> = BTreeMap::new();
+        // (an I2C bus the firmware does not run takes no port)
+        let runs = |n: &String| [self.main_i2c(), self.touch_bus(), self.aux_i2c()].contains(&Some(n));
         for (name, bus) in &self.bus {
+            if bus.kind == "i2c" && !runs(name) {
+                continue;
+            }
             if matches!(bus.kind.as_str(), "i2c" | "spi" | "i2s") {
                 let port = bus.port.unwrap_or(0);
                 if let Some(other) = ports.insert((bus.kind.as_str(), port), name) {
@@ -938,10 +973,10 @@ impl Board {
                 "esp32p4" => "ESP32-P4",
                 _ => "ESP32-S3",
             },
-            w = s.map_or(0, |s| s.pixels[0]),
-            h = s.map_or(0, |s| s.pixels[1]),
+            w = self.pixels()[0],
+            h = self.pixels()[1],
             radius = s.map_or(0, |s| s.corner_radius),
-            color = if s.is_some_and(|s| s.color == "mono") {
+            color = if s.is_some_and(|s| s.color == "mono") || matches!(self.light, Some(Light::Line(_))) {
                 "Mono"
             } else {
                 "Rgb565"
@@ -969,18 +1004,29 @@ impl Board {
         )
     }
 
+    /// The screen's size as the station sees it: a headless board's status light is a row of
+    /// one pixel per LED (a plain LED one pixel), 0 × 0 without a light.
+    pub fn pixels(&self) -> [u16; 2] {
+        match (&self.screen, &self.light) {
+            (Some(s), _) => s.pixels,
+            (None, Some(Light::Strip { leds, .. })) => [*leds, 1],
+            (None, Some(Light::Line(_))) => [1, 1],
+            (None, None) => [0, 0],
+        }
+    }
+
     /// The UI profile: `[station] ui`, or by the screen's and the input's class (a round
-    /// glass: round; colour with touch: touch-rect; colour with keys only: compact); `none`
-    /// without a screen.
+    /// glass: round; colour with touch: touch-rect; colour with keys only: compact; 1-bit and
+    /// slow with two keys: epaper; 1-bit and fast with keys: oled); headless without a screen.
     pub fn ui_profile(&self) -> Result<&'static str, String> {
         let Some(s) = self.screen.as_ref() else {
-            return Ok("none");
+            return Ok("headless");
         };
         if let Some(ui) = &self.station.ui {
-            return ["touch-rect", "epaper", "compact", "round"]
+            return ["touch-rect", "epaper", "compact", "round", "oled"]
                 .into_iter()
                 .find(|p| p == ui)
-                .ok_or_else(|| format!("station.ui {ui:?}: touch-rect, epaper, compact or round"));
+                .ok_or_else(|| format!("station.ui {ui:?}: touch-rect, epaper, compact, round or oled"));
         }
         let round = s.corner_radius > 0 && s.corner_radius * 2 >= s.pixels[0].min(s.pixels[1]);
         match (
@@ -993,6 +1039,7 @@ impl Board {
             ("rgb565", "fast", true, _) => Ok("touch-rect"),
             ("rgb565", "fast", false, k) if k != "None" => Ok("compact"),
             ("mono", "slow", false, "Two") => Ok("epaper"),
+            ("mono", "fast", false, k) if k != "None" => Ok("oled"),
             other => Err(format!("no UI profile for screen and input {other:?}")),
         }
     }
@@ -1012,12 +1059,21 @@ impl Board {
                     "dcs-spi".into()
                 } else if qspi_chip(&chip).is_some() {
                     "dcs-qspi".into()
+                } else if chip == "sh1106" {
+                    "ssd1306".into()
                 } else {
                     chip
                 },
             ));
             if let Some(kind) = self.backlight_kind()? {
                 out.push(("board_backlight", kind.into()));
+            }
+        } else {
+            out.push(("board_display", "light".into()));
+            match &self.light {
+                Some(Light::Strip { .. }) => out.push(("board_light", "ws2812".into())),
+                Some(Light::Line(_)) => out.push(("board_light", "line".into())),
+                None => {}
             }
         }
         if let Some(t) = &self.input.touch {
@@ -1242,7 +1298,15 @@ impl Board {
         let touch = self.touch_bus();
         self.bus
             .iter()
-            .find(|(n, b)| b.kind == "i2c" && *n != main && Some(*n) != touch)
+            .find(|(n, b)| {
+                b.kind == "i2c"
+                    && *n != main
+                    && Some(*n) != touch
+                    && self
+                        .part
+                        .values()
+                        .any(|p| p.bus.as_ref() == Some(n) && line_host(&p.chip).is_some())
+            })
             .map(|(n, _)| n)
     }
 
@@ -1440,13 +1504,25 @@ impl Board {
             "/// The PSRAM is an octal part.\npub const PSRAM_OCTAL: bool = {};",
             self.chip.psram.as_deref() == Some("octal")
         );
+        let [pw, ph] = self.pixels();
+        let _ = writeln!(w, "pub const W: usize = {pw};\npub const H: usize = {ph};");
+        if let Some(Light::Strip { leds, chip, .. }) = &self.light {
+            let chip = if chip == "sk6812" { "Sk6812" } else { "Ws2812" };
+            let _ = writeln!(w, "/// The status light: addressable LEDs.\npub const LIGHT_LEDS: usize = {leds};\npub const LIGHT_CHIP: ws2812::Chip = ws2812::Chip::{chip};");
+        }
         if let Some(s) = &self.screen {
-            let _ = writeln!(
-                w,
-                "pub const W: usize = {};\npub const H: usize = {};",
-                s.pixels[0], s.pixels[1]
-            );
             let part = &self.part[&s.part];
+            if let c @ ("ssd1306" | "sh1106") = part.chip.as_str() {
+                let (gw, gh) = if s.swap_xy {
+                    (s.pixels[1], s.pixels[0])
+                } else {
+                    (s.pixels[0], s.pixels[1])
+                };
+                let chip = if c == "sh1106" { "Sh1106" } else { "Ssd1306" };
+                let addr = part.addr.ok_or("screen: the OLED's address")?;
+                let _ = writeln!(w, "/// The OLED: its controller, the glass, its set-up.\npub const OLED_ADDR: u8 = {addr:#04x};\npub const OLED: ssd1306::Panel = ssd1306::Panel {{ chip: ssd1306::Chip::{chip}, width: {gw}, height: {gh}, x_offset: {}, mirror_x: {}, mirror_y: {}, swap_xy: {}, contrast: {}, invert: {} }};\npub const OLED_SETUP: [u8; ssd1306::sequence_len(ssd1306::Chip::{chip})] = ssd1306::sequence(&OLED);",
+                    s.offset[0], s.mirror_x, s.mirror_y, s.swap_xy, s.contrast, s.invert);
+            }
             if let Some(table) = dcs_table(&part.chip) {
                 let mut madctl = Vec::new();
                 for (on, bit) in [
@@ -1937,6 +2013,9 @@ pub const PANEL_SOFT_RESET: bool = {};",
         if let Some(pad) = self.ladder_pad() {
             pins.push(("ladder".into(), pad));
         }
+        if let Some(Light::Strip { pin, .. }) = &self.light {
+            pins.push(("light".into(), *pin));
+        }
         // by role: the screen's chip select and D/C, the touch chip's interrupt, the audio bus
         if let Some(s) = &self.screen {
             let part = &self.part[&s.part];
@@ -2165,8 +2244,17 @@ pub const PANEL_SOFT_RESET: bool = {};",
             "vibration",
             self.line.get_key_value("vibration").map(|(k, _)| k),
         ));
-        // the LED the keys blink, the battery latch
-        out.push(("led", self.line.get_key_value("led").map(|(k, _)| k)));
+        // the status light's line; the LED the keys blink (not the status light), the battery
+        // latch
+        let light = match &self.light {
+            Some(Light::Line(n)) => self.line.get_key_value(n).map(|(k, _)| k),
+            _ => None,
+        };
+        out.push(("light", light));
+        out.push((
+            "led",
+            self.line.get_key_value("led").map(|(k, _)| k).filter(|k| Some(*k) != light),
+        ));
         out.push(("latch", self.power.latch.as_ref()));
         Ok(out)
     }

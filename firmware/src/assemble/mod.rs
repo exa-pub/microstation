@@ -8,11 +8,11 @@
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
 //! | lines, power-up | `lines` (`board_lines_on`: PMIC, expander and LED driver lines; `board_pmic`; `board_i2c_aux`) |
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
-//! | screen | `display_dcs`, `display_qspi`, `display_ssd1681` (`board_display`) |
-//! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`) |
+//! | screen | `display_dcs`, `display_qspi`, `display_ssd1681`, `display_ssd1306`; a headless board's status light `display_light` (`board_display`, `board_light`) |
+//! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`); none: no input |
 //! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`, `board_amp`, `board_mclk`) |
 //! | clock | `rtc` (`board_rtc`) |
-//! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
+//! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round`, `ui-oled`, `ui-headless` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
 //!
 //! Each module of a function offers the same names, so [`init`] reads the same for every
 //! board; what data cannot express is the board's `boards/<id>/quirks.rs` ([`desc::quirks`]).
@@ -71,6 +71,12 @@ mod display;
 #[cfg(board_display = "ssd1681")]
 #[path = "display_ssd1681.rs"]
 mod display;
+#[cfg(board_display = "ssd1306")]
+#[path = "display_ssd1306.rs"]
+mod display;
+#[cfg(board_display = "light")]
+#[path = "display_light.rs"]
+mod display;
 #[cfg(feature = "bringup")]
 pub use display::{LCD_FB_BYTES, LCD_XFERS};
 pub use display::{LCD_LOST, crash_screen};
@@ -88,6 +94,19 @@ use keys as input;
 #[cfg(board_input = "both")]
 #[path = "input_both.rs"]
 mod input;
+/// No touch and no keys (a voice-only headless board): no events.
+#[cfg(not(any(board_input = "touch", board_input = "keys", board_input = "both")))]
+mod input {
+    pub struct InputDev;
+    impl InputDev {
+        pub async fn run(
+            self,
+            _emit: impl AsyncFnMut(station::platform::InputEvent, embassy_time::Instant),
+        ) -> ! {
+            core::future::pending().await
+        }
+    }
+}
 
 #[cfg(board_audio = "pdm-i2s")]
 #[path = "audio_pdm_i2s.rs"]
@@ -111,6 +130,10 @@ pub type Frontend = ui_epaper::Paper;
 pub type Frontend = ui_compact::Compact;
 #[cfg(ui_profile = "round")]
 pub type Frontend = ui_round::Round;
+#[cfg(ui_profile = "oled")]
+pub type Frontend = ui_oled::Oled;
+#[cfg(ui_profile = "headless")]
+pub type Frontend = ui_headless::Headless;
 
 /// The names `main` knows the board's devices by.
 pub type Panel = display::Panel;
@@ -319,6 +342,17 @@ pub async fn init() -> Board {
         lines.epd_supply,
     )
     .await;
+    #[cfg(board_display = "ssd1306")]
+    let display = display::init(I2cDev(bus)).await;
+    #[cfg(all(board_display = "light", board_light = "ws2812"))]
+    let display = display::init(p.RMT, desc::pin!(p, light));
+    #[cfg(all(board_display = "light", board_light = "line"))]
+    let display = display::init(desc::role_line!(lines, light));
+    #[cfg(all(
+        board_display = "light",
+        not(any(board_light = "ws2812", board_light = "line"))
+    ))]
+    let display = display::init();
 
     // ---- input: the touch chip on the board's I2C bus or on its own
     #[cfg(all(any(board_input = "touch", board_input = "both"), not(board_touch_bus = "own")))]
@@ -366,6 +400,8 @@ pub async fn init() -> Board {
     let input = keys;
     #[cfg(board_input = "both")]
     let input = input::Both { touch, keys };
+    #[cfg(not(any(board_input = "touch", board_input = "keys", board_input = "both")))]
+    let input = input::InputDev;
 
     // ---- audio
     let lock: &'static DuplexLock = mk_static!(DuplexLock, DuplexLock::new(CAPS.audio.full_duplex));
