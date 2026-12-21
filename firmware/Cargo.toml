@@ -142,10 +142,10 @@ board-s3-audio-board = ["chip-esp32s3", "audiokit/ram-hot"]
 # Voice boards with an XMOS DSP in front of the microphones (ESP32-S3): headless; the DSP
 # cancels the echo. Home Assistant Voice PE, Seeed ReSpeaker Lite and XVF3800,
 # FutureProofHomes Satellite1. Emulator-verified only.
-board-voice-pe = ["chip-esp32s3", "audiokit/ram-hot"]
-board-respeaker-lite = ["chip-esp32s3", "audiokit/ram-hot"]
-board-respeaker-xvf = ["chip-esp32s3", "audiokit/ram-hot"]
-board-satellite1 = ["chip-esp32s3", "audiokit/ram-hot"]
+board-voice-pe = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
+board-respeaker-lite = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
+board-respeaker-xvf = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
+board-satellite1 = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
 # DOIT S3 AIBox: no screen, a plain LED (emulator-verified only)
 board-doit-aibox = ["chip-esp32s3", "audiokit/ram-hot"]
 # LILYGO T-Circle-S3 V1.1 (ESP32-S3): round, a PDM microphone and an I2S amplifier.

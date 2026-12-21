@@ -48,7 +48,9 @@ static R48_24_COEFS: [i16; 48] = [
 
 /// 16000 Hz -> 48000 Hz: L = 3, M = 1, 32 taps per phase, passband to 7000 Hz, stopband from 9000 Hz,
 /// design attenuation 65 dB, 128 bytes.
+#[cfg(feature = "rate-48k-up")]
 pub(super) static R16_48: Table = Table { from_hz: 16000, to_hz: 48000, l: 3, m: 1, taps: 32, coefs: &R16_48_COEFS };
+#[cfg(feature = "rate-48k-up")]
 #[rustfmt::skip]
 static R16_48_COEFS: [i16; 64] = [
     -4, 9, -17, 29, -46, 70, -101, 143, -198, 271, -371, 513, -735, 1141, -2201, 15641,
@@ -59,7 +61,9 @@ static R16_48_COEFS: [i16; 64] = [
 
 /// 24000 Hz -> 48000 Hz: L = 2, M = 1, 24 taps per phase, passband to 10000 Hz, stopband from 14000 Hz,
 /// design attenuation 64 dB, 48 bytes.
+#[cfg(feature = "rate-48k-up")]
 pub(super) static R24_48: Table = Table { from_hz: 24000, to_hz: 48000, l: 2, m: 1, taps: 24, coefs: &R24_48_COEFS };
+#[cfg(feature = "rate-48k-up")]
 #[rustfmt::skip]
 static R24_48_COEFS: [i16; 24] = [
     -9, 23, -49, 92, -157, 252, -391, 595, -913, 1478, -2858, 14735, 4862, -1980, 1148, -735,

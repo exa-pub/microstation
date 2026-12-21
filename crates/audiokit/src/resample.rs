@@ -1,8 +1,8 @@
 //! Fixed-ratio polyphase FIR resamplers, `i16` in and out, streaming.
 //!
-//! Supported: 16 kHz <-> 24 kHz (call audio on a 16 kHz microphone or speaker), 48 kHz <-> 16 /
-//! 24 kHz (played files; a voice DSP's 48 kHz link) and, with the `rate-44k1` feature, 44.1 kHz
-//! -> 16 / 24 kHz. Equal rates pass through.
+//! Supported: 16 kHz <-> 24 kHz (call audio on a 16 kHz microphone or speaker), 48 kHz -> 16 /
+//! 24 kHz (played files), with the `rate-48k-up` feature 16 / 24 kHz -> 48 kHz (a voice DSP's
+//! link) and with `rate-44k1` 44.1 kHz -> 16 / 24 kHz. Equal rates pass through.
 //!
 //! The prototypes are Kaiser-windowed sincs in Q14 (`tools/gen_resample_tables.py`). For a ratio
 //! `L/M` each output sample is one dot product of `taps` coefficients, chosen by the output phase,
@@ -44,7 +44,9 @@ static TABLES: &[&Table] = &[
     &tables::R24_16,
     &tables::R48_16,
     &tables::R48_24,
+    #[cfg(feature = "rate-48k-up")]
     &tables::R16_48,
+    #[cfg(feature = "rate-48k-up")]
     &tables::R24_48,
     #[cfg(feature = "rate-44k1")]
     &tables::R44_16,
