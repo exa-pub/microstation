@@ -145,7 +145,7 @@ def run(id, image):
     shot = KEY_SHOT + 2 if screen and screen.get("refresh") == "slow" else KEY_SHOT
     # without a screen: the light, and its talk key pressed once
     light = None if screen else st.get("light")
-    light_shots = [f"{KEY_AT + t:.2f} serial shot" for t in LIGHT_SHOTS] if light else []
+    light_shots = [f"{KEY_AT + t:.2f} {ser} shot" for t in LIGHT_SHOTS] if light else []
     if light and keys:
         steps = tap(keys[0], KEY_AT, 150)
     if screen and (knob or not touch):
