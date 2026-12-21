@@ -11,6 +11,18 @@
    drom_seg ( R )         : ORIGIN = 0x3F400020, len = 4M - 0x20
  
  
+--- a/esp-hal/src/dma/buffers/mod.rs
++++ b/esp-hal/src/dma/buffers/mod.rs
+@@ -1277,7 +1277,8 @@
+             } else {
+                 let length = last_descriptor.len() - self.descriptor_offset;
+                 let chunk_size = last_descriptor.size();
+-                let buffer_start = self.buf.buffer.len() - chunk_size;
++                // (what was consumed of this descriptor already is not available again)
++                let buffer_start = self.buf.buffer.len() - chunk_size + self.descriptor_offset;
+                 #[cfg(soc_internal_memory_cached)]
+                 if length != 0 {
+                     unsafe {
 --- a/esp-hal/src/dma/engine/gdma/mod.rs
 +++ b/esp-hal/src/dma/engine/gdma/mod.rs
 @@ -128,6 +128,9 @@
