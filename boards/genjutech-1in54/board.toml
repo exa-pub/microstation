@@ -1,0 +1,112 @@
+# Genjutech S3 1.54TFT (ESP32-S3, ST7789 240 x 240, ES8311, BOOT and volume keys). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `genjutech-s3-1.54tft` (`m5emu --wiring`),
+# from xiaozhi-esp32 `main/boards/genjutech-s3-1.54tft` (RGB, inverted, no mirror or offset).
+# Emulator-verified only.
+
+[board]
+vendor = "Genjutech"
+title = "Genjutech S3 1.54TFT"
+m5emu = "genjutech-s3-1.54tft"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 9, scl = 8 },
+  { id = "spi", kind = "spi", sclk = 4, mosi = 3 },
+  { id = "i2s", kind = "i2s", mclk = 14, bclk = 13, ws = 11, dout = 10, din = 12 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 42 },
+  { id = "vol-", pin = 41 },
+]
+input = [
+  { to = "gpio16", from = "high" },
+]
+
+[wiring.lines]
+amp_enable = 21
+lcd_reset = { from = "gpio7", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 12
+dout = 10
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 6
+dc = 5
+reset = "lcd_reset"
+backlight = 2
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "genjutech-1in54"
+name = "Genjutech S3 1.54TFT"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
