@@ -101,15 +101,17 @@ def run(id, image):
     out += [f"  note: {n}" for n in notes]
     errs += [f"wiring: {x}" for x in diffs]
     w, h = screen["pixels"] if screen else (0, 0)
+    # the console's lines: m5emu's `serial` is an S3's USB port (and the ESP32's UART0)
+    ser = "uart0" if soc == "esp32s3" and st.get("console") == "uart" else "serial"
     # the first recording starts the codec (whose start is muted for its settling), the second
     # runs on it: 1 kHz at -26 dBFS for the microphones meanwhile
-    script = [f"{MIC_AT} serial mic 300", f"{MIC_AT + 0.05} serial mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
+    script = [f"{MIC_AT} {ser} mic 300", f"{MIC_AT + 0.05} {ser} mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
     reference = audio.get("echo_ref") in ("board-loopback", "codec-internal")
     if reference:
-        script.append(f"{DUPLEX_AT} serial duplex 2")
+        script.append(f"{DUPLEX_AT} {ser} duplex 2")
     elif audio.get("speaker"):
         # 1 kHz at 24 kHz, the rate of a call's downlink
-        script.append(f"{DUPLEX_AT} serial spk 24000 1000 600")
+        script.append(f"{DUPLEX_AT} {ser} spk 24000 1000 600")
     if touch:
         # a tap on the top edge, where no screen has a control
         script += [f"{TAP_AT} touch {w // 2} 2 1", f"{TAP_AT + 0.2} touch {w // 2} 2 0"]
@@ -147,7 +149,7 @@ def run(id, image):
     turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
     panel = bool(screen and screen.get("backlight") == "panel")
-    levels = [("dim", [f"{KEY_AT} serial screen dim"]), ("dark", [f"{KEY_AT} serial screen off"])] if panel else []
+    levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
     press = None
     if steps or turn or levels:
         def branch(name, script):

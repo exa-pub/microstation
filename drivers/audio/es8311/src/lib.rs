@@ -9,6 +9,8 @@
 //!   256) and also what `esp-hal`'s I2S driver puts on the MCLK pin for 16-bit samples
 //!   (`i2s/master/mod.rs`, `I2sClockDividers::new`: `mclk_multiple = 256`). With MCLK = 256 fs all
 //!   internal dividers are 1; BCLK may be anything ≥ 32 fs because the codec is a slave.
+//!   A board without an MCLK line clocks the codec from BCLK × 8 ([`Config::mclk_from_bclk`]),
+//!   with BCLK = 32 fs.
 //! * Format: I2S (Philips), 16-bit words. The frame is stereo; the codec takes the **left**
 //!   slot for the DAC and puts the microphone into the left slot (optionally the DAC signal
 //!   into the right slot as an echo reference, see [`Config::dac_reference_on_right`]).
@@ -188,6 +190,10 @@ pub struct Config {
     /// Espressif's stand-alone `es8311` component does. Makes the bring-up independent of what
     /// ran before a warm restart.
     pub reset_first: bool,
+    /// The board has no MCLK line: the internal master clock is BCLK × 8 (register 0x01 bit 7,
+    /// register 0x02 pre-multiplier 8), as the vendor's driver sets up without `use_mclk`
+    /// (`es8311.c`:274–279, 445–451). BCLK must then be 32 × fs: 16-bit stereo frames.
+    pub mclk_from_bclk: bool,
 }
 
 impl Config {
@@ -198,6 +204,7 @@ impl Config {
         dac_volume_half_db: -10,
         dac_reference_on_right: false,
         reset_first: true,
+        mclk_from_bclk: false,
     };
 
     /// Exactly what the vendor's factory program ends up with (`port_codec.cpp`:44–54).
@@ -210,6 +217,7 @@ impl Config {
         dac_volume_half_db: -5,
         dac_reference_on_right: true,
         reset_first: false,
+        mclk_from_bclk: false,
     };
 }
 
@@ -399,8 +407,8 @@ impl<I2C: I2c> Es8311<I2C> {
             (reg::SYS_11, 0x7F),
             // state machine on, slave mode (bit 6 clear)
             (reg::RESET, 0x80),
-            // all clocks on, MCLK from the MCLK pin, not inverted
-            (reg::CLK1, 0x3F),
+            // all clocks on, MCLK from the MCLK pin (or BCLK), not inverted
+            (reg::CLK1, self.clk1()),
             // BCLK not inverted; divider value is the power-on one (unused in slave mode)
             (reg::CLK6, 0x03),
             (reg::SYS_13, 0x10),
@@ -421,6 +429,24 @@ impl<I2C: I2c> Es8311<I2C> {
         Ok(())
     }
 
+    /// Clock manager 1: every clock on; bit 7 takes the master clock from BCLK.
+    fn clk1(&self) -> u8 {
+        if self.cfg.mclk_from_bclk {
+            0xBF
+        } else {
+            0x3F
+        }
+    }
+
+    /// Clock manager 2: pre-divider 1, pre-multiplier 1 (from BCLK: 8).
+    fn clk2(&self) -> u8 {
+        if self.cfg.mclk_from_bclk {
+            3 << 3
+        } else {
+            0x00
+        }
+    }
+
     fn gpio44(&self) -> u8 {
         if self.cfg.dac_reference_on_right {
             0x58
@@ -434,8 +460,8 @@ impl<I2C: I2c> Es8311<I2C> {
             // 16-bit words, I2S format, not muted (bit 6)
             (reg::SDP_IN, 0x0C),
             (reg::SDP_OUT, 0x0C),
-            // pre-divider 1, pre-multiplier 1
-            (reg::CLK2, 0x00),
+            // pre-divider 1, pre-multiplier 1 (8 from BCLK)
+            (reg::CLK2, self.clk2()),
             // ADC and DAC clock dividers 1
             (reg::CLK5, 0x00),
             // single speed, ADC oversampling 16
@@ -465,7 +491,7 @@ impl<I2C: I2c> Es8311<I2C> {
         let pga = pga_reg(self.cfg.mic_pga_db);
         self.write_all(&[
             (reg::RESET, 0x80),
-            (reg::CLK1, 0x3F),
+            (reg::CLK1, self.clk1()),
             (reg::SDP_IN, 0x0C),
             (reg::SDP_OUT, 0x0C),
             // ADC volume 0 dB

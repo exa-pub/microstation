@@ -20,12 +20,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 BUS_KEYS = ["id", "kind", "sda", "scl", "sclk", "mosi", "miso", "mclk", "bclk", "ws", "dout", "din", "tx", "rx",
             "clk", "cmd", "data"]
 PART_KEYS = ["id", "chip", "part", "variant", "hook", "bus", "address", "addresses", "cs", "dc", "busy", "int",
-             "reset", "supply", "enable", "backlight", "i2s", "din", "dout", "after", "echo_of", "echo_inputs",
+             "reset", "supply", "enable", "backlight", "bus_power", "i2s", "din", "dout", "after", "echo_of", "echo_inputs",
              "channel", "size", "mount"]
 KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input", "ladder", "volts"]
 LADDER_KEYS = ["pin", "idle_v"]
 LINE_KEYS = ["from", "active", "pull", "all"]
-PART_LINES = ["reset", "supply", "enable", "backlight"]
+PART_LINES = ["reset", "supply", "enable", "backlight", "bus_power"]
 CHIP_KEYS = ["soc", "package", "module", "flash_mb", "psram_mb", "psram"]
 
 
@@ -300,7 +300,7 @@ def compare(ours, dev):
             cmp(f"bus.{id}.{k}", a.get(k), b.get(k))
     for id, a, b in by("part", "id", our_w, theirs_w):
         for k in PART_KEYS[1:]:
-            if k in ("reset", "backlight"):
+            if k in ("reset", "backlight", "bus_power"):
                 cmp_line(f"part.{id}.{k}", a.get(k), b.get(k))
             elif k not in ("supply", "enable"):
                 cmp(f"part.{id}.{k}", a.get(k), b.get(k))

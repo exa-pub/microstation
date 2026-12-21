@@ -1,5 +1,6 @@
 //! Hynitron CST9217 and CST9220: two-finger touch controllers on I2C 0x5A with 16-bit register
-//! addresses, which differ in the chip type.
+//! addresses, which differ in the chip type. The CST328 (chip type 0x0048, five fingers, I2C
+//! 0x1A) has the same registers and report; one with more than two fingers is skipped.
 //!
 //! From the reference drivers (esp-iot-solution `esp_lcd_touch_cst9220.c`, SensorLib
 //! `TouchDrvCST92xx.cpp`):
@@ -56,6 +57,7 @@ const REPORT_LEN: usize = 15;
 pub enum Variant {
     Cst9217,
     Cst9220,
+    Cst328,
 }
 
 /// What [`Cst92xx::probe`] found.
@@ -133,6 +135,7 @@ impl<I: I2c> Cst92xx<I> {
         let variant = match chip {
             0x9217 => Variant::Cst9217,
             0x9220 => Variant::Cst9220,
+            0x0048 => Variant::Cst328,
             c => return Err(Error::WrongChip(c)),
         };
         self.ack = project != PROJECT_LEGACY;

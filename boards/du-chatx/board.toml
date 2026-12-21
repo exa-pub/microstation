@@ -1,0 +1,105 @@
+# Du ChatX Wi-Fi (ESP32-S3, 128 x 160 TFT taken as an ST7735S, an I2S microphone and an I2S
+# amplifier, BOOT). Format: docs/decisions/board-descriptor.md. Sources: m5emu's `du-chatx`
+# (`m5emu --wiring`), xiaozhi-esp32 `main/boards/du-chatx/config.h` (mirrored both ways, offset
+# 2, 1, RGB, not inverted). The panel's reset is GPIO20, a USB pin: the log on UART0.
+# Emulator-verified only. Not driven: the WS2812.
+
+[board]
+vendor = "Du"
+title = "Du ChatX Wi-Fi"
+m5emu = "du-chatx"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 17, mosi = 18 },
+  # the microphone and the amplifier on I2S ports of their own
+  { id = "i2s_mic", kind = "i2s", bclk = 38, ws = 39, din = 7 },
+  { id = "i2s_spk", kind = "i2s", bclk = 42, ws = 2, dout = 40 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+input = [
+  { to = "gpio6", from = "high" },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio20", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s_spk"
+dout = 40
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s_mic"
+din = 7
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7735s"
+bus = "spi"
+cs = 16
+dc = 8
+reset = "lcd_reset"
+backlight = 9
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "du-chatx"
+name = "Du ChatX"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [128, 160]
+color = "rgb565"
+refresh = "fast"
+offset = [2, 1]
+mirror_x = true
+mirror_y = true
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

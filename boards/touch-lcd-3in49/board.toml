@@ -1,0 +1,172 @@
+# Waveshare ESP32-S3-Touch-LCD-3.49 V1 (ESP32-S3R8, AXS15231B 172 x 640 bar LCD on quad SPI with its touch side on an I2C bus of
+# its own, TCA9554, ES8311 + ES7210 loopback). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-touch-lcd-3.49` (`m5emu --wiring`), the QSPI data lines from xiaozhi-esp32
+# `main/boards/waveshare/esp32-s3-touch-lcd-3.49` (config.h). Emulator-verified only. Not used: the
+# keys (a touch board), the microSD slot.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-LCD-3.49 V1"
+m5emu = "esp32-s3-touch-lcd-3.49"
+verified = "emulator"
+touch = [172, 640]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "i2c_touch", kind = "i2c", sda = 17, scl = 18 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 10, data = [11, 12, 13, 14] },
+  { id = "sd_spi", kind = "spi", sclk = 41, mosi = 39, miso = 40 },
+  # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
+  { id = "i2s", kind = "i2s", mclk = 7, bclk = 15, ws = 46, dout = 45, din = 6 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "pwr", pin = 16 },
+]
+input = [
+  { to = "io.p0", from = { from = "touch.int", pull = "high" } },
+  { to = "io.p4", from = { from = "rtc.int", pull = "high" } },
+  { to = "gpio42", from = { from = "io.int", pull = "high" } },
+]
+
+[wiring.lines]
+bl_en = { from = "io.p1", pull = "high" }
+speaker = "io.p7"                                       # the NS4150B's CTRL
+lcd_reset = { from = "gpio21", active = "low" }          # the panel's and its touch side's
+backlight = { from = "gpio8", active = "low" }
+
+[[wiring.part]]
+id = "io"
+chip = "tca9554"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 45
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output (board loopback)
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 6
+echo_of = "codec"
+echo_inputs = [3]
+
+# the AXS15231B's touch side: polled (its interrupt is an expander input), reset with the panel
+[[wiring.part]]
+id = "touch"
+chip = "axs15231b"
+bus = "i2c_touch"
+address = 0x3b
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "axs15231b"
+bus = "qspi"
+cs = 9
+reset = "lcd_reset"
+backlight = "backlight"
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "sd_spi"
+cs = 38
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "touch-lcd-3in49"
+name = "Waveshare ESP32-S3-Touch-LCD-3.49 V1"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+i2c_touch = { port = 1, khz = 400 }
+sd_spi = { port = 3 }
+
+# the backlight's enable on; the panel's reset ends its touch side's too (200 ms until it answers)
+[station.power]
+up = [
+  { line = "bl_en", on = true },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 100 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 200 },
+]
+
+# Portrait, a bar; frames go as full-width bands from row 0 (no RASET on this bus).
+[station.screen]
+part = "lcd"
+pixels = [172, 640]
+color = "rgb565"
+refresh = "fast"
+table = "AXS15231B_349"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

@@ -1,0 +1,112 @@
+# Alientek ATK-DNESP32S3-BOX0 (ESP32-S3, ST7789 240 x 240 IPS on SPI, ES8311 alone without an MCLK
+# line, three keys, a power latch). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `atk-dnesp32s3-box0` (`m5emu --wiring`), xiaozhi-esp32
+# `main/boards/alientek/atk-dnesp32s3-box0` (config.h; the `.cc`: the codec without MCLK
+# (`use_mclk` false), the codec's supply and the latch (SYS_POW, GPIO2) on at start, the panel
+# inverted). Emulator-verified only. Not used: the battery's ADC (GPIO1: the ADC battery runtime
+# has no backlight yet), the charger's control (GPIO47).
+
+[board]
+vendor = "Alientek"
+title = "Alientek ATK-DNESP32S3-BOX0"
+m5emu = "atk-dnesp32s3-box0"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 11, scl = 12 },
+  { id = "spi", kind = "spi", sclk = 39, mosi = 40 },
+  # no MCLK: the codec clocks itself from BCLK
+  { id = "i2s", kind = "i2s", bclk = 5, ws = 10, dout = 9, din = 6 },
+]
+key = [
+  { id = "r", pin = 0 },
+  { id = "l", pin = 3 },
+  { id = "m", pin = 4, active = "high" },                # also switches the power on
+]
+input = [
+  { to = "gpio48", from = "low" },
+]
+
+[wiring.lines]
+codec_power = 14                                        # the codec's supply (CODEC_PWR)
+latch = 2                                               # SYS_POW: keeps the board on (not in m5emu)
+backlight = 42
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "codec_power"
+i2s = "i2s"
+din = 6
+dout = 9
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 41
+dc = 38
+backlight = "backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atk-s3-box0"
+name = "Alientek ATK-DNESP32S3-BOX0"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# On battery the board runs only while the middle key is held, until the latch is on: it comes
+# first.
+[station.power]
+latch = "latch"
+up = [
+  { line = "latch", on = true },
+]
+
+# right: next; middle: select; left: back
+[station.input]
+keys = ["r", "m", "l"]
+
+# IPS, no reset line (a software reset)
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "codec"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
