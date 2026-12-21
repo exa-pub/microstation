@@ -39,7 +39,7 @@ pub(crate) fn draw(c: &mut Canvas<'_>, p: &Round) {
     } else {
         match &p.core.screen {
             Screen::Boot => boot(c, p),
-            Screen::Buttons => buttons_card(c, p),
+            Screen::Buttons { .. } => buttons_card(c, p),
             Screen::Wifi { focus, sonic } => wifi(c, p, *focus, *sonic),
             Screen::SignIn { code_page } => signin(c, p, *code_page),
             Screen::Skill { focus } => skill_offer(c, p, *focus),
