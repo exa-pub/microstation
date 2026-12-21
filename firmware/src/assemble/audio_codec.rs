@@ -100,9 +100,15 @@ pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
 #[cfg_attr(not(board_adc = "es7210"), allow(dead_code))]
 const SLOTS: usize = desc::ECHO_SLOTS.0 as usize;
 /// The receiver keeps only these two slots, in slot order: two samples a frame in the ring.
-#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"), allow(dead_code))]
+#[cfg_attr(
+    any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"),
+    allow(dead_code)
+)]
 const MIC_SLOT: usize = (desc::ECHO_SLOTS.1 > desc::ECHO_SLOTS.2) as usize;
-#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"), allow(dead_code))]
+#[cfg_attr(
+    any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"),
+    allow(dead_code)
+)]
 const REF_SLOT: usize = 1 - MIC_SLOT;
 /// Bytes of a frame in the receive ring: two 16-bit slots (the microphone's and the
 /// reference's), an I2S MEMS microphone's 32-bit word, a PDM microphone's 16-bit sample, a
@@ -913,7 +919,14 @@ impl Engine {
         }
         #[cfg(board_dsp_bus = "spi")]
         match xmos::XmosSpi::new(&mut self.dsp_spi).version().await {
-            Ok(v) => log::info!("audio: XU316 firmware {}.{}.{}.{}.{}", v[0], v[1], v[2], v[3], v[4]),
+            Ok(v) => log::info!(
+                "audio: XU316 firmware {}.{}.{}.{}.{}",
+                v[0],
+                v[1],
+                v[2],
+                v[3],
+                v[4]
+            ),
             Err(_) => log::warn!("audio: the XU316 did not answer on SPI"),
         }
         #[allow(unused_variables)]
@@ -933,7 +946,10 @@ impl Engine {
         {
             let mut dac = pcm5122::Pcm5122::new(self.i2c, desc::DAC_ADDR);
             let dvol = pcm5122::DVOL_0DB.saturating_add(DAC_ATT_HALF_DB.load(Relaxed));
-            let ok = dac.init(pcm5122::Bits::B32, dvol, &mut embassy_time::Delay).await.is_ok()
+            let ok = dac
+                .init(pcm5122::Bits::B32, dvol, &mut embassy_time::Delay)
+                .await
+                .is_ok()
                 && dac.set_mute(false).await.is_ok();
             if !ok {
                 log::warn!("audio: the PCM5122 did not answer");
@@ -942,7 +958,10 @@ impl Engine {
         #[cfg(board_amp = "tas2780")]
         {
             let mut amp = self.amp_chip();
-            let ok = amp.init(tas2780::ESPHOME, &mut embassy_time::Delay).await.is_ok()
+            let ok = amp
+                .init(tas2780::ESPHOME, &mut embassy_time::Delay)
+                .await
+                .is_ok()
                 && amp.activate().await.is_ok()
                 && amp.set_mute(true).await.is_ok();
             if !ok {
