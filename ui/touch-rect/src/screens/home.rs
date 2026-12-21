@@ -216,22 +216,31 @@ impl Screen for Home {
             &CODE
         };
         let mut date: Buf<64> = Buf::new();
+        let mut weekday = "";
+        let mut day_month: Buf<32> = Buf::new();
         if let Some((wd, day, month)) = self.date {
+            weekday = nth(t.weekdays, wd as usize);
             let _ = write!(
-                date,
-                "{}, {} {}",
-                nth(t.weekdays, wd as usize),
+                day_month,
+                "{} {}",
                 day,
                 nth(t.months, month.saturating_sub(1) as usize)
             );
+            let _ = write!(date, "{}, {}", weekday, day_month.as_str());
         }
+        // (on a bar the weekday over the day)
+        let two = measure(&SMALL, date.as_str()) > face.w - 2 * M;
         let mut unread: Buf<48> = Buf::new();
         if self.model.unread > 0 {
             let _ = write!(unread, "{} {}", t.home_unread, self.model.unread);
         }
         // The clock glyphs sit on a tight box: cap height plus a little air.
         let clock_h = font.x_height() + 12;
-        let date_h = if date.as_str().is_empty() { 0 } else { 26 };
+        let date_h = match (date.as_str().is_empty(), two) {
+            (true, _) => 0,
+            (false, false) => 26,
+            (false, true) => 46,
+        };
         let unread_h = if unread.as_str().is_empty() { 0 } else { 30 };
         let total = clock_h + date_h + unread_h;
         let mut y = face.y + (face.h - total).max(0) / 2;
@@ -243,7 +252,20 @@ impl Screen for Home {
         );
         label(c, line, time.as_str(), font, th.text, th.bg, Align::Center);
         y += clock_h;
-        if date_h > 0 {
+        if two {
+            for (i, l) in [weekday, day_month.as_str()].into_iter().enumerate() {
+                label(
+                    c,
+                    Rect::new(face.x + M, y + 4 + 20 * i as i32, face.w - 2 * M, 20),
+                    l,
+                    &BODY,
+                    th.text_dim,
+                    th.bg,
+                    Align::Center,
+                );
+            }
+            y += date_h;
+        } else if date_h > 0 {
             label(
                 c,
                 Rect::new(face.x + M, y + 4, face.w - 2 * M, 20),

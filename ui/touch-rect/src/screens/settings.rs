@@ -15,7 +15,7 @@ use uimodel::{
     WakeAction, WakeSensitivity, WakeSettings,
 };
 
-use crate::layout::M;
+use crate::layout::{BAR_W, M};
 use crate::widgets::{
     button, button_row, placard, placard_labeled, progress, row, Chrome, Env, Inp, Lead, List,
     ListEv, Nav, Out, Placard, Row, Tone, Zones, Z_BACK, Z_ROW,
@@ -309,10 +309,16 @@ impl Settings {
         env.lay.body()
     }
 
-    /// Minus button, bar and plus button of a stepper row.
+    /// Minus button, bar and plus button of a stepper row. On a bar's width the level goes
+    /// under the title, the buttons side by side.
     fn stepper(r: Rect) -> (Rect, Rect, Rect) {
         let bw = if r.w < 260 { 30 } else { 40 };
         let plus = Rect::new(r.right() - 6 - bw, r.y + 2, bw, r.h - 4);
+        if r.w < BAR_W {
+            let minus = Rect::new(plus.x - 4 - bw, plus.y, bw, plus.h);
+            let bar = Rect::new(r.x + 12, r.cy() + 6, minus.x - 12 - (r.x + 12), 6);
+            return (minus, bar, plus);
+        }
         let bar_w = if r.w < 260 { 20 } else { (r.w / 6).min(64) };
         let bar = Rect::new(plus.x - 4 - bar_w, r.cy() - 3, bar_w, 6);
         let minus = Rect::new(bar.x - 4 - bw, r.y + 2, bw, r.h - 4);
@@ -811,6 +817,10 @@ impl Screen for Settings {
                                 if narrow {
                                     rw.lead = Lead::None;
                                 }
+                                if r.w < BAR_W {
+                                    // (the title over the level)
+                                    rw.sub = " ";
+                                }
                                 row(c, r, &rw, false);
                                 c.set_clip(old);
                                 for (zr, id, ic) in
@@ -910,7 +920,9 @@ impl Screen for Settings {
                         if narrow {
                             rw.lead = Lead::None;
                             // A long title leaves no room: the value goes below.
-                            if matches!(items[i], Item::WakeAct | Item::Updates) {
+                            if r.w < BAR_W && items[i] != Item::WakeWord
+                                || matches!(items[i], Item::WakeAct | Item::Updates)
+                            {
                                 (rw.sub, rw.value) = (rw.value, "");
                             }
                         }
@@ -966,11 +978,7 @@ impl Screen for Settings {
             Page::About => {
                 if let (Some(u), Some((items, n))) = (&self.update, self.about_items()) {
                     let mut ver = String::new();
-                    let _ = write!(
-                        ver,
-                        "{} {} · {}",
-                        t.about_version, u.version, u.slot
-                    );
+                    let _ = write!(ver, "{} {} · {}", t.about_version, u.version, u.slot);
                     let mut again = String::new();
                     let _ = write!(again, "{} {}", t.upd_reinstall, u.version);
                     let mut scratch = String::new();

@@ -8,7 +8,7 @@ use embedded_graphics_core::pixelcolor::Rgb565;
 use embedded_graphics_core::prelude::{Pixel, RawData};
 use ui_headless::{Headless, Light};
 use uimodel::{
-    Action, CallEnd, CallModel, CallPhase, CloudState, ColorClass, Event, Frontend, Key, Keys,
+    Action, CallEnd, CallModel, CallPhase, CloudState, ColorClass, Event, Frontend, Key, KeyNames, Keys,
     Model, PermissionKind, PermissionReply, PermissionRequest, RefreshClass, Route, ScreenDesc,
     SignInModel, SonicModel, SonicPhase, Status, TalkModel, UpdateQuestion, WakeAction, WakeCall,
     WifiModel,
@@ -48,6 +48,7 @@ fn light(n: u16, color: ColorClass, keys: Keys, duplex: bool) -> ScreenDesc {
         refresh: RefreshClass::Fast,
         touch: false,
         keys,
+        key_names: KeyNames::NONE,
         full_duplex: duplex,
     }
 }

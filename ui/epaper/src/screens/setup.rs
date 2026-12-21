@@ -8,7 +8,7 @@ use uikit::font::{BODY, BOLD, CODE, LABEL, SMALL, TITLE};
 use uikit::icons::{self, Icon};
 use uikit::qr::Qr;
 use uikit::text::Align;
-use uimodel::{Rect, SignInFail, SignInModel, SkillState, SonicPhase, WifiFail, WifiModel};
+use uimodel::{Key, Rect, SignInFail, SignInModel, SkillState, SonicPhase, WifiFail, WifiModel};
 
 use crate::kit::{self, Hint, Right, INK, M, PAPER, ROW1};
 use crate::{Glass, Paper};
@@ -92,23 +92,21 @@ pub fn buttons<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
             kit::line(c, Rect::new(x, ly, k.x - M + col - x - 2, h), l, font, Align::Left);
         }
     };
-    key(
-        c,
-        dx,
-        dy + 26,
-        true,
-        "BOOT",
-        &["Up", "2×  Back", "Hold  Home · Talk"],
-    );
+    // (held: the first key talks, the board's off key switches it off)
+    let lines = |nav: [&'static str; 2], k: Key| {
+        let hold = if k == Key::A {
+            "Hold  Home · Talk"
+        } else if p.keys.off == Some(k) {
+            "Hold  power (battery)"
+        } else {
+            return alloc::vec![nav[0], nav[1]];
+        };
+        alloc::vec![nav[0], nav[1], hold]
+    };
+    let lower = if p.upper == Key::A { Key::B } else { Key::A };
+    key(c, dx, dy + 26, true, p.keys.of(p.upper), &lines(["Up", "2×  Back"], p.upper));
     let (x2, y2) = if G::BAR { (col, dy + 26) } else { (dx, dy + 86) };
-    key(
-        c,
-        x2,
-        y2,
-        false,
-        "PWR",
-        &["Down", "2×  Select", "Hold  power (battery)"],
-    );
+    key(c, x2, y2, false, p.keys.of(lower), &lines(["Down", "2×  Select"], lower));
     let y = if G::BAR { 80 - 146 } else { dy };
     kit::line(
         c,

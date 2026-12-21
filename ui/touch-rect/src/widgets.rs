@@ -20,7 +20,7 @@ use uikit::text::{self, draw_para, label, measure, measure_para, Align, Colors, 
 use uikit::util::Buf;
 use uimodel::{Action, AudioState, CloudState, Key, Route, Status, TouchPhase, WifiLevel};
 
-use crate::layout::{columns, Lay, M};
+use crate::layout::{columns, title_lines, Lay, M};
 
 /// Per-event/per-frame environment shared by all screens.
 #[derive(Clone, Copy)]
@@ -806,7 +806,9 @@ fn placard_metrics(area: Rect, p: &Placard<'_>) -> (i32, i32) {
         0
     } else {
         measure_para(
-            &Para::plain(p.title, &BOLD).lines(2).align(Align::Center),
+            &Para::plain(p.title, &BOLD)
+                .lines(title_lines(area.w))
+                .align(Align::Center),
             w,
         )
         .h
@@ -865,7 +867,9 @@ pub(crate) fn placard(c: &mut Canvas<'_>, area: Rect, p: &Placard<'_>, env: &Env
             x,
             y,
             w,
-            &Para::plain(p.title, &BOLD).lines(2).align(Align::Center),
+            &Para::plain(p.title, &BOLD)
+                .lines(title_lines(area.w))
+                .align(Align::Center),
             &Colors::on(th, th.text, th.bg),
         );
         y += m.h;

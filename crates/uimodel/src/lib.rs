@@ -9,7 +9,7 @@ mod screen;
 
 pub use frontend::{AppAreas, Frontend};
 pub use model::*;
-pub use screen::{ColorClass, Keys, RefreshClass, ScreenDesc};
+pub use screen::{ColorClass, KeyNames, Keys, RefreshClass, ScreenDesc};
 // The toolkit's value types the contract carries.
 pub use uikit::avatar::{Avatar, AvatarColor, AvatarImage, AvatarShape, Pixels};
 pub use uikit::geom::{Dirty, Rect};

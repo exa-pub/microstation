@@ -929,7 +929,8 @@ impl<G: Glass> Paper<G> {
         if held < TALK_MIN_HOLD_MS {
             self.emit(Action::TalkCancel);
             self.close_talk();
-            self.toast(ToastKind::Info, "Hold BOOT as you speak");
+            let text = alloc::format!("Hold {} as you speak", self.keys.of(BOOT));
+            self.toast(ToastKind::Info, &text);
         } else {
             self.emit(Action::TalkEnd);
             self.data.talk = Some(TalkModel::Recognising);
