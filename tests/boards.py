@@ -17,8 +17,9 @@ and forks a branch per check (`--branches`), headless, `--fast`, without network
 seed and clock. The board's wiring is compared with m5emu's first (`tools/boarddesc/m5emu.py
 verify`): a difference fails the board. Needs m5emu ($M5EMU, default
 `.target/m5emu/target/release/m5emu` of this checkout or the main one); on the S3 its I2C model
-must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal
-(proposed upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
+must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal, and its
+UART must clear UART_ID's REG_UPDATE (a board with its console on UART0) (both proposed
+upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
 tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
 """
 import json, os, re, struct, subprocess, sys, time, tomllib, zlib
