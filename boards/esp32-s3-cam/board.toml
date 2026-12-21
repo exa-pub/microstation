@@ -1,0 +1,121 @@
+# Waveshare ESP32-S3-CAM-OV5640 without a screen: its LED on the CH32V003 expander as the status
+# light, BOOT and PWR, ES8311 + NS4150B with the speaker's signal on the ES7210's MIC3. Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `esp32-s3-cam` (`m5emu --wiring`; xiaozhi's
+# `waveshare/esp32-s3-cam-ov5640`). Emulator-verified only. Not driven: the OV5640 camera.
+# Without a screen, Wi-Fi setup and sign-in have no way to the phone yet (a product decision):
+# the light, the key and the voice work once the board is set up.
+
+[board]
+vendor = "Waveshare"
+verified = "emulator"
+title = "Waveshare ESP32-S3-CAM-OV5640"
+m5emu = "esp32-s3-cam"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 8, scl = 7 },
+  { id = "i2s", kind = "i2s", mclk = 10, bclk = 11, ws = 12, dout = 14, din = 13 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "power", pin = 15 },
+]
+
+[wiring.lines]
+led = "io.p6"
+speaker = "io.p4"
+
+[[wiring.part]]
+id = "io"
+chip = "ch32v003"
+bus = "i2c"
+address = 0x24
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 14
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 13
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "camera"
+chip = "ov5640"
+bus = "i2c"
+address = 0x3c
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "esp32-s3-cam"
+name = "Waveshare ESP32-S3-CAM"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "led", on = false },
+]
+
+# No screen: the LED is the status light.
+[station.light]
+line = "led"
+
+# BOOT talks; PWR is not read.
+[station.input]
+keys = ["boot"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# The camera board with a screen's levels (cam-lcd-1in83), not measured.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1]

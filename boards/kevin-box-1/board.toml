@@ -1,0 +1,119 @@
+# Kevin Box 1: the 0.96" 128×64 SSD1306 on an I2C bus of its own, ES8311 + ES7210 with the speaker's
+# signal on MIC3, BOOT and the volume keys. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `kevin-box-1` (xiaozhi v1.9.4's `kevin-box-1`: the SSD1306 not mirrored;
+# `BoxAudioCodec`). The loopback on MIC3 is m5emu's reading of `BoxAudioCodec`, not confirmed on
+# a board. Emulator-verified only. Not driven: the ML307 4G module, the WS2812.
+
+[board]
+vendor = "Kevin"
+verified = "emulator"
+title = "Kevin Box 1"
+m5emu = "kevin-box-1"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 39, scl = 38 },
+  { id = "oled", kind = "i2c", sda = 4, scl = 5 },
+  { id = "i2s", kind = "i2s", mclk = 42, bclk = 48, ws = 47, dout = 21, din = 45 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 6 },
+  { id = "vol-", pin = 7 },
+]
+strip = [
+  { id = "led", pin = 8, leds = 1 },
+]
+
+[wiring.lines]
+amp_enable = 17
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 21
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 45
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "oled"
+chip = "ssd1306"
+bus = "oled"
+address = 0x3c
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "kevin-box-1"
+name = "Kevin Box 1"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+oled = { port = 1, khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+[station.screen]
+part = "oled"
+pixels = [128, 64]
+color = "mono"
+refresh = "fast"
+
+# BOOT, then the volume keys: next, select, back.
+[station.input]
+keys = ["boot", "vol+", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# The BOX-3's levels (the same codec and ADC wiring), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1]
