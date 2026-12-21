@@ -4,7 +4,8 @@
 //!   SoC's pull-up, or driven high); each is `KEY_OF`'s key (A, B, C; a knob's push is B).
 //!   Keys on an IO expander's inputs (`board_keys = "gpio-expander"`) or on a resistor ladder
 //!   (`gpio-ladder`: one ADC pad, a key held while the pad's voltage is in its window,
-//!   `desc::LADDER_KEYS`) are read every [`POLL_MS`].
+//!   `desc::LADDER_KEYS`) or of a keypad (`gpio-keypad`: a T-Keyboard on I2C in its raw mode, a
+//!   bit per key held, `desc::KEYPAD_CELLS`) are read every [`POLL_MS`].
 //!   The PMIC's power key (`board_pmic_key`: an M5PM1's) reports clicks, read every
 //!   [`POLL_MS`]: a click is a press of its key ([`CLICK_MS`] long); a double click switches
 //!   the board off (on USB the PMIC keeps it running).
@@ -44,6 +45,7 @@ use super::{
 #[cfg(any(
     board_keys = "gpio-expander",
     board_keys = "gpio-ladder",
+    board_keys = "gpio-keypad",
     board_pmic_key = "m5pm1"
 ))]
 const POLL_MS: u64 = 20;
@@ -100,6 +102,22 @@ impl Ladder {
     }
 }
 
+/// The keypad's columns, a bit per row held (`None`: it did not answer). Its raw mode (command
+/// 03h) is asked for until it answers.
+#[cfg(board_keys = "gpio-keypad")]
+async fn keypad_read(raw: &mut bool) -> Option<[u8; 5]> {
+    use embedded_hal_async::i2c::I2c;
+    let mut bus = super::lines::bus_locked(0).await;
+    let mut i2c = super::Locked(&mut bus);
+    if !*raw {
+        i2c.write(desc::KEYPAD_ADDR, &[0x03]).await.ok()?;
+        *raw = true;
+    }
+    let mut cols = [0u8; 5];
+    i2c.read(desc::KEYPAD_ADDR, &mut cols).await.ok()?;
+    Some(cols)
+}
+
 pub struct Keys {
     pins: [Input<'static>; SOC_KEYS],
     #[cfg(board_keys = "gpio-ladder")]
@@ -154,9 +172,11 @@ impl Keys {
         // the expander's keys: their last levels (released: high), the next read
         #[cfg(board_keys = "gpio-expander")]
         let (mut exp, mut poll) = ([true; KEYS - SOC_KEYS], 0u64);
-        // the ladder's keys: held or not, the next read
-        #[cfg(board_keys = "gpio-ladder")]
+        // the ladder's or the keypad's keys: held or not, the next read
+        #[cfg(any(board_keys = "gpio-ladder", board_keys = "gpio-keypad"))]
         let (mut held, mut poll) = ([false; KEYS - SOC_KEYS], 0u64);
+        #[cfg(board_keys = "gpio-keypad")]
+        let mut raw = false;
         // the PMIC's power key: held until this time after a click, the next read
         #[cfg(board_pmic_key = "m5pm1")]
         let (mut click_until, mut pmic_poll) = (0u64, 0u64);
@@ -201,11 +221,20 @@ impl Keys {
                 }
                 poll = now + POLL_MS;
             }
+            #[cfg(board_keys = "gpio-keypad")]
+            if now >= poll {
+                if let Some(cols) = keypad_read(&mut raw).await {
+                    for (h, (row, col)) in held.iter_mut().zip(desc::KEYPAD_CELLS) {
+                        *h = cols.get(col as usize).is_some_and(|c| c >> row & 1 != 0);
+                    }
+                }
+                poll = now + POLL_MS;
+            }
             #[cfg(board_keys = "gpio")]
             let pressed = core::array::from_fn(|i| {
                 i < SOC_KEYS && self.pins[i].is_high() == KEY_HIGH[i]
             });
-            #[cfg(board_keys = "gpio-ladder")]
+            #[cfg(any(board_keys = "gpio-ladder", board_keys = "gpio-keypad"))]
             let pressed = core::array::from_fn(|i| {
                 if i < SOC_KEYS {
                     self.pins[i].is_high() == KEY_HIGH[i]
@@ -281,7 +310,11 @@ impl Keys {
                 .flatten()
                 .min()
                 .unwrap_or(now + 3_600_000);
-            #[cfg(any(board_keys = "gpio-expander", board_keys = "gpio-ladder"))]
+            #[cfg(any(
+                board_keys = "gpio-expander",
+                board_keys = "gpio-ladder",
+                board_keys = "gpio-keypad"
+            ))]
             let deadline = deadline.min(poll);
             #[cfg(board_pmic_key = "m5pm1")]
             let deadline = deadline

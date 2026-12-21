@@ -16,7 +16,9 @@
   of its own runs at the same rate on its own clocks; the engine decimates it to 16 kHz as on
   a shared port. A PDM microphone sits on I2S0, the only port with the PDM filter.
 - An I2S MEMS microphone is read as 32-bit words in the slot its L/R strap picks (it needs
-  64 bit clocks a frame); its gain and a PDM microphone's are digital, in 6 dB steps.
+  64 bit clocks a frame); its gain and a PDM microphone's are digital, in 6 dB steps. On the
+  speaker's port (no codec there: the Otto Robot CAM, the Onju Voice) the port's slots are 32
+  bits both ways, the amplifier's word in both.
 - `[station.codec]` holds the engine's rate and levels also without a codec chip:
   `mic_adc_db` and `mic_adc_loud_db` are the gain the firmware switches for a loud source;
   `mic_pga_db` only for an ES8311's microphone.
@@ -40,5 +42,5 @@
 - One rate for both ports keeps one decimator and one clock plan; the call's rates stay as
   decided ([call-audio-rates.md](call-audio-rates.md)). A DSP's rates are its firmware's.
 - A DSP takes seconds to boot and its DAC needs its clocks: once at boot, not per stream.
-- An I2S MEMS microphone on the speaker's port would force 32-bit slots on the amplifier: no
-  board in the catalog wires one that way, so it is refused until one does.
+- An I2S amplifier reads the top bits of a 32-bit slot as it reads a 16-bit one, so sharing
+  its port with a microphone costs only a transmit ring of 32-bit words.
