@@ -139,6 +139,13 @@ board-bread-s3-oled64 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-bread-s3-oled32 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Waveshare ESP32-S3-AUDIO-Board: no screen, an SK6812 ring (emulator-verified only)
 board-s3-audio-board = ["chip-esp32s3", "audiokit/ram-hot"]
+# Voice boards with an XMOS DSP in front of the microphones (ESP32-S3): headless; the DSP
+# cancels the echo. Home Assistant Voice PE, Seeed ReSpeaker Lite and XVF3800,
+# FutureProofHomes Satellite1. Emulator-verified only.
+board-voice-pe = ["chip-esp32s3", "audiokit/ram-hot"]
+board-respeaker-lite = ["chip-esp32s3", "audiokit/ram-hot"]
+board-respeaker-xvf = ["chip-esp32s3", "audiokit/ram-hot"]
+board-satellite1 = ["chip-esp32s3", "audiokit/ram-hot"]
 # DOIT S3 AIBox: no screen, a plain LED (emulator-verified only)
 board-doit-aibox = ["chip-esp32s3", "audiokit/ram-hot"]
 # LILYGO T-Circle-S3 V1.1 (ESP32-S3): round, a PDM microphone and an I2S amplifier.
@@ -444,6 +451,10 @@ si5351 = { path = "../drivers/misc/si5351" }
 m5pm1 = { path = "../drivers/power/m5pm1" }
 lp5562 = { path = "../drivers/led/lp5562" }
 aw88298 = { path = "../drivers/audio/aw88298" }
+xmos = { path = "../drivers/audio/xmos" }
+tlv320aic3x = { path = "../drivers/audio/tlv320aic3x" }
+pcm5122 = { path = "../drivers/audio/pcm5122" }
+tas2780 = { path = "../drivers/audio/tas2780" }
 aw87559 = { path = "../drivers/audio/aw87559" }
 es7210 = { path = "../drivers/audio/es7210" }
 es7243e = { path = "../drivers/audio/es7243e" }

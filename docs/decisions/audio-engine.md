@@ -27,6 +27,10 @@
   only with the microphone on the codec, not with a TDM ADC.
 - An amplifier without an enable pin is switched by its supply, unless the microphone shares
   that supply: then it is on while the audio runs. A board without an `i2c` bus runs without one.
+- A voice DSP (XU316, XVF3800; the firmware in its own flash) is the codec and the microphone:
+  32-bit stereo at its rates, resampled at the edge. It cancels the echo: calls run full
+  duplex without the station's echo control. An XU316 drives the clocks (the SoC's I2S its
+  slave).
 
 ## Why
 
@@ -34,6 +38,7 @@
   mute, one resampler for both directions, the codec's lingering. A second module per wiring
   would copy it.
 - One rate for both ports keeps one decimator and one clock plan; the call's rates stay as
-  decided ([call-audio-rates.md](call-audio-rates.md)).
+  decided ([call-audio-rates.md](call-audio-rates.md)). A DSP's rates are its firmware's.
+- A DSP takes seconds to boot and its DAC needs its clocks: once at boot, not per stream.
 - An I2S MEMS microphone on the speaker's port would force 32-bit slots on the amplifier: no
   board in the catalog wires one that way, so it is refused until one does.

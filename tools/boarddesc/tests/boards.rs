@@ -98,9 +98,12 @@ fn every_board_reads_and_writes_out() {
             "nulllab-vox-v3",
             "otto-robot",
             "p4-func-ev-v16",
+            "respeaker-lite",
+            "respeaker-xvf",
             "rymcu-bigsmart",
             "s3-audio-board",
             "s3-box-3-tt21100",
+            "satellite1",
             "sensecap-watcher",
             "sp-box-1in28",
             "spotpear-ball-v1",
@@ -126,6 +129,7 @@ fn every_board_reads_and_writes_out() {
             "touch-lcd-4in3c",
             "touch-lcd-7c",
             "unihiker-k10",
+            "voice-pe",
             "xingzhi-abs-2in0",
             "xingzhi-metal",
             "xzcube-0in85",
@@ -764,4 +768,36 @@ fn oled_pilots() {
         .unwrap()
         .contains(&("board_display", "ssd1306".into())));
     assert!(sh.firmware().unwrap().contains("ssd1306::Chip::Sh1106"));
+}
+
+#[test]
+fn voice_dsp_boards() {
+    // an XU316 on I2C, its clocks: the SoC's I2S a slave; its microphone link a port of its own
+    let pe = board("voice-pe");
+    let cfgs = pe.cfgs().unwrap();
+    for (k, v) in [
+        ("board_codec", "dsp"),
+        ("board_dsp", "xu316"),
+        ("board_dac", "tlv320aic3204"),
+        ("board_i2s_slave", "dsp"),
+        ("board_mic_port", "own"),
+    ] {
+        assert!(cfgs.contains(&(k, v.into())), "{k}");
+    }
+    let c = pe.caps("p");
+    assert!(c.contains("echo_ref: false") && c.contains("echo_cancelled: true"), "{c}");
+    let fw = pe.firmware().unwrap();
+    assert!(fw.contains("CODEC_RATE: u32 = 48000;") && fw.contains("MIC_PORT_RATE: u32 = 16000;"));
+    assert!(fw.contains("($l:ident, dsp_reset) => { $crate::assemble::desc::take_line!($l, xmos_reset) }"));
+    // on SPI, a DAC and an amplifier on I2C
+    let sat = board("satellite1");
+    let cfgs = sat.cfgs().unwrap();
+    assert!(cfgs.contains(&("board_dsp_bus", "spi".into())));
+    assert!(cfgs.contains(&("board_amp", "tas2780".into())));
+    assert!(sat.firmware().unwrap().contains("($p:ident, dsp_cs) => { $p.GPIO10 }"));
+    // the XVF3800's slave image: the SoC drives the clocks
+    assert!(!board("respeaker-xvf").cfgs().unwrap().iter().any(|(k, _)| *k == "board_i2s_slave"));
+    // a DSP is the microphone too, and cancels the echo
+    let t = text("respeaker-lite");
+    assert!(Board::parse(&t.replace("echo_ref = \"dsp\"", "echo_ref = \"none\"")).is_err());
 }

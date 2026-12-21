@@ -14,7 +14,13 @@
 //!   no codec, an ES7210 hears its output), an AW87559 after the codec; the engine sets it up
 //!   with the codec, mutes it while nothing plays and powers it down with the codec;
 //! * the codecs' MCLK from a clock generator (`board_mclk`: an Si5351 on the Echo Pyramid),
-//!   set to 256 fs before they are.
+//!   set to 256 fs before they are;
+//! * a voice DSP in front of the microphones (`board_codec = "dsp"`, `board_dsp`: an XMOS XU316
+//!   or XVF3800 with its firmware in its own flash): 32-bit stereo slots at the DSP's rate
+//!   (`[station.codec] rate`, the microphone's own link at `mic_rate`), the processed
+//!   microphone in the left slot, the speaker's sample in both; the DSP cancels the echo, so
+//!   no reference. An XU316 drives the clocks (`board_i2s_slave`). It is reset and its DAC set
+//!   up once, when the engine starts (`dsp_boot`).
 //!
 //! Where the microphone and the speaker share one LRCK the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
@@ -94,16 +100,23 @@ pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
 #[cfg_attr(not(board_adc = "es7210"), allow(dead_code))]
 const SLOTS: usize = desc::ECHO_SLOTS.0 as usize;
 /// The receiver keeps only these two slots, in slot order: two samples a frame in the ring.
-#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm"), allow(dead_code))]
+#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"), allow(dead_code))]
 const MIC_SLOT: usize = (desc::ECHO_SLOTS.1 > desc::ECHO_SLOTS.2) as usize;
-#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm"), allow(dead_code))]
+#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"), allow(dead_code))]
 const REF_SLOT: usize = 1 - MIC_SLOT;
 /// Bytes of a frame in the receive ring: two 16-bit slots (the microphone's and the
-/// reference's), an I2S MEMS microphone's 32-bit word, a PDM microphone's 16-bit sample.
-#[cfg(not(board_mic = "pdm"))]
+/// reference's), an I2S MEMS microphone's 32-bit word, a PDM microphone's 16-bit sample, a
+/// DSP's two 32-bit slots.
+#[cfg(not(any(board_mic = "pdm", board_codec = "dsp")))]
 const FRAME: usize = 4;
 #[cfg(board_mic = "pdm")]
 const FRAME: usize = 2;
+#[cfg(board_codec = "dsp")]
+const FRAME: usize = 8;
+/// Bytes of a sample in the transmit ring: 16 bits, or a DSP's two 32-bit slots.
+const TX_BPS: usize = if cfg!(board_codec = "dsp") { 8 } else { 2 };
+/// The rate of the microphone's port (a DSP's own microphone link may differ).
+const MIC_PORT_RATE: u32 = desc::MIC_PORT_RATE;
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
 /// front of it. Read when the codec is set up (the bring-up console can change it).
 pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
@@ -144,12 +157,13 @@ fn adc_gain_db() -> u8 {
     }
 }
 
-/// Transmit ring: descriptors of 10.7 ms (256 mono samples), 170 ms in all.
-const TX_DESC: usize = 512;
+/// Transmit ring: descriptors of 10.7 ms (256 mono samples), 170 ms in all (a DSP's: 256
+/// stereo 32-bit samples, 5.3 ms at 48 kHz, its leads 64 ms).
+const TX_DESC: usize = 256 * TX_BPS;
 const TX_RING: usize = 16 * TX_DESC;
-/// Receive ring: descriptors of 10.7 ms (256 frames), 170 ms in all.
+/// Receive ring: descriptors of 10.7 ms (256 frames), 170 ms in all (a DSP's: 8 of them).
 const RX_DESC: usize = 256 * FRAME;
-const RX_RING: usize = 16 * RX_DESC;
+const RX_RING: usize = if cfg!(board_codec = "dsp") { 8 } else { 16 } * RX_DESC;
 /// The engine's period.
 const TICK_MS: u64 = 4;
 /// Bytes kept queued in the transmit ring when the speaker has nothing (128 ms, as long as the
@@ -276,6 +290,11 @@ pub struct Parts {
     /// The codec's and the amplifier's supply, the amplifier's enable.
     pub supply: desc::AudioSupplyLine,
     pub amp: desc::AmpLine,
+    /// A voice DSP's reset, and its SPI control port where it has one.
+    #[cfg(board_codec = "dsp")]
+    pub dsp_reset: desc::DspResetLine,
+    #[cfg(board_dsp_bus = "spi")]
+    pub dsp_spi: DspSpi,
 }
 
 /// The microphone's I2S port: its clocks (a PDM microphone's clock on `ws`) and data.
@@ -287,6 +306,48 @@ pub struct MicPort {
     pub bclk: Option<AnyPin<'static>>,
     pub ws: AnyPin<'static>,
     pub din: AnyPin<'static>,
+}
+
+/// A voice DSP's SPI control port (the Satellite1's XU316): the bus, its chip select.
+#[cfg(board_dsp_bus = "spi")]
+pub struct DspSpi {
+    pub spi: esp_hal::spi::master::Spi<'static, Async>,
+    pub cs: esp_hal::gpio::Output<'static>,
+}
+
+#[cfg(board_dsp_bus = "spi")]
+impl embedded_hal_async::spi::ErrorType for DspSpi {
+    type Error = esp_hal::spi::Error;
+}
+
+#[cfg(board_dsp_bus = "spi")]
+impl embedded_hal_async::spi::SpiDevice for DspSpi {
+    async fn transaction(
+        &mut self,
+        ops: &mut [embedded_hal_async::spi::Operation<'_, u8>],
+    ) -> Result<(), Self::Error> {
+        use embedded_hal_async::spi::{Operation, SpiBus};
+        self.cs.set_low();
+        let mut r = Ok(());
+        for op in ops {
+            r = match op {
+                Operation::Read(b) => SpiBus::read(&mut self.spi, b).await,
+                Operation::Write(b) => SpiBus::write(&mut self.spi, b).await,
+                Operation::Transfer(rd, wr) => SpiBus::transfer(&mut self.spi, rd, wr).await,
+                Operation::TransferInPlace(b) => SpiBus::transfer_in_place(&mut self.spi, b).await,
+                Operation::DelayNs(ns) => {
+                    Timer::after(Duration::from_micros(u64::from(*ns).div_ceil(1000))).await;
+                    Ok(())
+                }
+            };
+            if r.is_err() {
+                break;
+            }
+        }
+        let _ = SpiBus::flush(&mut self.spi).await;
+        self.cs.set_high();
+        r
+    }
 }
 
 /// The hardware, owned by [`engine_task`].
@@ -304,13 +365,18 @@ pub struct Engine {
             board_adc = "es7210",
             board_adc = "es7243e",
             board_amp = "aw88298",
-            board_amp = "aw87559"
+            board_amp = "aw87559",
+            board_codec = "dsp"
         )),
         allow(dead_code)
     )]
     i2c: I2cDev,
     supply: desc::AudioSupplyLine,
     amp: desc::AmpLine,
+    #[cfg(board_codec = "dsp")]
+    dsp_reset: desc::DspResetLine,
+    #[cfg(board_dsp_bus = "spi")]
+    dsp_spi: DspSpi,
 }
 
 /// What the board runs on the APP core besides the station's tasks: the audio engine.
@@ -329,11 +395,19 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
     // Philips, 16-bit samples in 16-bit slots, MCLK = 256 fs (what the codec is set up for),
     // WS at half the frame, the transmitter's one sample in every slot, the receiver's every
     // slot (stereo: microphone left, DAC reference right) on the transmitter's BCLK and WS
+    #[cfg(not(board_codec = "dsp"))]
     let unit = TdmUnitConfig::new_tdm_philips()
         .with_sample_rate(Rate::from_hz(I2S_RATE))
         .with_data_format(DataFormat::Data16Channel16);
-    #[cfg(not(board_adc = "es7210"))]
+    // (a DSP's link: 32-bit stereo, the speaker's sample in both slots)
+    #[cfg(board_codec = "dsp")]
+    let unit = TdmUnitConfig::new_tdm_philips()
+        .with_sample_rate(Rate::from_hz(I2S_RATE))
+        .with_data_format(DataFormat::Data32Channel32);
+    #[cfg(not(any(board_adc = "es7210", board_codec = "dsp")))]
     let (tx_ch, rx_ch) = (Channels::MONO, Channels::STEREO);
+    #[cfg(board_codec = "dsp")]
+    let (tx_ch, rx_ch) = (Channels::STEREO, Channels::STEREO);
     #[cfg(board_adc = "es7210")]
     let (tx_ch, rx_ch) = (
         Channels::new(SLOTS as u8, 0b1, None),
@@ -349,16 +423,25 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
         .with_rx_config(unit.with_channels(rx_ch))
         .with_signal_loopback(true);
     let mut i2s = I2s::new(p.i2s, p.dma, cfg).unwrap();
-    if let Some(mclk) = p.mclk {
+    // (a DSP that drives the clocks drives MCLK too)
+    if let Some(mclk) = p.mclk.filter(|_| !cfg!(board_i2s_slave = "dsp")) {
         i2s = i2s.with_mclk(mclk);
     }
     let i2s = i2s.into_async();
+    #[cfg(not(board_i2s_slave = "dsp"))]
     let tx = i2s
         .i2s_tx
         .with_bclk(p.bclk)
         .with_ws(p.ws)
         .with_dout(p.dout)
         .build();
+    // (the DSP drives BCLK and WS: they are inputs, the transmitter a slave)
+    #[cfg(board_i2s_slave = "dsp")]
+    let tx = {
+        let tx = i2s.i2s_tx.with_dout(p.dout).build();
+        slave(desc::AUDIO_I2S_PORT, true, p.bclk, p.ws);
+        tx
+    };
     #[cfg(not(board_mic_port = "own"))]
     let rx = i2s.i2s_rx.with_din(p.din).build();
     #[cfg(board_mic_port = "own")]
@@ -371,6 +454,10 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
         i2c,
         supply: p.supply,
         amp: p.amp,
+        #[cfg(board_codec = "dsp")]
+        dsp_reset: p.dsp_reset,
+        #[cfg(board_dsp_bus = "spi")]
+        dsp_spi: p.dsp_spi,
     };
     (Mic::new(lock), Speaker::new(lock), AppCore { engine })
 }
@@ -385,6 +472,11 @@ fn mic_rx(m: MicPort, #[allow(unused)] unit: TdmUnitConfig) -> I2sRx<'static, As
         .with_sample_rate(Rate::from_hz(I2S_RATE))
         .with_data_format(DataFormat::Data32Channel32)
         .with_channels(Channels::new(2, 1 << desc::MIC_SLOT_RIGHT as u8, None));
+    #[cfg(board_codec = "dsp")]
+    let unit = TdmUnitConfig::new_tdm_philips()
+        .with_sample_rate(Rate::from_hz(MIC_PORT_RATE))
+        .with_data_format(DataFormat::Data32Channel32)
+        .with_channels(Channels::STEREO);
     #[cfg(board_mic = "pdm")]
     let i2s = I2s::new_pdm(
         m.i2s,
@@ -404,12 +496,54 @@ fn mic_rx(m: MicPort, #[allow(unused)] unit: TdmUnitConfig) -> I2sRx<'static, As
     if let Some(mclk) = m.mclk {
         i2s = i2s.with_mclk(mclk);
     }
+    #[allow(unused_mut)]
     let mut rx = i2s.into_async().i2s_rx;
-    if let Some(bclk) = m.bclk {
-        rx = rx.with_bclk(bclk);
+    // (a DSP drives its microphone link's clocks)
+    #[cfg(board_i2s_slave = "dsp")]
+    {
+        let rx = rx.with_din(m.din).build();
+        slave(desc::MIC_I2S_PORT, false, m.bclk.unwrap(), m.ws);
+        return rx;
     }
-    // (a PDM microphone's clock is the word select's signal)
-    rx.with_ws(m.ws).with_din(m.din).build()
+    #[allow(unreachable_code)]
+    {
+        if let Some(bclk) = m.bclk {
+            rx = rx.with_bclk(bclk);
+        }
+        // (a PDM microphone's clock is the word select's signal)
+        rx.with_ws(m.ws).with_din(m.din).build()
+    }
+}
+
+/// Make I2S `port`'s transmitter (`tx`) or receiver a slave of the BCLK and WS on these pins:
+/// esp-hal's driver is a master only, so its mode bits and the pins' input signals are set
+/// here, after it.
+#[cfg(board_i2s_slave = "dsp")]
+fn slave(port: u8, tx: bool, bclk: AnyPin<'static>, ws: AnyPin<'static>) {
+    use esp_hal::gpio::InputSignal;
+    let (bck_in, ws_in) = match (port, tx) {
+        (0, true) => (InputSignal::I2S0O_BCK, InputSignal::I2S0O_WS),
+        (0, false) => (InputSignal::I2S0I_BCK, InputSignal::I2S0I_WS),
+        (_, true) => (InputSignal::I2S1O_BCK, InputSignal::I2S1O_WS),
+        (_, false) => (InputSignal::I2S1I_BCK, InputSignal::I2S1I_WS),
+    };
+    bck_in.connect_to(&bclk);
+    ws_in.connect_to(&ws);
+    macro_rules! to_slave {
+        ($regs:expr) => {
+            if tx {
+                $regs.tx_conf().modify(|_, w| w.tx_slave_mod().set_bit());
+                $regs.tx_conf().modify(|_, w| w.tx_update().set_bit());
+            } else {
+                $regs.rx_conf().modify(|_, w| w.rx_slave_mod().set_bit());
+                $regs.rx_conf().modify(|_, w| w.rx_update().set_bit());
+            }
+        };
+    }
+    match port {
+        0 => to_slave!(esp_hal::peripherals::I2S0::regs()),
+        _ => to_slave!(esp_hal::peripherals::I2S1::regs()),
+    }
 }
 
 type Tx = I2sTxDmaTransfer<'static, Async, DmaTxStreamBuf>;
@@ -585,13 +719,21 @@ impl Engine {
         aw87559::Aw87559::new(self.i2c, desc::AMP_ADDR)
     }
 
+    /// The TAS2780 behind the DSP (the Satellite1's speaker).
+    #[cfg(board_amp = "tas2780")]
+    fn amp_chip(&self) -> tas2780::Tas2780<I2cDev> {
+        tas2780::Tas2780::new(self.i2c, desc::AMP_ADDR)
+    }
+
     /// The amplifier on I2C on (unmuted) while the speaker plays, else off (muted).
     async fn amp_i2c(&self, on: bool) {
+        #[cfg(board_amp = "tas2780")]
+        let r = self.amp_chip().set_mute(!on).await.map_err(|_| ());
         #[cfg(board_amp = "aw88298")]
         let r = self.amp_chip().set_mute(!on).await.map_err(|_| ());
         #[cfg(board_amp = "aw87559")]
         let r = self.amp_chip().set_enabled(on).await.map_err(|_| ());
-        #[cfg(not(any(board_amp = "aw88298", board_amp = "aw87559")))]
+        #[cfg(not(any(board_amp = "aw88298", board_amp = "aw87559", board_amp = "tas2780")))]
         let r: Result<(), ()> = {
             let _ = on;
             Ok(())
@@ -622,8 +764,9 @@ impl Engine {
             not(any(board_adc = "es7210", board_adc = "es7243e"))
         ))]
         let r = self.codec().set_mic_pga_db(db).await.map_err(|_| ());
-        // (an I2S or PDM microphone: its samples are scaled as they arrive, `pump`)
-        #[cfg(any(board_mic = "i2s", board_mic = "pdm"))]
+        // (an I2S or PDM microphone: its samples are scaled as they arrive, `pump`; a DSP's
+        // has no gain here)
+        #[cfg(any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp"))]
         let r: Result<(), ()> = {
             let _ = db;
             Ok(())
@@ -649,6 +792,7 @@ impl Engine {
     /// The codec (and the ADC), with MCLK running. (Without a codec or an ADC: nothing to set
     /// up; an I2S amplifier plays what its port carries.)
     async fn codec_up(&self) -> bool {
+        // (a DSP and its DAC were set up once, at the engine's start: `dsp_boot`)
         // the codecs' MCLK first: 256 fs from the clock generator
         #[cfg(board_mclk = "si5351")]
         {
@@ -732,6 +876,83 @@ impl Engine {
         true
     }
 
+    /// The DSP from its reset to running its firmware, then what it feeds: the DAC (its MCLK
+    /// and BCLK come from the DSP) and an amplifier on I2C. Once, at the engine's start; the
+    /// DSP's firmware stays as its own flash has it (no updates from here).
+    #[cfg(board_codec = "dsp")]
+    async fn dsp_boot(&mut self) {
+        #[cfg(not(board_dsp_bus = "spi"))]
+        let timing = xmos::FFVA_RESET;
+        #[cfg(board_dsp_bus = "spi")]
+        let timing = xmos::SAT1_RESET;
+        self.dsp_reset.set(true).await;
+        Timer::after(Duration::from_millis(timing.pulse_ms as u64)).await;
+        self.dsp_reset.set(false).await;
+        Timer::after(Duration::from_millis(timing.boot_ms as u64)).await;
+        #[cfg(all(board_dsp = "xu316", not(board_dsp_bus = "spi")))]
+        {
+            let mut dsp = xmos::XmosI2c::new(self.i2c, desc::CODEC_ADDR);
+            match dsp.version().await {
+                Ok(v) => log::info!("audio: XU316 firmware {}.{}.{}", v[0], v[1], v[2]),
+                Err(_) => log::warn!("audio: the XU316 did not answer"),
+            }
+            if dsp.set_speaker_mute(false).await.is_err() {
+                log::warn!("audio: the XU316's playback not unmuted");
+            }
+        }
+        #[cfg(board_dsp = "xvf3800")]
+        {
+            let mut v = [0u8; 3];
+            match xmos::XmosI2c::new(self.i2c, desc::CODEC_ADDR)
+                .read(xmos::xvf::VERSION, &mut v)
+                .await
+            {
+                Ok(()) => log::info!("audio: XVF3800 firmware {}.{}.{}", v[0], v[1], v[2]),
+                Err(_) => log::warn!("audio: the XVF3800 did not answer"),
+            }
+        }
+        #[cfg(board_dsp_bus = "spi")]
+        match xmos::XmosSpi::new(&mut self.dsp_spi).version().await {
+            Ok(v) => log::info!("audio: XU316 firmware {}.{}.{}.{}.{}", v[0], v[1], v[2], v[3], v[4]),
+            Err(_) => log::warn!("audio: the XU316 did not answer on SPI"),
+        }
+        #[allow(unused_variables)]
+        let att = -(DAC_ATT_HALF_DB.load(Relaxed) as i16) as i8;
+        #[cfg(board_dac = "tlv320aic3204")]
+        {
+            let mut dac = tlv320aic3x::Aic3204::new(self.i2c);
+            let ok = dac.init().await.is_ok();
+            Timer::after(Duration::from_millis(tlv320aic3x::AIC3204_SETTLE_MS as u64)).await;
+            if !ok || dac.power_dacs(att).await.is_err() {
+                log::warn!("audio: the AIC3204 did not answer");
+            }
+        }
+        #[cfg(board_dac = "tlv320aic3104")]
+        let _ = att;
+        #[cfg(board_dac = "pcm5122")]
+        {
+            let mut dac = pcm5122::Pcm5122::new(self.i2c, desc::DAC_ADDR);
+            let dvol = pcm5122::DVOL_0DB.saturating_add(DAC_ATT_HALF_DB.load(Relaxed));
+            let ok = dac.init(pcm5122::Bits::B32, dvol, &mut embassy_time::Delay).await.is_ok()
+                && dac.set_mute(false).await.is_ok();
+            if !ok {
+                log::warn!("audio: the PCM5122 did not answer");
+            }
+        }
+        #[cfg(board_amp = "tas2780")]
+        {
+            let mut amp = self.amp_chip();
+            let ok = amp.init(tas2780::ESPHOME, &mut embassy_time::Delay).await.is_ok()
+                && amp.activate().await.is_ok()
+                && amp.set_mute(true).await.is_ok();
+            if !ok {
+                log::warn!("audio: the TAS2780 did not answer");
+            }
+        }
+        DSP_BOOTING.store(false, Relaxed);
+        log::info!("audio: DSP up; links at {I2S_RATE} Hz, the microphone's at {MIC_PORT_RATE} Hz");
+    }
+
     /// Supply, clocks, codec.
     async fn start(&mut self) -> Option<Run> {
         self.supply.set(true).await;
@@ -784,8 +1005,8 @@ impl Engine {
             rt,
             chunk: [0; RX_DESC + FRAME],
             carry: 0,
-            dec_mic: Resampler::new(I2S_RATE, MIC_RATE)?,
-            dec_ref: Resampler::new(I2S_RATE, MIC_RATE)?,
+            dec_mic: Resampler::new(MIC_PORT_RATE, MIC_RATE)?,
+            dec_ref: Resampler::new(MIC_PORT_RATE, MIC_RATE)?,
             settle: MIC_SETTLE,
         })
     }
@@ -808,8 +1029,16 @@ impl Engine {
     }
 }
 
+/// A frame of a DSP's link: the processed microphone in the left slot's top 16 bits (its own
+/// reference: none).
+#[cfg(board_codec = "dsp")]
+#[inline(always)]
+fn split(f: &[u8], _shift: u32) -> (i16, i16) {
+    (i16::from_le_bytes([f[2], f[3]]), 0)
+}
+
 /// A frame of the receive ring: (microphone, reference).
-#[cfg(not(any(board_mic = "i2s", board_mic = "pdm")))]
+#[cfg(not(any(board_mic = "i2s", board_mic = "pdm", board_codec = "dsp")))]
 #[inline(always)]
 fn split(f: &[u8], _shift: u32) -> (i16, i16) {
     (
@@ -898,22 +1127,27 @@ fn pump(run: &mut Run) {
     while lead < MAX_LEAD {
         let want = MAX_LEAD - lead;
         let n = run.tt.push_with(|b| {
-            let k = want.min(b.len()) & !1;
-            let b = &mut b[..k];
+            let k = want.min(b.len());
+            let b = &mut b[..k - k % TX_BPS];
             Q.lock(|q| {
                 let mut q = q.borrow_mut();
                 let mut s = [0i16; 256];
                 let mut w = 0;
                 while w < b.len() {
-                    let k = q.spk.pop(&mut s[..((b.len() - w) / 2).min(256)]);
+                    let k = q.spk.pop(&mut s[..((b.len() - w) / TX_BPS).min(256)]);
                     if k == 0 {
                         break;
                     }
-                    for (o, v) in b[w..w + 2 * k].chunks_exact_mut(2).zip(&s[..k]) {
+                    for (o, v) in b[w..w + TX_BPS * k].chunks_exact_mut(TX_BPS).zip(&s[..k]) {
                         let [lo, hi] = v.to_le_bytes();
-                        (o[0], o[1]) = (lo, hi);
+                        if TX_BPS == 2 {
+                            (o[0], o[1]) = (lo, hi);
+                        } else {
+                            // (both 32-bit slots, the sample in the top half)
+                            o.copy_from_slice(&[0, 0, lo, hi, 0, 0, lo, hi]);
+                        }
                     }
-                    w += 2 * k;
+                    w += TX_BPS * k;
                 }
                 w
             })
@@ -928,7 +1162,8 @@ fn pump(run: &mut Run) {
     while lead < SILENCE_LEAD {
         let want = SILENCE_LEAD - lead;
         let n = run.tt.push_with(|b| {
-            let k = want.min(b.len()) & !1;
+            let k = want.min(b.len());
+            let k = k - k % TX_BPS;
             b[..k].fill(0);
             k
         });
@@ -937,7 +1172,7 @@ fn pump(run: &mut Run) {
         }
         lead += n;
     }
-    TX_LEAD.store((lead / 2) as u32, Relaxed);
+    TX_LEAD.store((lead / TX_BPS) as u32, Relaxed);
     if room_made {
         SPK_ROOM.signal(());
     }
@@ -947,6 +1182,8 @@ fn pump(run: &mut Run) {
 /// rings going while any is open, and stops it all when none has been for [`LINGER_MS`].
 #[embassy_executor::task]
 pub async fn engine_task(mut e: Engine) {
+    #[cfg(board_codec = "dsp")]
+    e.dsp_boot().await;
     loop {
         while !MIC_ON.load(Relaxed) && !SPK_ON.load(Relaxed) {
             WANT.wait().await;
@@ -1002,8 +1239,8 @@ pub async fn engine_task(mut e: Engine) {
                     rt,
                     chunk: [0; RX_DESC + FRAME],
                     carry: 0,
-                    dec_mic: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
-                    dec_ref: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
+                    dec_mic: Resampler::new(MIC_PORT_RATE, MIC_RATE).unwrap(),
+                    dec_ref: Resampler::new(MIC_PORT_RATE, MIC_RATE).unwrap(),
                     settle: 0,
                 };
             }
@@ -1032,6 +1269,9 @@ pub async fn engine_task(mut e: Engine) {
     }
 }
 
+/// The DSP is booting (`dsp_boot`).
+static DSP_BOOTING: AtomicBool = AtomicBool::new(cfg!(board_codec = "dsp"));
+
 /// Wait until the engine runs (after a stream was opened).
 async fn engine_up() -> Result<(), AudioError> {
     WANT.signal(());
@@ -1040,7 +1280,10 @@ async fn engine_up() -> Result<(), AudioError> {
         match STATE.load(Relaxed) {
             RUNNING => return Ok(()),
             FAILED => return Err(AudioError::Driver),
-            _ if t0.elapsed() > Duration::from_secs(2) => return Err(AudioError::Driver),
+            // (a DSP boots for seconds once: a stream opened meanwhile waits for it)
+            _ if t0.elapsed() > Duration::from_secs(2) && !DSP_BOOTING.load(Relaxed) => {
+                return Err(AudioError::Driver);
+            }
             _ => Timer::after(Duration::from_millis(5)).await,
         }
     }
