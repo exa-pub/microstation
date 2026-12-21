@@ -195,6 +195,8 @@ pub struct Screen {
     pub colmod: u8,
     pub bounce_lines: u16,
     pub setup: Option<Setup>,
+    /// A MIPI-DSI panel's lane bit rate (Mbps).
+    pub lane_mbps: Option<u16>,
     /// An OLED's contrast.
     pub contrast: u8,
     /// An e-paper's picture on the glass (degrees), and glass pixels per picture pixel.
@@ -348,7 +350,11 @@ pub struct AdcTuning {
 
 /// What a chip is for: the caps are derived from which kinds a board has.
 fn chip_kind(chip: &str) -> Option<&'static str> {
-    if dcs_table(chip).is_some() || qspi_chip(chip).is_some() || rgb_chip(chip).is_some() {
+    if dcs_table(chip).is_some()
+        || qspi_chip(chip).is_some()
+        || rgb_chip(chip).is_some()
+        || dsi_chip(chip).is_some()
+    {
         return Some("display");
     }
     if touch_driver(chip).is_some() {
@@ -425,6 +431,21 @@ pub fn rgb_chip(chip: &str) -> Option<(&'static str, Option<&'static str>)> {
     })
 }
 
+/// A MIPI-DSI panel controller: its `dsi_panel::Controller`, and the default set-up table
+/// (`dsi_panel::init`) and stream (`dsi_panel::timing`) where one glass is all there is.
+pub fn dsi_chip(chip: &str) -> Option<(&'static str, Option<(&'static str, &'static str)>)> {
+    Some(match chip {
+        "ek79007" => ("Ek79007", Some(("EK79007", "EK79007_1024X600"))),
+        "ili9881c" => ("Ili9881c", None),
+        "jd9365" => ("Jd9365", None),
+        // (on a `dsi` bus: the RGB-interface ST7701S is `rgb_chip`'s)
+        "st7701s" | "st7701" => ("St7701", None),
+        "hx8394" => ("Hx8394", None),
+        "st7102" => ("St7102", Some(("ST7102_COREP4X", "ST7102_480X480"))),
+        _ => return None,
+    })
+}
+
 /// A touch chip: the firmware's module for it (`board_touch`).
 fn touch_driver(chip: &str) -> Option<&'static str> {
     Some(match chip {
@@ -434,6 +455,7 @@ fn touch_driver(chip: &str) -> Option<&'static str> {
         "tt21100" => "tt21100",
         "spd2010" => "spd2010",
         "cst9217" | "cst9220" => "cst92xx",
+        "cst3530" => "cst3530",
         // (the touch sides of these display controllers)
         "axs15231b" => "axs15231b",
         "st77922" => "st77922",
@@ -502,7 +524,7 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
-    ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "ssd16xx", "ssd2683", "ssd1306", "st7305", "light"]),
+    ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "dsi", "ssd16xx", "ssd2683", "ssd1306", "st7305", "light"]),
     // an e-paper's picture doubled on the glass; its supply on a SoC pin
     ("board_screen_scale", &["2"]),
     ("board_screen_supply", &["gpio"]),
@@ -514,7 +536,7 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_backlight", &["pmic-mv", "pwm", "expander-pwm", "line", "panel"]),
     (
         "board_touch",
-        &["ft6336u", "cst816", "gt911", "tt21100", "spd2010", "cst92xx", "axs15231b", "st77922"],
+        &["ft6336u", "cst816", "gt911", "tt21100", "spd2010", "cst92xx", "axs15231b", "st77922", "cst3530"],
     ),
     ("board_touch_int", &["gpio"]),
     // the touch chip on an I2C bus of its own
@@ -1211,9 +1233,15 @@ impl Board {
                 .bus
                 .as_ref()
                 .is_some_and(|b| self.bus[b].kind == "i80");
+            let dsi = self.part[&s.part]
+                .bus
+                .as_ref()
+                .is_some_and(|b| self.bus[b].kind == "dsi");
             out.push((
                 "board_display",
-                if dcs_table(&chip).is_some() && i80 {
+                if dsi {
+                    "dsi".into()
+                } else if dcs_table(&chip).is_some() && i80 {
                     "dcs-i80".into()
                 } else if dcs_table(&chip).is_some() {
                     "dcs-spi".into()
@@ -1711,12 +1739,14 @@ impl Board {
             "uart" => format!("UART{port}"),
             "usb-serial-jtag" => "USB_DEVICE".into(),
             "rgb" | "i80" => "LCD_CAM".into(),
+            "dsi" => "MIPI_DSI".into(),
             _ => return None,
         };
         let dma = match (self.chip.soc.as_str(), bus.kind.as_str()) {
             ("esp32", "spi" | "i2s") => Some(format!("DMA_{p}")),
-            // GDMA: a channel each, the I2S ports first, in the order of their names
-            ("esp32s3", "spi" | "i2s" | "rgb" | "i80") => {
+            // GDMA (the P4's AHB GDMA): a channel each, the I2S ports first, in the order of
+            // their names
+            ("esp32s3" | "esp32p4", "spi" | "i2s" | "rgb" | "i80") => {
                 let order: Vec<&String> = ["i2s", "spi", "rgb", "i80"]
                     .iter()
                     .flat_map(|k| {
@@ -1731,6 +1761,8 @@ impl Board {
                     .position(|n| *n == name)
                     .map(|i| format!("DMA_CH{i}"))
             }
+            // (the DSI host's own DMA, DW-GDMA: one channel)
+            ("esp32p4", "dsi") => Some("VDMA_CH0".into()),
             _ => None,
         };
         Some((p, dma))
@@ -1807,7 +1839,29 @@ impl Board {
                     if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
                     s.invert, part.reset.is_none());
             }
-            if let Some((ctl, default)) = qspi_chip(&part.chip) {
+            let dsi_bus = part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "dsi");
+            if dsi_bus {
+                let (ctl, default) = dsi_chip(&part.chip)
+                    .ok_or_else(|| format!("screen: {:?} is not a MIPI-DSI panel", part.chip))?;
+                let table = s.table.as_deref().or(default.map(|d| d.0)).ok_or_else(|| {
+                    format!("station.screen.table: name the {} set-up table (dsi_panel::init)", part.chip)
+                })?;
+                let timing = s.timing.as_deref().or(default.map(|d| d.1)).ok_or_else(|| {
+                    format!("station.screen.timing: name the {} stream (dsi_panel::timing)", part.chip)
+                })?;
+                let mbps = s.lane_mbps.ok_or("station.screen.lane_mbps: the DSI lanes' bit rate")?;
+                if !(80..=1500).contains(&mbps) {
+                    return Err(format!("station.screen.lane_mbps {mbps}: 80 to 1500"));
+                }
+                if s.rddid.is_some() || s.offset != [0, 0] || s.swap_xy || s.mirror_x || s.mirror_y || s.bgr || s.invert {
+                    return Err("station.screen: a DSI panel takes no rddid, offset, mirror, swap, bgr or invert (its table sets them)".into());
+                }
+                let _ = writeln!(w, "/// The MIPI-DSI panel: its controller, lanes, set-up table and stream.
+pub const PANEL: dsi_panel::Panel = dsi_panel::Panel {{ controller: dsi_panel::Controller::{ctl}, lanes: 2, lane_mbps: {mbps}, madctl: 0, timing: dsi_panel::timing::{timing} }};
+pub const PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::{table};");
+            } else if s.lane_mbps.is_some() {
+                return Err("station.screen.lane_mbps: a DSI panel's".into());
+            } else if let Some((ctl, default)) = qspi_chip(&part.chip) {
                 let table = s.table.as_deref().or(default).ok_or_else(|| {
                     format!("station.screen.table: name the {} set-up table (dcs_qspi::init)", part.chip)
                 })?;
@@ -1881,7 +1935,9 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             } else if s.table.is_some() || s.rddid.is_some() {
                 return Err("station.screen: table and rddid are a quad SPI panel's".into());
             }
-            if rgb_chip(&part.chip).is_none() && (s.timing.is_some() || s.setup.is_some()) {
+            if (rgb_chip(&part.chip).is_none() || dsi_bus) && s.setup.is_some()
+                || rgb_chip(&part.chip).is_none() && !dsi_bus && s.timing.is_some()
+            {
                 return Err("station.screen.timing: an RGB panel's".into());
             }
             if let Some(b) = &s.backlight {
@@ -2488,7 +2544,10 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         }
         // an RGB panel's second channel: the copies from the framebuffer into its bounce
         // buffers (memory to memory), the first channel after the buses'
-        if self.screen.as_ref().is_some_and(|s| rgb_chip(&self.part[&s.part].chip).is_some()) {
+        if self.screen.as_ref().is_some_and(|s| {
+            let part = &self.part[&s.part];
+            rgb_chip(&part.chip).is_some() && part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "rgb")
+        }) {
             let used = self
                 .bus
                 .values()

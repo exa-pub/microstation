@@ -153,7 +153,7 @@ pub(crate) const RADIO_RX_RING: u8 = match option_env!("STATION_RX_RING") {
 };
 /// The bring-up build makes the queue (and its pool in PSRAM) longer and limits it to
 /// `RADIO_RX_QUEUE` at run time, so that other lengths can be tried (`netq N`).
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "wifi-radio", feature = "bringup"))]
 pub(crate) const RADIO_RX_QUEUE_MADE: usize = 192;
 #[cfg(all(feature = "wifi-radio", not(feature = "bringup")))]
 const RADIO_RX_QUEUE_MADE: usize = RADIO_RX_QUEUE;
@@ -386,6 +386,7 @@ async fn main(spawner: Spawner) -> ! {
     #[cfg(feature = "bringup")]
     {
         spawner.spawn(bench::lag0_task().unwrap());
+        #[cfg(feature = "wifi-radio")]
         spawner.spawn(bench::netstat::task().unwrap());
     }
     mem::report("tasks");

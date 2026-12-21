@@ -44,6 +44,7 @@ const CTRL_LO: u32 = PORT_MEMORY        // bit  0: sms
 const CTRL_HI_BASE: u32 = (1 << 6) | (16 << 7) | (1 << 15) | (16 << 16);
 
 const LLI_VALID: u32 = 1 << 31;
+const LLI_LAST: u32 = 1 << 30;
 
 /// One VDMA link-list item (LLI).
 #[repr(C)]
@@ -96,7 +97,7 @@ impl VdmaLinkItem {
     pub(super) fn configure(&self, src_addr: u32, fb_size: usize, next: *const VdmaLinkItem) {
         debug_assert!(fb_size.is_multiple_of(8), "fb_size must be a multiple of 8");
         let block_ts = (fb_size / 8) as u32 - 1;
-        let ctrl_hi = CTRL_HI_BASE | LLI_VALID; // no LLI_LAST → loop forever
+        let ctrl_hi = CTRL_HI_BASE | LLI_VALID | LLI_LAST; // one frame, then the ISR restarts
         self.sar_lo.set(src_addr);
         self.sar_hi.set(0);
         self.dar_lo.set(DSI_BRG_MEM_BASE);
@@ -134,7 +135,7 @@ impl VdmaLinkItem {
     /// **just-consumed** LLI from the ping-pong pair while the DMA is busy
     /// with the other one.
     pub(super) fn rearm(&self) {
-        self.ctrl_hi.set(CTRL_HI_BASE | LLI_VALID);
+        self.ctrl_hi.set(CTRL_HI_BASE | LLI_VALID | LLI_LAST);
     }
 }
 
@@ -193,6 +194,18 @@ impl VdmaChannel {
         unsafe { ch.llp1().write_with_zero(|w| w) };
 
         self.ch_enable(true);
+    }
+
+    /// Points channel `channel_id` at `item` again and enables it (the next
+    /// frame; from the transfer-done ISR).
+    pub(super) fn restart(channel_id: u8, item: &VdmaLinkItem) {
+        let addr = item as *const VdmaLinkItem as u32;
+        let ch = VDMA::regs().ch(channel_id as usize);
+        ch.llp0()
+            .write(|w| unsafe { w.ch1_lms().bit(PORT_MEMORY != 0).ch1_loc0().bits(addr >> 6) });
+        unsafe { ch.llp1().write_with_zero(|w| w) };
+        let val: u32 = 0x0101 << channel_id;
+        unsafe { VDMA::regs().chen0().write(|w| w.bits(val)) };
     }
 
     fn ch_enable(&self, en: bool) {

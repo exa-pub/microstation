@@ -23,9 +23,8 @@
   ES7210), ESP32-S3-LCD-EV-Board (RGB panel), ATK-DNESP32S3-BOX (i80 panel), Voice PE (XMOS
   DSP), P4X Function-EV (ESP32-P4, the C6 co-processor). A new UI profile, audio topology,
   display bus or SoC adds its pilot.
-- **Per board:** a production link (with the OTA slot check) and a bring-up link (the P4's
-  with the console's probes: the bench is the other chips' radio's). The P4's smoke test runs
-  its C6 with the ESP-Hosted 2.12.3 slave LILYGO publishes.
+- **Per board:** a production link (with the OTA slot check) and a bring-up link. The P4's
+  smoke test runs its C6 with the ESP-Hosted 2.12.3 slave LILYGO publishes.
 
 ## Cached dependency build
 

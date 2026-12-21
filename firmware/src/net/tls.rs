@@ -525,7 +525,7 @@ impl Write for Conn {
 impl Conn {
     /// Bring-up: the TCP connection under a plain connection (the zero-copy reader of `nget
     /// raw`).
-    #[cfg(feature = "bringup")]
+    #[cfg(all(feature = "bringup", feature = "wifi-radio"))]
     pub fn plain_socket(&mut self) -> Option<&mut Socket> {
         match &mut self.0 {
             Inner::Plain(s) => Some(s),

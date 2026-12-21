@@ -1,0 +1,12 @@
+[package]
+name = "dsi-panel"
+version = "0.1.0"
+edition = "2021"
+description = "MIPI-DSI video-mode panels (EK79007, ILI9881C, JD9365, ST7701, HX8394, ST7102): the controller's set-up as DCS packets, vendor tables, lanes and DPI timings as data; no_std"
+license = "MIT"
+
+[dependencies]
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+testkit = { path = "../../testkit" }

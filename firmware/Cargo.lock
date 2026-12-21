@@ -690,6 +690,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cst3530"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal-async",
+ "touchpoints",
+]
+
+[[package]]
 name = "cst816"
 version = "0.1.0"
 dependencies = [
@@ -971,6 +979,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
+]
+
+[[package]]
+name = "dsi-panel"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -3631,10 +3646,12 @@ dependencies = [
  "ch32v003-io",
  "chachapoly",
  "critical-section",
+ "cst3530",
  "cst816",
  "cst92xx",
  "dcs-qspi",
  "dcs-spi",
+ "dsi-panel",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",

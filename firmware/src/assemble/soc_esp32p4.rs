@@ -53,6 +53,8 @@ pub(super) fn heaps(psram: PSRAM<'static>) -> usize {
     esp_alloc::psram_allocator!(&psram);
     mem::set_external_range(psram_start as usize, psram_bytes);
     mem::reset_watermarks();
+    #[cfg(feature = "bringup")]
+    mem::tag::init();
     psram_bytes
 }
 

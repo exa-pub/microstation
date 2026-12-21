@@ -271,6 +271,21 @@ board-atk-s3-box2 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the station without screen and
 # audio, its WiFi the ESP32-C6 (boards/p4-func-ev-v16/board.toml). Emulator-verified only.
 board-p4-func-ev-v16 = ["chip-esp32p4"]
+# Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, -7, -8, -10.1, -4.3, -5 and the round -3.4C, -4C (ESP32-P4 v3):
+# MIPI-DSI panels, ES8311 + ES7210, the ESP32-C6 for WiFi. Emulator-verified only.
+board-p4-lcd-10in1 = ["chip-esp32p4"]
+board-p4-lcd-3in4c = ["chip-esp32p4"]
+board-p4-lcd-4c = ["chip-esp32p4"]
+board-p4-lcd-4in3 = ["chip-esp32p4"]
+board-p4-lcd-5 = ["chip-esp32p4"]
+board-p4-lcd-7 = ["chip-esp32p4"]
+board-p4-lcd-7b = ["chip-esp32p4"]
+board-p4-lcd-8 = ["chip-esp32p4"]
+# M5Stack Tab5 with ESP32-P4 v3: ILI9881C on MIPI-DSI, ES8388 + ES7210. Emulator-verified only.
+board-tab5-p4x = ["chip-esp32p4"]
+# M5Stack CoreP4X (ESP32-P4 v3): ST7102 on MIPI-DSI, CST3530, ES8311 + ES7210, M5PM1, M5IOE1.
+# Emulator-verified only.
+board-corep4x = ["chip-esp32p4"]
 # Spotpear ESP32-S3 1.54" MUMA (ESP32-S3): CST816D on an I2C bus of its own, ES8311. Emulator-verified only.
 board-sp-muma-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Otto Robot, the camera board (ESP32-S3): an I2S microphone on the amplifier's port. Emulator-verified only.
@@ -473,12 +488,14 @@ lipo-gauge = { path = "../drivers/power/lipo-gauge" }
 dcs-spi = { path = "../drivers/display/dcs-spi" }
 dcs-qspi = { path = "../drivers/display/dcs-qspi" }
 rgb-panel = { path = "../drivers/display/rgb-panel" }
+dsi-panel = { path = "../drivers/display/dsi-panel" }
 ft6336u = { path = "../drivers/touch/ft6336u" }
 cst816 = { path = "../drivers/touch/cst816" }
 gt911 = { path = "../drivers/touch/gt911" }
 tt21100 = { path = "../drivers/touch/tt21100" }
 spd2010 = { path = "../drivers/touch/spd2010" }
 cst92xx = { path = "../drivers/touch/cst92xx" }
+cst3530 = { path = "../drivers/touch/cst3530" }
 axs15231b = { path = "../drivers/touch/axs15231b" }
 st77922 = { path = "../drivers/touch/st77922" }
 touchpoints = { path = "../drivers/touch/touchpoints" }

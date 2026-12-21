@@ -573,12 +573,19 @@ pub mod tag {
         // No backtrace in an interrupt handler, nor near the bottom of the main stack (a
         // TLS handshake runs there; the walk's window spill and frames would overflow it):
         // such a block is recorded without its owner.
+        #[allow(unused_mut)]
         let mut pc = [0u32; PCS];
+        // (on Xtensa: the owners, a backtrace; the P4 records its blocks without them)
+        #[cfg(target_arch = "xtensa")]
         let (ps, sp): (u32, u32);
+        #[cfg(target_arch = "xtensa")]
         unsafe { core::arch::asm!("rsr.ps {0}", "mov {1}, a1", out(reg) ps, out(reg) sp) };
+        #[cfg(target_arch = "xtensa")]
         let (lo, hi) = crate::stack::main_stack();
+        #[cfg(target_arch = "xtensa")]
         let deep = (lo..hi).contains(&(sp as usize)) && (sp as usize) < lo + 6 * 1024;
         // (PS: INTLEVEL 0, EXCM clear, WOE set: the window spill of the walk works only there)
+        #[cfg(target_arch = "xtensa")]
         if ps & 0xf == 0 && ps & (1 << 4) == 0 && ps & (1 << 18) != 0 && !deep {
             // (interrupts off: the walk rotates the register window to spill it, and an
             // interrupt taken half-way would save a rotated window)

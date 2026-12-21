@@ -21,7 +21,8 @@ when it changes, the record is rewritten.
 | [vendored-crates.md](vendored-crates.md) | which upstream crates we patch, and why |
 | [board-descriptor.md](board-descriptor.md) | boards as data, drivers as crates, quirks only where data cannot say it |
 | [rgb-panels.md](rgb-panels.md) | an RGB panel streams from bounce buffers in internal RAM, refilled from PSRAM by a second DMA channel |
-| [audio-engine.md](audio-engine.md) | one I2S engine for every S3 audio wiring: codecs, ADCs, I2S and PDM microphones, I2S amplifiers |
+| [dsi-panels.md](dsi-panels.md) | a DSI panel streams the PSRAM framebuffer itself, one DMA transfer per frame; panels as data |
+| [audio-engine.md](audio-engine.md) | one I2S engine for every S3 and P4 audio wiring: codecs, ADCs, I2S and PDM microphones, I2S amplifiers |
 | [ui-profiles.md](ui-profiles.md) | four UI profiles by screen and input; compact and round share one focus state machine |
 | [ci-boards.md](ci-boards.md) | CI builds boards in shards on a cached dependency build; release files only for boards verified on hardware |
 | [esp32p4.md](esp32p4.md) | the P4 (v3 only) runs the station; MbedTLS by the RISC-V GCC, portable crypto |

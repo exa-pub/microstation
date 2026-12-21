@@ -36,7 +36,7 @@ CRATES = {
     "drivers/audio/es8388": [], "drivers/audio/es8389": [], "drivers/audio/pcm5122": [],
     "drivers/audio/tas2780": [], "drivers/audio/tlv320aic3x": [], "drivers/audio/xmos": [],
     "drivers/bus/halbus": [], "drivers/display/dcs-qspi": [], "drivers/display/dcs-spi": [],
-    "drivers/display/rgb-panel": [], "drivers/display/ssd1306": [],
+    "drivers/display/rgb-panel": [], "drivers/display/dsi-panel": [], "drivers/touch/cst3530": [], "drivers/display/ssd1306": [],
     "drivers/display/ssd16xx": [], "drivers/display/st7305": [],
     "drivers/input/buttons": [], "drivers/led/lp5562": [], "drivers/led/ws2812": [],
     "drivers/misc/aw9523b": [], "drivers/misc/bm8563": [], "drivers/misc/ch32v003-io": [],

@@ -1,9 +1,10 @@
-# One audio engine for every S3 board
+# One audio engine for every S3 and P4 board
 
 ## Decision
 
-- Every S3 board's audio runs on one engine (`firmware/src/assemble/audio_codec.rs`), whatever
-  the board wires; the descriptor's parts pick what it sets up:
+- Every S3 and P4 board's audio runs on one engine (`firmware/src/assemble/audio_codec.rs`),
+  whatever the board wires; the descriptor's parts pick what it sets up (the P4's I2S is the
+  S3's block, its registers moved: esp-hal's):
   - a codec on one I2S: ES8311, ES8388, ES8389;
   - an ADC beside it for the microphones: ES7210, ES7243E;
   - without a codec, an I2S amplifier or DAC (MAX98357A, NS4168, PCM510x; an AW88298 set up

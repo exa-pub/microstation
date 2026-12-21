@@ -68,8 +68,6 @@ image() {
         fi
     else
         local extra=(--features bringup)
-        # (the P4's: the console's probes; the bench is the other chips' radio's)
-        [ "$SOC" = esp32p4 ] && extra=(--features console-probe)
         CARGO_TARGET_DIR=$dir OUT=$OUT/$id.bin firmware/build.sh "$id" "${extra[@]}" >"$log" 2>&1 || ok=FAIL
         [ $ok = ok ] && size=$(stat -c %s "$OUT/$id.app.bin")
     fi

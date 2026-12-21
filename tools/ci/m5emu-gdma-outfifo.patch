@@ -1,0 +1,15 @@
+diff --git a/crates/core/esp-periph/src/gdma.rs b/crates/core/esp-periph/src/gdma.rs
+index f3d8eca..0bf53ac 100644
+--- a/crates/core/esp-periph/src/gdma.rs
++++ b/crates/core/esp-periph/src/gdma.rs
+@@ -46,7 +46,9 @@ impl Gdma {
+                 0x24 => if r.running { (r.desc & 0x3ffff) | (1 << 20) } else { 0 },
+                 0x28 => r.eof_desc, 0x2c => r.eof_desc, 0x30 => r.desc, 0x44 => r.pri, 0x48 => r.peri_sel,
+                 0x60 => c.conf0, 0x64 => c.conf1, 0x68 => c.int_raw, 0x6c => c.int_raw & c.int_ena, 0x70 => c.int_ena,
+-                0x78 => 0x1f | (1 << 1),   // OUTFIFO_STATUS: fifo empty
++                // OUTFIFO_STATUS: empty, but while the channel runs (the DMA fills its FIFO from the
++                // first descriptor as soon as it starts; esp-hal's `start_transfer` waits for that)
++                0x78 => if c.running { 0x1f & !(1 << 1) } else { 0x1f | (1 << 1) },
+                 0x80 => (c.link & 0xF_FFFF) | (!c.running as u32) << 23,     // OUTLINK_ADDR, PARK [23]
+                 0x84 => if c.running { (c.desc & 0x3ffff) | (1 << 20) } else { 0 },   // OUT_STATE: dscr addr + state
+                 0x88 => c.eof_desc, 0x8c => c.eof_desc, 0x90 => c.desc, 0xa4 => c.pri, 0xa8 => c.peri_sel,
