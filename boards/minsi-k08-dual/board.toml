@@ -1,0 +1,113 @@
+# Minsi K08 Dual (ESP32-S3 N16R8, ST7789 240 x 240 without a chip select, INMP441, MAX98357,
+# BOOT and volume keys). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `minsi-k08-dual` (`m5emu --wiring`; from xiaozhi-esp32 `main/boards/minsi-k08-dual`: SPI mode 3,
+# RGB, inverted, X and Y swapped, Y mirrored, 80 columns of offset). Emulator-verified only. Not
+# driven: the ML307R, the LED, the battery's ADC.
+
+[board]
+vendor = "Minsi"
+title = "Minsi K08 Dual"
+m5emu = "minsi-k08-dual"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3 N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 8, mosi = 17 },
+  { id = "i2s_mic", kind = "i2s", bclk = 10, ws = 9, din = 18 },
+  { id = "i2s_spk", kind = "i2s", bclk = 5, ws = 6, dout = 4 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 47 },
+  { id = "vol-", pin = 46 },
+]
+# the charger's status: high while charging
+input = [
+  { to = "gpio3", from = "high" },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio16", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s_spk"
+dout = 4
+
+[[wiring.part]]
+id = "mic"
+chip = "inmp441"
+i2s = "i2s_mic"
+din = 18
+
+# no chip select: alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+dc = 15
+reset = "lcd_reset"
+backlight = 7
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "minsi-k08-dual"
+name = "Minsi K08 Dual"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+offset = [80, 0]
+swap_xy = true
+mirror_y = true
+invert = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

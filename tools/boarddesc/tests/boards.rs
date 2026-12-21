@@ -28,6 +28,7 @@ fn every_board_reads_and_writes_out() {
             "amoled-1in75",
             "assistcore-1in83",
             "assistcore-2in0",
+            "atk-dnesp32s3m",
             "box-lite",
             "bread-s3-lcd",
             "cam-lcd-1in83",
@@ -40,6 +41,8 @@ fn every_board_reads_and_writes_out() {
             "core2-v11",
             "core2-v13",
             "cyber-vocat-v20",
+            "eda-tv-pro",
+            "electron-bot",
             "epaper-1in54-v2",
             "es3c28p",
             "es3c40p",
@@ -48,6 +51,7 @@ fn every_board_reads_and_writes_out() {
             "esp32-s3-box",
             "esp32-s3-box-3",
             "genjutech-1in54",
+            "jc3636k718c",
             "jiuchuan-s3",
             "kevin-sp-v4",
             "lc-s3-1in54",
@@ -56,18 +60,27 @@ fn every_board_reads_and_writes_out() {
             "magiclick-2p4",
             "magiclick-2p5",
             "magiclick-2p5a1",
+            "minsi-k08-dual",
             "movecall-cuican",
             "movecall-moji",
+            "mpython-v3",
             "nulllab-vox-v3",
+            "otto-robot",
             "p4-func-ev-v16",
             "rymcu-bigsmart",
             "s3-box-3-tt21100",
             "sensecap-watcher",
             "sp-box-1in28",
+            "spotpear-ball-v1",
             "spotpear-tv",
+            "t-cameraplus-v12",
+            "t-circle-s3-v10",
             "t-circle-s3-v11",
+            "taiji-pi-s3",
+            "taiji-pi-s3-pdm",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
+            "touch-lcd-1in85",
             "touch-lcd-1in85b",
             "touch-lcd-1in85c",
             "touch-lcd-3in5",
@@ -75,9 +88,13 @@ fn every_board_reads_and_writes_out() {
             "unihiker-k10",
             "xingzhi-abs-2in0",
             "xingzhi-metal",
+            "xzcube-0in85",
+            "xzcube-1in54",
             "xzvn-2in4-ml307",
+            "xzvn-dtd",
+            "xzvn-nvt",
             "yunliao-s3",
-            "zhengchen-cam",
+            "zhengchen-cam"
         ]
     );
     for (id, b) in &all {
@@ -534,11 +551,18 @@ fn audio_without_a_codec_and_the_es8388() {
     let pdm = board("t-circle-s3-v11");
     assert!(pdm.cfgs().unwrap().contains(&("board_mic", "pdm".into())));
     assert!(pdm.firmware().unwrap().contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) }"));
+    // one supply for the microphone and the amplifier: on with the audio, not with the speaker
+    let fw = board("t-cameraplus-v12").firmware().unwrap();
+    assert!(fw.contains("($l:ident, audio_supply) => { $crate::assemble::desc::take_line!($l, audio) }"), "{fw}");
+    assert!(fw.contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, none) }"));
     let t = text("t-circle-s3-v11");
     let port1 = t.replace("pdm = { port = 0 }", "pdm = { port = 2 }");
     assert!(Board::parse(&port1).unwrap_err().contains("I2S0"));
     let twice = t.replace("pdm = { port = 0 }", "pdm = { port = 1 }");
     assert!(Board::parse(&twice).unwrap_err().contains("port 1 runs"));
+    // buses named as their roles (`mic`, `amp`)
+    let ball = board("spotpear-ball-v1").firmware().unwrap();
+    assert_eq!(ball.matches("pub type MicPeriph").count(), 1);
     // ... not on the speaker's port
     let shared = text("bread-s3-lcd").replace("i2s = \"i2s_mic\"", "i2s = \"i2s_spk\"");
     assert!(Board::parse(&shared).unwrap_err().contains("speaker's port"));

@@ -1,0 +1,115 @@
+# Nologo Xingzhi Cube 1.54" TFT (ESP32-S3R8, ST7789 240 x 240, INMP441, MAX98357A, BOOT and
+# volume keys). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `xingzhi-cube-1.54tft` (`m5emu --wiring`; from xiaozhi-esp32
+# `main/boards/nologo/xingzhi-cube-1.54tft-wifi`: RGB, inverted, no mirror). Emulator-verified
+# only. Not driven: the ML307R option, the WS2812, the power latch (GPIO 21), the battery's ADC.
+
+[board]
+vendor = "Nologo"
+title = "Nologo Xingzhi Cube 1.54\" TFT"
+m5emu = "xingzhi-cube-1.54tft"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2s_mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "i2s_spk", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+  { id = "modem", kind = "uart", tx = 12, rx = 11 },
+  { id = "spi", kind = "spi", sclk = 9, mosi = 10 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 40 },
+  { id = "vol-", pin = 39 },
+]
+# the charger's status: high while charging
+input = [
+  { to = "gpio38", from = "high" },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio18", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s_spk"
+dout = 7
+
+[[wiring.part]]
+id = "mic"
+chip = "inmp441"
+i2s = "i2s_mic"
+din = 6
+
+[[wiring.part]]
+id = "4g"
+chip = "ml307"
+bus = "modem"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 14
+dc = 8
+reset = "lcd_reset"
+backlight = 13
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "xzcube-1in54"
+name = "Xingzhi Cube 1.54 TFT"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

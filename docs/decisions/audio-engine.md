@@ -19,8 +19,8 @@
 - Without an echo reference (`software-only`) calls take turns, as on the Core2. With one
   (an ES8389's or an ES8311's internal DAC signal, an ES8388's or an ES7210's input wired to
   the speaker) calls are full duplex.
-- An amplifier without an enable pin is switched by its supply. A board without an `i2c` bus
-  runs without one.
+- An amplifier without an enable pin is switched by its supply, unless the microphone shares
+  that supply: then it is on while the audio runs. A board without an `i2c` bus runs without one.
 
 ## Why
 

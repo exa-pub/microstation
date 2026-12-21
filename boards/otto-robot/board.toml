@@ -1,0 +1,103 @@
+# Otto Robot, the plain board (ESP32-S3, ST7789 240 x 240, I2S microphone and amplifier, BOOT).
+# Format: docs/decisions/board-descriptor.md. Sources: m5emu's `otto-robot` (`m5emu --wiring
+# otto-robot`; from xiaozhi-esp32 `main/boards/otto-robot/config.h`: the ST7789 in SPI mode 3, RGB,
+# inverted, no mirror). Emulator-verified only. Not driven: the servos, the battery's ADC. The
+# module's PSRAM is not named: taken as octal (8 MB), as m5emu does.
+
+[board]
+vendor = "DIY"
+title = "Otto Robot"
+m5emu = "otto-robot"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 9, mosi = 10 },
+  { id = "i2s_mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "i2s_spk", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+# charging (USB)
+input = [
+  { to = "gpio21", from = "low" },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio11", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s_spk"
+dout = 7
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s_mic"
+din = 6
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 12
+dc = 46
+reset = "lcd_reset"
+backlight = 3
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "otto-robot"
+name = "Otto Robot"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true                                           # IPS glass
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

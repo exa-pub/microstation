@@ -1,0 +1,128 @@
+# Guition JC3636K718C, the knob (ESP32-S3R8, ST77916 360 x 360 round on quad SPI, CST816S,
+# PCM5100A + NS4150B, MSM261D4030H1CPM PDM microphone, a two-line knob). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `jc3636k718c` (`m5emu --wiring`; from an
+# ESPHome configuration for the board and Guition's schematics: the QSPI data lines on GPIO 13..16,
+# inverted colours, GPIO 46 the DAC's unmute). Emulator-verified only. Not driven: the knob (each
+# detent pulls one of two lines low: no encoder), the WS2812 ring, the DRV2605L, the microSD slot.
+
+[board]
+vendor = "Guition"
+title = "Guition JC3636K718C (knob)"
+m5emu = "jc3636k718c"
+touch = [360, 360]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 9, scl = 10 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "spi", kind = "spi", sclk = 11, data = [13, 14, 15, 16] },
+  { id = "dac", kind = "i2s", bclk = 3, ws = 45, dout = 42 },
+  # the PDM microphone: its clock on `ws`
+  { id = "mic", kind = "i2s", ws = 5, din = 4 },
+]
+# the knob's detents: each pulls one of its lines low
+key = [
+  { id = "knob-a", pin = 1 },
+  { id = "knob-b", pin = 2 },
+]
+battery = { pin = 6, ratio = 0.5 }
+
+[wiring.lines]
+speaker = { all = ["gpio46"] }                          # the DAC's XSMT: high plays
+lcd_reset = { from = "gpio17", active = "low" }
+touch_reset = { from = "gpio8", active = "low" }
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+int = 7
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "dac"
+chip = "i2s_amp"
+variant = "pcm5100a"
+enable = "speaker"
+i2s = "dac"
+dout = 42
+
+[[wiring.part]]
+id = "mic"
+chip = "msm261d4030h1cpm"
+i2s = "mic"
+din = 4
+
+[[wiring.part]]
+id = "lcd"
+chip = "st77916"
+bus = "spi"
+cs = 12
+reset = "lcd_reset"
+backlight = 21
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "jc3636k718c"
+name = "Guition JC3636K718C"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+mic = { port = 0 }                                      # PDM input only on I2S0
+dac = { port = 1 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [360, 360]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 180
+table = "ST77916"
+invert = true
+
+[station.input]
+touch = "touch"
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "dac"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are t-circle-s3-v11's (a PDM microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 40

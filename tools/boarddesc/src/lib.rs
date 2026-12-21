@@ -1776,17 +1776,19 @@ pub const PANEL_SOFT_RESET: bool = {};",
             .and_then(|s| self.part[&s.part].bus.clone());
         let mut named: Vec<(String, &String, &Bus)> =
             self.bus.iter().map(|(n, b)| (n.clone(), n, b)).collect();
-        if let Some(b) = &screen_bus {
-            named.push(("screen".into(), b, &self.bus[b]));
-        }
-        if let Some(b) = audio_bus {
-            named.push(("audio".into(), b, &self.bus[b]));
-        }
-        if let Some(b) = mic_bus {
-            named.push(("mic".into(), b, &self.bus[b]));
-        }
-        if let Some(b) = self.touch_bus() {
-            named.push(("touchbus".into(), b, &self.bus[b]));
+        for (role, b) in [
+            ("screen", screen_bus.as_ref()),
+            ("audio", audio_bus),
+            ("mic", mic_bus),
+            ("touchbus", self.touch_bus()),
+        ] {
+            let Some(b) = b else { continue };
+            // (a bus named as its role is already there)
+            match self.bus.get_key_value(role) {
+                Some((n, _)) if n == b => {}
+                Some(_) => return Err(format!("bus.{role}: the name of another bus's role")),
+                None => named.push((role.into(), b, &self.bus[b])),
+            }
         }
         for (alias, name, bus) in named {
             if let Some((p, dma)) = self.periph(name, bus) {
@@ -1873,18 +1875,18 @@ pub const PANEL_SOFT_RESET: bool = {};",
     /// The lines with a role: (role, the named line).
     fn role_lines(&self) -> Result<Vec<(&'static str, Option<&String>)>, String> {
         let mut out = Vec::new();
-        for (role, part, field) in [
-            ("amp", &self.audio.speaker, "enable"),
-            ("audio_supply", &self.audio.codec, "supply"),
-        ] {
-            // (an amplifier without an enable is switched by its supply)
-            let r = part.as_ref().map(|p| &self.part[p]).and_then(|p| {
-                if field == "enable" {
-                    p.enable.as_ref().or(p.supply.as_ref())
-                } else {
-                    p.supply.as_ref()
-                }
-            });
+        // the codec's supply; without a codec, the microphone's: on while the audio runs
+        let supplied = self.audio.codec.as_ref().or(self.audio.mic.as_ref());
+        let supply = supplied.and_then(|p| self.part[p].supply.as_ref());
+        let is_supply = |l: &LineRef| {
+            matches!((l, supply), (LineRef::Named(a), Some(LineRef::Named(b))) if a == b)
+        };
+        // (an amplifier without an enable is switched by its supply, unless that is the audio's
+        // supply: then it is on with the audio)
+        let amp = self.audio.speaker.as_ref().map(|p| &self.part[p]).and_then(|p| {
+            p.enable.as_ref().or(p.supply.as_ref().filter(|s| !is_supply(s)))
+        });
+        for (role, r) in [("amp", amp), ("audio_supply", supply)] {
             match r {
                 Some(LineRef::Named(n)) => out.push((role, Some(n))),
                 Some(LineRef::Unusable(e)) => return Err(format!("audio: the {role} line: {e}")),
