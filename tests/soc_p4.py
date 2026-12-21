@@ -28,7 +28,7 @@ BOARD = "p4-func-ev-v16"
 OUT = os.path.join(ROOT, ".target", "soc-p4")
 EVIDENCE = os.path.join(ROOT, "tests", "evidence", "soc_p4")
 VERSIONS = ("0.7.90", "0.7.91")      # what runs, what the update brings
-STORAGE = (0x850000, 0x7B0000)       # firmware/partitions.csv
+STORAGE = (0xC50000, 0x3B0000)       # firmware/partitions-p4.csv
 HOST = os.path.join(OUT, "host")
 FW = os.path.join(ROOT, ".target", "boards", "fw-esp32p4")
 
@@ -105,7 +105,7 @@ def main():
     log = emulate("update", 60, [(3, "fwupdate /next.gbfw"), (10, "fwupdate apply"), (58, "fwupdate status")],
                   [f"{STORAGE[0]:#x}:{img}"])
     expect(errs, log, "staged", r"fwupdate: \S+ staged in ota_1")
-    expect(errs, log, "the other slot", r"boot: Loaded app from partition at offset 0x420000")
+    expect(errs, log, "the other slot", r"boot: Loaded app from partition at offset 0x620000")
     expect(errs, log, "on trial", r"boot: slot ota_1, firmware \S+ on trial, boot 1 of 3")
     expect(errs, log, "confirmed", r"fwupdate: firmware \S+ confirmed")
     expect(errs, log, "settled", r"console: slot: ota_1\n(.*\n)*?.*console: state: idle")
