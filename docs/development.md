@@ -10,8 +10,7 @@ Toolchain and commands: [CONTRIBUTING.md](../CONTRIBUTING.md).
 3. **Emulator**, `tests/run.sh [cloud|stage3|stage4|update]`: the real Core2 image in
    [m5emu](https://github.com/exa-pub/m5emu). About an hour; **once per release cut**. A
    single test only for a problem that exists on the device and not on the host. m5emu does
-   not model the S3, the Core2's shared audio pin, cache misses or watchdogs: compare
-   instruction counts, not times.
+   not model cache misses or watchdogs: compare instruction counts, not times.
    m5emu must have the fixes this firmware relies on: coprocessor enable after reset, TIMG
    alarms and level interrupts, I2S descriptor write-back and TX idle, 16-bit mono receive
    order, and the WiFi MAC's receive descriptor list (`M5EMU` names the binary).
