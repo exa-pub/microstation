@@ -1,8 +1,8 @@
 diff --git a/crates/soc/esp32s3/src/bus.rs b/crates/soc/esp32s3/src/bus.rs
-index 26cb6ba..b24057a 100644
+index 1bdc213..9e9f541 100644
 --- a/crates/soc/esp32s3/src/bus.rs
 +++ b/crates/soc/esp32s3/src/bus.rs
-@@ -732,7 +732,14 @@ impl SocBus {
+@@ -735,7 +735,14 @@ impl SocBus {
          if desc == 0 { return false; }
          let dw0 = self.read32_unpriced(desc).unwrap_or(0); let buf = self.read32_unpriced(desc + 4).unwrap_or(0); let next = self.read32_unpriced(desc + 8).unwrap_or(0);
          let size = (dw0 & 0xfff) as usize;
@@ -18,7 +18,7 @@ index 26cb6ba..b24057a 100644
          if dw0 & (1 << 31) == 0 || buf == 0 || size < total { return false; }
          let (chan, log) = (meta.channel as u32, self.periph.wifi.air.logs_frames());
          let mut b = Vec::with_capacity(total);
-@@ -753,7 +760,7 @@ impl SocBus {
+@@ -756,7 +763,7 @@ impl SocBus {
          let w5: u32 = meta.noise_dbm as u8 as u32;                                         // noise floor (signed dBm)
          let w11: u32 = ((frame.len() + 4) as u32 & 0xfff) | (0 << 24);                    // sig_len (incl. FCS), rx_state OK
          for w in [w0, w1, w2, meta.timestamp_us as u32, 0, w5, 0, 0, 0, 0, 0, w11] { b.extend_from_slice(&w.to_le_bytes()); }
