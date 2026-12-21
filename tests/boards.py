@@ -254,7 +254,8 @@ def run(id, image):
         errs.append(f"no screenshot: {e}")
     # ---- the microphone heard 1 kHz: ~2000 zero crossings in a second
     m = list(re.finditer(r"bringup: mic: (\S+): (\d+) samples in \d+ ms .*rms (\d+) \((-?\d+) dBFS\), zero crossings (\d+)", plain))
-    m = m[-1] if len(m) == 2 else None
+    # (the second recording; m5emu prints an S3's UART0 twice: a UART console's lines come twice)
+    m = m[-1] if len(m) >= 2 else None
     if m:
         n, rms, zc = int(m.group(2)), int(m.group(3)), int(m.group(5))
         hz = zc / 2 / max(n / 16000, 1e-3)
