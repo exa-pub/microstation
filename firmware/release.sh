@@ -29,8 +29,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 DESC=../boards/$ID/board.toml
 [ -f "$DESC" ] || { echo "release.sh: no board $ID (boards/<id>/board.toml)" >&2; exit 2; }
 SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
-case $(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC") in
-    8) TABLE=partitions-8mb.csv ;;
+case $SOC/$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC") in
+    esp32p4/*) TABLE=partitions-p4.csv ;;
+    */8) TABLE=partitions-8mb.csv ;;
     *) TABLE=partitions.csv ;;
 esac
 if [ "$ID" = core2-v13 ]; then

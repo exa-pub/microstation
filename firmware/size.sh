@@ -14,12 +14,14 @@ DESC=../boards/$BOARD/board.toml
 SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
 FLASH_MB=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC")
 if [ "$BOARD" = core2-v13 ]; then DIR=${CARGO_TARGET_DIR:-target}; else DIR=${CARGO_TARGET_DIR:-target/$BOARD}; fi
-ELF=${ELF:-$DIR/xtensa-$SOC-none-elf/release/station-fw}
-case $FLASH_MB in 8) TABLE=partitions-8mb.csv ;; *) TABLE=partitions.csv ;; esac
+case $SOC in esp32p4) TRIPLE=riscv32imafc-unknown-none-elf ;; *) TRIPLE=xtensa-$SOC-none-elf ;; esac
+ELF=${ELF:-$DIR/$TRIPLE/release/station-fw}
+case $SOC/$FLASH_MB in esp32p4/*) TABLE=partitions-p4.csv ;; */8) TABLE=partitions-8mb.csv ;; *) TABLE=partitions.csv ;; esac
 SLOT=$(awk -F, '$1 ~ /^ota_1/ { gsub(/ /, "", $5); print $5 }' "$TABLE")
-if [ "$SOC" = esp32s3 ]; then
-    # (the S3's budget is not tuned yet: its sections as they are)
-    xtensa-esp32s3-elf-size -A "$ELF" | awk '$2 > 0 && $1 ~ /^\./ && $1 !~ /^\.(debug|comment|xtensa)/ { printf "%-20s %9d\n", $1, $2 }'
+if [ "$SOC" != esp32 ]; then
+    # (the S3's and the P4's budgets are not tuned yet: their sections as they are)
+    case $SOC in esp32p4) SIZE=riscv32-esp-elf-size ;; *) SIZE=xtensa-$SOC-elf-size ;; esac
+    $SIZE -A "$ELF" | awk '$2 > 0 && $1 ~ /^\./ && $1 !~ /^\.(debug|comment|xtensa)/ { printf "%-20s %9d\n", $1, $2 }'
 else
 xtensa-esp32-elf-size -A "$ELF" | awk '
   /^\.(rwtext|rwtext\.hot|rwtext\.wifi|vectors|data|data\.wifi|bss|noinit|rodata|rodata\.wifi|eh_frame_hdr|flash\.appdesc|text|stack|dram2_uninit) / { s[$1]=$2 }

@@ -110,8 +110,19 @@ impl World {
         let board = board_id(&self.caps);
         let chip_id = chip_of_soc(self.caps.chip).unwrap_or(CHIP_ESP32);
         let mut flash = fwupdate::sim::SimFlash::new(self.caps.flash_bytes as usize);
-        // firmware/partitions.csv and partitions-8mb.csv
-        let rows: &[(&str, u8, u8, u32, u32)] = if self.caps.flash_bytes > 8 * 1024 * 1024 {
+        // firmware/partitions-p4.csv, partitions.csv and partitions-8mb.csv
+        let rows: &[(&str, u8, u8, u32, u32)] = if self.caps.chip == "ESP32-P4" {
+            &[
+                ("nvs", 1, 2, 0x9000, 0x6000),
+                ("otadata", 1, 0, 0xF000, 0x2000),
+                ("phy_init", 1, 1, 0x1_1000, 0x1000),
+                ("ota_0", 0, 0x10, 0x2_0000, 0x60_0000),
+                ("ota_1", 0, 0x11, 0x62_0000, 0x60_0000),
+                ("kv", 0x40, 0, 0xC2_0000, 0x2_0000),
+                ("crash", 0x40, 1, 0xC4_0000, 0x1_0000),
+                ("storage", 1, 0x83, 0xC5_0000, 0x3B_0000),
+            ]
+        } else if self.caps.flash_bytes > 8 * 1024 * 1024 {
             &[
                 ("nvs", 1, 2, 0x9000, 0x6000),
                 ("otadata", 1, 0, 0xF000, 0x2000),

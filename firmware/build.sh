@@ -54,10 +54,11 @@ case $SOC in
         REMAP=$(echo "$REMAP" | sed "s/^build\./target.$TARGET./") ;;
     *) TARGET=xtensa-$SOC-none-elf ;;
 esac
-# (a bring-up image does not fit a slot of the 8 MB production table)
-case $FLASH_MB in
-    16|32) TABLE=partitions.csv ;;
-    8) case "$*" in *bringup*) TABLE=partitions-8mb-dev.csv ;; *) TABLE=partitions-8mb.csv ;; esac ;;
+# (a bring-up image does not fit a slot of the 8 MB production table; the P4's slots are larger)
+case $SOC/$FLASH_MB in
+    esp32p4/16|esp32p4/32) TABLE=partitions-p4.csv ;;
+    */16|*/32) TABLE=partitions.csv ;;
+    */8) case "$*" in *bringup*) TABLE=partitions-8mb-dev.csv ;; *) TABLE=partitions-8mb.csv ;; esac ;;
     *) echo "build.sh: $BOARD: $FLASH_MB MB of flash" >&2; exit 2 ;;
 esac
 OUT=${OUT:-target/$BOARD.bin}

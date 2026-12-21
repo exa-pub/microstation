@@ -1,0 +1,12 @@
+# The ESP32-P4 boards: 16 MB flash or more. Same roles as partitions.csv; two 6 MB slots for
+# the station with a large screen's fonts (esp-hal's P4 code window is the slot: vendored
+# memory.x). The filesystem gets what is left of 16 MB (3.7 MB).
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0x9000,    0x6000
+otadata,   data, ota,      0xf000,    0x2000
+phy_init,  data, phy,      0x11000,   0x1000
+ota_0,     app,  ota_0,    0x20000,   0x600000
+ota_1,     app,  ota_1,    0x620000,  0x600000
+kv,        0x40, 0x00,     0xC20000,  0x20000
+crash,     0x40, 0x01,     0xC40000,  0x10000
+storage,   data, littlefs, 0xC50000,  0x3B0000

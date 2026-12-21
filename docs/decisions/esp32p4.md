@@ -33,10 +33,11 @@ A call's downlink (about 10 kB/s) costs under 0.1 % of a 360 MHz core; ChaCha20 
 
 ## Image
 
-- The P4 maps 4 MB for code and read-only data (esp-hal's `memory.x`), the size of an OTA slot.
-- The station with ESP-Hosted takes 3.04 MB, without screen drivers and audio.
-- That leaves little for the fonts of large screens. More needs a longer window in esp-hal's
-  `memory.x` and a P4 partition table with larger slots.
+- **Two 6 MB slots** (`firmware/partitions-p4.csv`, 16 MB flash): room for a large screen's
+  fonts. esp-hal's `memory.x` maps the same 6 MB for code and read-only data (vendored; the
+  flash MMU reaches 64 MB). The IDF bootloader maps it as built: m5emu boots an image whose
+  code starts past 4 MB.
+- The station with ESP-Hosted takes 3.0 MB, without screen drivers and audio.
 
 ## Proof
 

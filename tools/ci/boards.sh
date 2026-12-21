@@ -60,6 +60,7 @@ image() {
             # (as firmware/release.sh: the OTA slot of the table it ships with)
             local table=partitions.csv
             grep -q '^flash_mb *= *8' "boards/$id/board.toml" && table=partitions-8mb.csv
+            [ "$SOC" = esp32p4 ] && table=partitions-p4.csv
             slot=$(awk -F, '$1 ~ /^ota_1/ { gsub(/ /, "", $5); print $5 }' "firmware/$table")
             size=$(stat -c %s "$OUT/prod/$id.app.bin")
             [ "$size" -le $((slot)) ] || { ok=FAIL; echo "image $size bytes, slot $((slot))" >>"$log"; }
