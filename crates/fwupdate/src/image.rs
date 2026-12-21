@@ -24,16 +24,12 @@ pub const CHIP_ESP32S3: u16 = 0x0009;
 /// The bootloader refuses images with more segments.
 pub const MAX_SEGMENTS: u8 = 16;
 
-/// The chip id for a known board id.
-pub fn chip_of_board(board: &str) -> Option<u16> {
-    match board {
-        "core2-v13" | "core2-v11" | "core2-v10" => Some(CHIP_ESP32),
-        "epaper-1in54-v2" | "esp32-s3-box-3" | "touch-lcd-1in83" | "esp32-s3-box"
-        | "s3-box-3-tt21100" | "chd-box-2in8" | "chd-box-3in5" | "assistcore-2in0"
-        | "rymcu-bigsmart" | "spotpear-tv" | "cam-lcd-1in83" | "cam-lcd-2in0" | "cam-lcd-3in5"
-        | "touch-lcd-1in54" | "touch-lcd-3in5" | "xingzhi-metal" | "es3c28p" | "es3c40p"
-        | "aicoders3" | "magiclick-2p5" | "touch-lcd-1in85c" | "sp-box-1in28"
-        | "sensecap-watcher" => Some(CHIP_ESP32S3),
+/// The image header's chip id of a SoC, by the board descriptor's name (`[chip] soc`) or the
+/// caps' (`BoardCaps::chip`).
+pub fn chip_of_soc(soc: &str) -> Option<u16> {
+    match soc {
+        "esp32" | "ESP32" => Some(CHIP_ESP32),
+        "esp32s3" | "ESP32-S3" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }
@@ -196,9 +192,9 @@ mod tests {
     }
 
     #[test]
-    fn boards() {
-        assert_eq!(chip_of_board("core2-v13"), Some(CHIP_ESP32));
-        assert_eq!(chip_of_board("epaper-1in54-v2"), Some(CHIP_ESP32S3));
-        assert_eq!(chip_of_board("toaster"), None);
+    fn socs() {
+        assert_eq!(chip_of_soc("esp32"), Some(CHIP_ESP32));
+        assert_eq!(chip_of_soc("ESP32-S3"), Some(CHIP_ESP32S3));
+        assert_eq!(chip_of_soc("toaster"), None);
     }
 }

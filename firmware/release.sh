@@ -62,6 +62,6 @@ if [ -z "$FWPACK" ]; then
     (cd ../tools/fwpack && cargo build -q --release --locked --target-dir ../../.target/fwpack)
     FWPACK=../.target/fwpack/release/fwpack
 fi
-"$FWPACK" pack --image "$BASE-app.bin" --board "$ID" --build "$VERSION" -o "$BASE.gbfw"
-"$FWPACK" verify --board "$ID" "$BASE.gbfw" >/dev/null
+"$FWPACK" pack --image "$BASE-app.bin" --chip "$SOC" --board "$ID" --build "$VERSION" -o "$BASE.gbfw"
+"$FWPACK" verify --board "$ID" --chip "$SOC" "$BASE.gbfw" >/dev/null
 "$FWPACK" manifest --base-url "$RELEASES/download/v$VERSION" -o "$OUT/manifest-$ID.json" "$BASE.gbfw"
