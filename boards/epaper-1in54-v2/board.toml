@@ -31,7 +31,7 @@ bus = [
   # data out to the codec's DSDIN, in from its ASDOUT
   { id = "i2s", kind = "i2s", mclk = 14, bclk = 15, ws = 38, dout = 45, din = 16 },
   # one data line: DAT3/CS is not connected, so no SPI mode
-  { id = "sdmmc", kind = "sdmmc", clk = 39, cmd = 41, data = [40, 255, 255, 255] },
+  { id = "sd", kind = "sdmmc", clk = 39, cmd = 41, data = [40, 255, 255, 255] },
 ]
 key = [
   { id = "boot", pin = 0 },
@@ -96,7 +96,7 @@ backlight = "low"
 [[wiring.part]]
 id = "sd"
 chip = "sdcard"
-bus = "sdmmc"
+bus = "sd"
 
 # ============================================================================================
 # MicroStation: its choices for this board
