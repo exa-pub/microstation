@@ -53,7 +53,11 @@ pub(super) async fn init(bus: I2cDev) -> Oled {
 
 /// An RGB565 pixel is lit: light, by its luminance.
 fn lit(p: u16) -> bool {
-    let (r, g, b) = ((p >> 11) as u32 * 8, ((p >> 5) & 0x3F) as u32 * 4, (p & 0x1F) as u32 * 8);
+    let (r, g, b) = (
+        (p >> 11) as u32 * 8,
+        ((p >> 5) & 0x3F) as u32 * 4,
+        (p & 0x1F) as u32 * 8,
+    );
     (77 * r + 150 * g + 29 * b) >> 8 >= 128
 }
 
@@ -89,7 +93,13 @@ impl Display for Oled {
         }
         let r = self
             .oled
-            .flush(&self.bits[..], x0 as u16, y0 as u16, (x1 - x0) as u16, (y1 - y0) as u16)
+            .flush(
+                &self.bits[..],
+                x0 as u16,
+                y0 as u16,
+                (x1 - x0) as u16,
+                (y1 - y0) as u16,
+            )
             .await;
         if let Err(e) = r {
             log::warn!("oled: {e:?}");
@@ -133,7 +143,10 @@ impl embedded_graphics_core::draw_target::DrawTarget for Bits {
             if p.x < 0 || p.y < 0 || p.x as usize >= W || p.y as usize >= H {
                 continue;
             }
-            let (i, m) = (p.y as usize * stride + p.x as usize / 8, 0x80u8 >> (p.x % 8));
+            let (i, m) = (
+                p.y as usize * stride + p.x as usize / 8,
+                0x80u8 >> (p.x % 8),
+            );
             if lit(RawU16::from(c).into_inner()) {
                 self.0[i] |= m;
             } else {
@@ -155,8 +168,7 @@ pub fn crash_screen(title: &str, text: &str) {
     let i2c = i2c
         .with_sda(desc::pin!(p, i2c_sda))
         .with_scl(desc::pin!(p, i2c_scl));
-    let mut oled =
-        ssd1306::Oled::new(halbus::BlockingI2c(i2c), desc::OLED_ADDR, &desc::OLED);
+    let mut oled = ssd1306::Oled::new(halbus::BlockingI2c(i2c), desc::OLED_ADDR, &desc::OLED);
     let mut bits = Bits([0; BITS]);
     crate::fb::draw_crash_text(&mut bits, title, text);
     let _ = halbus::block_on(async {

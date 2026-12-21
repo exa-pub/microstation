@@ -35,7 +35,10 @@ const CODES: usize = ENCODER.symbols(W);
 #[cfg(board_light = "ws2812")]
 const BLOCKS: u8 = {
     let b = CODES.div_ceil(48);
-    assert!(b <= 8, "a light of more LEDs than one RMT channel's memory holds");
+    assert!(
+        b <= 8,
+        "a light of more LEDs than one RMT channel's memory holds"
+    );
     b as u8
 };
 
