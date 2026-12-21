@@ -21,8 +21,8 @@
   the speaker) calls are full duplex.
 - An ES8311 without an MCLK line takes its master clock from BCLK (× 8, 32 bit clocks a frame):
   only with the microphone on the codec, not with a TDM ADC.
-- An amplifier without an enable pin is switched by its supply. A board without an `i2c` bus
-  runs without one.
+- An amplifier without an enable pin is switched by its supply, unless the microphone shares
+  that supply: then it is on while the audio runs. A board without an `i2c` bus runs without one.
 
 ## Why
 

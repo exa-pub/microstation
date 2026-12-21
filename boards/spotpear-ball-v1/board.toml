@@ -1,0 +1,102 @@
+# Spotpear Ball v1 (ESP32-S3 N16R8, GC9A01 240 x 240 round, I2S microphone and amplifier, BOOT).
+# Format: docs/decisions/board-descriptor.md. Sources: m5emu's `spotpear-ball-v1` (`m5emu
+# --wiring`; xiaozhi-esp32's `bread-compact-wifi` build with a GC9A01: mirrored in X, BGR,
+# inverted). Emulator-verified only.
+
+[board]
+vendor = "Spotpear"
+title = "Spotpear Ball v1 (1.28\" round)"
+m5emu = "spotpear-ball-v1"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3 N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 14, mosi = 17 },
+  { id = "mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "amp", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio18", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9a01"
+bus = "spi"
+cs = 13
+dc = 10
+reset = "lcd_reset"
+backlight = 3
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "mic"
+din = 6
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "amp"
+dout = 7
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "spotpear-ball-v1"
+name = "Spotpear Ball v1"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+mic = { port = 0 }
+amp = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 120
+mirror_x = true
+bgr = true
+invert = true
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100
