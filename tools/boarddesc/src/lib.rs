@@ -265,6 +265,8 @@ pub struct Key {
     pub pin: Option<u8>,
     pub at: Option<String>,
     pub ladder: Option<(u8, f32)>,
+    /// A keypad part's key: the part, its [row, column] (read by polling).
+    pub keypad: Option<(String, [u8; 2])>,
     /// The PMIC's power key (`"pmic"` in `[station.input] keys`): its clicks, read by polling.
     pub pmic: bool,
     /// Driven high while held (else: to ground, with the SoC's pull-up).
@@ -519,7 +521,7 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_touch_bus", &["own"]),
     // the OLED on an I2C bus of its own
     ("board_screen_bus", &["own"]),
-    ("board_keys", &["gpio", "gpio-expander", "gpio-ladder"]),
+    ("board_keys", &["gpio", "gpio-expander", "gpio-ladder", "gpio-keypad"]),
     // the input device: a touch panel, keys (and a knob), or both
     ("board_input", &["touch", "keys", "both"]),
     ("board_knob", &["gpio"]),
@@ -554,8 +556,9 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_mclk", &["si5351"]),
     // a microphone without a control bus on the engine: I2S MEMS or PDM
     ("board_mic", &["i2s", "pdm"]),
-    // the microphone on an I2S port of its own
-    ("board_mic_port", &["own"]),
+    // the microphone on an I2S port of its own, or an I2S microphone on the speaker's (32-bit
+    // slots both ways)
+    ("board_mic_port", &["own", "speaker"]),
     ("board_i2c", &["none"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
@@ -877,6 +880,18 @@ impl Board {
             }
             self.ladder_windows()?;
         }
+        // ---- keys of a keypad: one, a T-Keyboard on the board's I2C bus, after the SoC's keys
+        let pads: std::collections::BTreeSet<&str> =
+            self.input.keys.iter().filter_map(|k| k.keypad.as_ref().map(|p| p.0.as_str())).collect();
+        if let Some(pad) = pads.first() {
+            if pads.len() > 1 || self.input.keys.iter().any(|k| k.at.is_some() || k.ladder.is_some()) {
+                return Err("station.input.keys: keys of one keypad, not with an expander's or a ladder's".into());
+            }
+            let part = self.part.get(*pad).ok_or_else(|| format!("wiring.key: no part {pad:?} for its keypad"))?;
+            if part.chip != "t_keyboard" || part.bus.as_ref() != self.main_i2c() {
+                return Err("station.input.keys: a keypad is a T-Keyboard on the board's I2C bus".into());
+            }
+        }
         // ---- the id names update packages: at most 16 of [a-z0-9_-] (fwupdate's `BoardId`)
         let id = &self.station.id;
         if id.is_empty()
@@ -1007,6 +1022,10 @@ impl Board {
     fn key_names(&self) -> [String; 3] {
         let ids: Vec<&str> = if self.input.touch_keys.len() == 3 {
             self.input.touch_keys.iter().map(String::as_str).collect()
+        } else if let Some((knob, _)) = &self.input.knob {
+            // (its turns are A and C, its push B)
+            let push = self.input.keys.first().map_or("", |k| k.id.as_str());
+            vec![knob.as_str(), push, knob.as_str()]
         } else {
             self.input.keys.iter().map(|k| k.id.as_str()).collect()
         };
@@ -1257,8 +1276,10 @@ impl Board {
         if self.oled_bus().is_some() {
             out.push(("board_screen_bus", "own".into()));
         }
-        // the keys the UI reads: without a touch panel, or with it a knob and its push
-        if (self.input.touch.is_none() && !self.input.keys.is_empty()) || self.input.knob.is_some() {
+        // the keys the UI reads: without a touch panel, or with it a knob and its push, or a
+        // keypad's keys
+        let keypad = self.keypad().is_some();
+        if (self.input.touch.is_none() && !self.input.keys.is_empty()) || self.input.knob.is_some() || keypad {
             let expander = self.input.keys.iter().any(|k| k.at.is_some());
             let ladder = self.ladder_pad().is_some();
             out.push((
@@ -1267,6 +1288,8 @@ impl Board {
                     "gpio-expander"
                 } else if ladder {
                     "gpio-ladder"
+                } else if keypad {
+                    "gpio-keypad"
                 } else {
                     "gpio"
                 }
@@ -1378,8 +1401,11 @@ impl Board {
                     Some(k @ ("i2s-mic" | "pdm-mic")) => {
                         let bus = &self.bus[self.mic_bus().ok_or("audio.mic: no I2S bus")?];
                         let has = |pin: &str| bus.pins.iter().any(|(n, _, _)| *n == pin);
+                        if !own && (k == "pdm-mic" || self.audio.codec.is_some()) {
+                            return Err("audio.mic: a PDM microphone, or an I2S one beside a codec, on a port of its own".into());
+                        }
                         if !own {
-                            return Err("audio.mic: an I2S or PDM microphone on the speaker's port (not yet: a port of its own)".into());
+                            out.push(("board_mic_port", "speaker".into()));
                         }
                         if k == "pdm-mic" {
                             if self.chip.soc == "esp32s3" && bus.port.unwrap_or(0) != 0 {
@@ -2164,6 +2190,11 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             let _ = writeln!(w, "/// The keys on SoC pins (the first), and those on an expander's inputs after them (polled).\npub const SOC_KEYS: usize = {};\npub const EXP_KEYS: [At; {}] = [{}];\n/// The PMIC's power key (its clicks, polled), the last.\npub const PMIC_KEY: Option<usize> = {:?};",
                 keys.iter().filter(|k| k.pin.is_some()).count(), on_parts.len(), on_parts.join(", "),
                 keys.iter().position(|k| k.pmic));
+            if let Some(pad) = self.keypad() {
+                let cells: Vec<String> = keys.iter().filter_map(|k| k.keypad.as_ref()).map(|(_, [r, c])| format!("({r}, {c})")).collect();
+                let _ = writeln!(w, "/// The keypad's address and the cells (row, column) of the keys after the SoC's (polled).\npub const KEYPAD_ADDR: u8 = {:#04x};\npub const KEYPAD_CELLS: [(u8, u8); {}] = [{}];",
+                    self.part[pad].addr.ok_or("keypad: no address")?, cells.len(), cells.join(", "));
+            }
             let windows = self.ladder_windows()?;
             if !windows.is_empty() {
                 let _ = writeln!(w, "/// The keys on the resistor ladder after them (polled): the pad's millivolts while each is held, from and below.\npub const LADDER_KEYS: [(u16, u16); {}] = [{}];",
@@ -2476,6 +2507,11 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             types.join("\n")
         );
         Ok(o)
+    }
+
+    /// The keypad part the UI's keys are on.
+    fn keypad(&self) -> Option<&str> {
+        self.input.keys.iter().find_map(|k| k.keypad.as_ref().map(|p| p.0.as_str()))
     }
 
     /// The pad of the ladder the UI's keys are on.

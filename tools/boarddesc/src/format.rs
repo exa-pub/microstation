@@ -238,6 +238,9 @@ pub struct WKey {
     /// A key on the resistor ladder of pad `ladder`: the pad's voltage while it is held.
     pub ladder: Option<u8>,
     pub volts: Option<f32>,
+    /// A key of a keypad part (`keypad`, a keyboard controller on I2C): its `cell`, [row, column].
+    pub keypad: Option<String>,
+    pub cell: Option<[u8; 2]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -373,6 +376,8 @@ pub struct InputFile {
     /// The keys the UI reads, as A, B, C (default: every key on a SoC pin, in the wiring's
     /// order). With a knob the one key is its push.
     pub keys: Option<Vec<String>>,
+    /// The encoder that is the knob, where the wiring has more than one.
+    pub knob: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1063,9 +1068,12 @@ impl File {
                         .iter()
                         .find(|k| {
                             &k.id == id
-                                && (k.pin.is_some() || k.expander.is_some() || k.ladder.is_some())
+                                && (k.pin.is_some()
+                                    || k.expander.is_some()
+                                    || k.ladder.is_some()
+                                    || k.keypad.is_some())
                         })
-                        .ok_or_else(|| format!("station.input.keys: no key {id:?} on a pin, an expander or a ladder"))
+                        .ok_or_else(|| format!("station.input.keys: no key {id:?} on a pin, an expander, a ladder or a keypad"))
                 })
                 .collect::<Result<_, _>>()?,
             None => wiring.key.iter().filter(|k| k.pin.is_some()).collect(),
@@ -1081,12 +1089,18 @@ impl File {
                 (None, None) => None,
                 _ => return Err(format!("wiring.key.{}: ladder and volts", k.id)),
             };
+            let keypad = match (&k.keypad, k.cell) {
+                (Some(part), Some(cell)) => Some((part.clone(), cell)),
+                (None, None) => None,
+                _ => return Err(format!("wiring.key.{}: keypad and cell", k.id)),
+            };
             // (a key to ground gets the SoC's pull-up)
             input.keys.push(Key {
                 id: k.id.clone(),
                 pin: k.pin,
                 at,
                 ladder,
+                keypad,
                 pmic: false,
                 high: k.active == Some(Level::High),
             });
@@ -1097,14 +1111,22 @@ impl File {
                 pin: None,
                 at: None,
                 ladder: None,
+                keypad: None,
                 pmic: true,
                 high: true,
             });
         }
-        let mut knobs = wiring.key.iter().filter_map(|k| Some((k.id.clone(), k.encoder?)));
+        let mut knobs = wiring
+            .key
+            .iter()
+            .filter_map(|k| Some((k.id.clone(), k.encoder?)))
+            .filter(|(id, _)| st.input.knob.as_ref().is_none_or(|k| k == id));
         input.knob = knobs.next();
         if knobs.next().is_some() {
-            return Err("wiring.key: one encoder (a second is not read)".into());
+            return Err("wiring.key: two encoders: name the knob (station.input.knob)".into());
+        }
+        if st.input.knob.is_some() && input.knob.is_none() {
+            return Err("station.input.knob: no such encoder".into());
         }
         // ---- power
         let battery = match st.power.battery.as_deref() {
