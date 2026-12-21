@@ -81,6 +81,16 @@ board-sp-box-1in28 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Seeed Studio SenseCAP Watcher (ESP32-S3): round, quad SPI panel, touch and a knob.
 # Emulator-verified only.
 board-sensecap-watcher = ["chip-esp32s3", "audiokit/ram-hot"]
+# Bread Compact ESP32-S3 with the 2.0" LCD: an I2S microphone and amplifier, no I2C.
+# Emulator-verified only.
+board-bread-s3-lcd = ["chip-esp32s3", "audiokit/ram-hot"]
+# LILYGO T-Circle-S3 V1.1 (ESP32-S3): round, a PDM microphone and an I2S amplifier.
+# Emulator-verified only.
+board-t-circle-s3-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Yunliao S3 (ESP32-S3): ES8388 with the speaker's signal on its right input. Emulator-verified only.
+board-yunliao-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# DFRobot UNIHIKER K10 (ESP32-S3): an ES7243E without a codec, an NS4168. Emulator-verified only.
+board-unihiker-k10 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
@@ -237,6 +247,8 @@ enumset = { version = "1", optional = true }
 halbus = { path = "../drivers/bus/halbus" }
 ssd16xx = { path = "../drivers/display/ssd16xx" }
 es8311 = { path = "../drivers/audio/es8311" }
+es8388 = { path = "../drivers/audio/es8388" }
+es8389 = { path = "../drivers/audio/es8389" }
 pcf85063a = { path = "../drivers/misc/pcf85063a" }
 buttons = { path = "../drivers/input/buttons" }
 lipo-gauge = { path = "../drivers/power/lipo-gauge" }

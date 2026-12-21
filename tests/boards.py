@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
 drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it,
-the microphone hears a tone, and where the speaker's signal is wired back to the ADC (board
-loopback) or the codec returns it (codec-internal), the reference carries what the speaker plays.
+the microphone hears a tone, the speaker's samples reach the part that plays them (codec, DAC or
+amplifier), and where the speaker's signal is wired back to the ADC (board loopback) or the
+codec returns it (codec-internal), the reference carries what the speaker plays.
 
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
     python3 tests/boards.py --no-build BOARD... # the images built last time
@@ -28,8 +29,8 @@ import m5emu  # noqa: E402
 M5EMU = m5emu.m5emu_path()
 OUT = os.path.join(ROOT, ".target", "boards")
 EVIDENCE = os.path.join(ROOT, "tests", "evidence", "boards")
-# emulated seconds: two screenshots of the first screen, then the microphone, the speaker with
-# the reference, a tap; the end
+# emulated seconds: two screenshots of the first screen, then the microphone, the speaker (with
+# the reference), a tap; the end
 SHOT_A, SHOT_B, MIC_AT, DUPLEX_AT, TAP_AT, END = 7.0, 8.5, 9.0, 11.0, 15.0, 16.0
 # the keys' and the knob's branches: a press (or a detent) at KEY_AT, the screen at KEY_SHOT
 # (after the next screen's set-up), against a branch without either
@@ -105,6 +106,9 @@ def run(id, image):
     reference = audio.get("echo_ref") in ("board-loopback", "codec-internal")
     if reference:
         script.append(f"{DUPLEX_AT} serial duplex 2")
+    elif audio.get("speaker"):
+        # 1 kHz at 24 kHz, the rate of a call's downlink
+        script.append(f"{DUPLEX_AT} serial spk 24000 1000 600")
     if touch:
         # a tap on the top edge, where no screen has a control
         script += [f"{TAP_AT} touch {w // 2} 2 1", f"{TAP_AT + 0.2} touch {w // 2} 2 0"]
@@ -184,7 +188,7 @@ def run(id, image):
     missing = sorted(want - acked)
     out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
     # (an IMU, a current monitor, a sensor or a camera the station never reads may stay silent)
-    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "ina3221", "shtc3", "ov2640", "ov3660", "ov5640", "gc2145") and "address" in v}
+    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "sc7a20", "ina3221", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145") and "address" in v}
     if set(missing) - quiet:
         errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
     # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later
@@ -249,6 +253,15 @@ def run(id, image):
                 errs.append("the reference slot is silent while the speaker plays")
         else:
             errs.append("no duplex result")
+    # ---- the speaker's samples reached the part that plays them: m5emu's level of what the
+    # codec, the DAC or the amplifier on an I2S data output turned into sound
+    if audio.get("speaker"):
+        douts = {bus["dout"] for bus in b.get("wiring", {}).get("bus", []) if bus.get("kind") == "i2s" and "dout" in bus}
+        played = {int(g): lvl for g, lvl in re.findall(r"\[emu\] audio out on GPIO(\d+): \d+ samples, (silent|peak -?[\d.]+ dBFS)", report)}
+        heard = {g: lvl for g, lvl in played.items() if g in douts}
+        out.append("speaker: " + (", ".join(f"GPIO{g} {lvl}" for g, lvl in sorted(heard.items())) or "nothing played"))
+        if not any(lvl != "silent" for lvl in heard.values()):
+            errs.append("the speaker's part played nothing")
     # ---- touch
     if touch:
         t = parts[touch]
