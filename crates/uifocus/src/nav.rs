@@ -142,7 +142,7 @@ impl Core {
     pub fn route(&self) -> Route {
         match self.screen {
             Screen::Boot => Route::Boot,
-            Screen::Buttons if self.stack.is_empty() => Route::Wifi,
+            Screen::Buttons { .. } if self.stack.is_empty() => Route::Wifi,
             Screen::Wifi { .. } => Route::Wifi,
             Screen::SignIn { .. } => Route::SignIn,
             Screen::Skill { .. } => Route::Skill,
@@ -151,7 +151,7 @@ impl Core {
             Screen::Chat(_) => Route::Chat,
             Screen::Call { .. } => Route::Call,
             Screen::App => Route::App,
-            Screen::Buttons
+            Screen::Buttons { .. }
             | Screen::Settings { .. }
             | Screen::Volume
             | Screen::Brightness
@@ -282,7 +282,7 @@ impl Core {
                 eager: true,
                 back: true,
             },
-            Screen::Wifi { .. } | Screen::Buttons => Want {
+            Screen::Wifi { .. } | Screen::Buttons { .. } => Want {
                 eager: false,
                 back: true,
             },
@@ -384,7 +384,17 @@ impl Core {
         let from_below = !self.stack.is_empty();
         match self.screen.clone() {
             Screen::Boot => {}
-            Screen::Buttons => match i {
+            Screen::Buttons { page } => match i {
+                Intent::Next if self.buttons_pages > 1 => {
+                    self.screen = Screen::Buttons {
+                        page: (page + 1) % self.buttons_pages,
+                    }
+                }
+                Intent::Prev if self.buttons_pages > 1 => {
+                    self.screen = Screen::Buttons {
+                        page: (page + self.buttons_pages - 1) % self.buttons_pages,
+                    }
+                }
                 Intent::Select | Intent::Pick(_) | Intent::Back if from_below => self.back(),
                 Intent::Select | Intent::Pick(_) => {
                     self.screen = Screen::Wifi {
@@ -975,7 +985,7 @@ impl Core {
                 focus: 0,
             }),
             Row::Account => self.enter(Screen::Account { focus: 0 }),
-            Row::Buttons => self.enter(Screen::Buttons),
+            Row::Buttons => self.enter(Screen::Buttons { page: 0 }),
             Row::About => {
                 let focus = content::about_rows(&self.data)
                     .iter()
@@ -1322,7 +1332,7 @@ impl Core {
                 if !self.home_ok && !self.buttons_seen && self.keys != Keys::None && !self.touch {
                     // first run: the keys before the Wi-Fi setup
                     self.buttons_seen = true;
-                    Screen::Buttons
+                    Screen::Buttons { page: 0 }
                 } else {
                     Screen::Wifi {
                         focus: 0,
@@ -1650,6 +1660,21 @@ mod tests {
             },
         );
         assert_eq!(c.screen, Screen::Home { focus: 0 });
+    }
+
+    #[test]
+    fn next_turns_the_buttons_cards_pages() {
+        let mut c = core(Keys::Three);
+        c.buttons_pages = 2;
+        let mut t = 1000;
+        c.handle_at(0, Event::Go(Route::Wifi));
+        assert_eq!(c.screen, Screen::Buttons { page: 0 });
+        press(&mut c, &mut t, Key::A, 1);
+        assert_eq!(c.screen, Screen::Buttons { page: 1 });
+        press(&mut c, &mut t, Key::A, 1);
+        assert_eq!(c.screen, Screen::Buttons { page: 0 });
+        press(&mut c, &mut t, Key::B, 1);
+        assert!(matches!(c.screen, Screen::Wifi { .. }));
     }
 
     #[test]

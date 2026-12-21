@@ -12,25 +12,34 @@ use devkit::*;
 use uifocus::scenes::{MORE, SCENES};
 
 const MORE_ON: &[&str] = &["128x128", "240x240", "160x80"];
+/// The sizes the buttons card is kept for with every key count.
+const KEYS_ON: &[&str] = &["128x128", "160x80"];
 
 fn main() {
     for (dir, desc) in boards() {
         let mut shots = Vec::new();
         let mut extra = Vec::new();
         let more = if MORE_ON.contains(&dir) { MORE } else { &[] };
-        for scene in SCENES.iter().chain(more) {
-            let sim = Sim::scene(desc, scene, false);
+        let mut all: Vec<(String, Sim)> = SCENES
+            .iter()
+            .chain(more)
+            .map(|scene| (String::from(scene.name), Sim::scene(desc, scene, false)))
+            .collect();
+        if KEYS_ON.contains(&dir) {
+            all.extend(buttons_cards(desc));
+        }
+        for (name, sim) in &all {
             let rgb = sim.fb.rgb();
             write_png(
-                &snapshot_dir().join(dir).join(format!("{}.png", scene.name)),
+                &snapshot_dir().join(dir).join(format!("{name}.png")),
                 sim.fb.w,
                 sim.fb.h,
                 &rgb,
             );
-            if SCENES.iter().any(|s| s.name == scene.name) {
-                shots.push((scene.name, rgb));
+            if SCENES.iter().any(|s| s.name == name) {
+                shots.push((name.as_str(), rgb));
             } else {
-                extra.push((scene.name, rgb));
+                extra.push((name.as_str(), rgb));
             }
         }
         let (w, h) = (desc.width as usize, desc.height as usize);

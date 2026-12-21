@@ -1,0 +1,121 @@
+# Xiaozhi Vietnam S3 LCD 2.4" ML307 (ESP32-S3, ILI9341 320 x 240, ES8311 + ES7210, BOOT and
+# volume keys, an ML307 modem). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `xiaozhi-vietnam-s3-lcd-2.4-ml307` (`m5emu --wiring`: landscape, half a turn; no amplifier
+# named; the loopback on MIC3 unconfirmed by a schematic). The modem is not driven: WiFi only.
+# Emulator-verified only.
+
+[board]
+vendor = "Xiaozhi Vietnam"
+title = "Xiaozhi Vietnam S3 LCD 2.4 ML307"
+m5emu = "xiaozhi-vietnam-s3-lcd-2.4-ml307"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  { id = "spi", kind = "spi", sclk = 5, mosi = 8 },
+  { id = "i2s", kind = "i2s", mclk = 38, bclk = 14, ws = 13, dout = 45, din = 12 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 3 },
+  { id = "vol-", pin = 46 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio4", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 45
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x41
+i2s = "i2s"
+din = 12
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "lcd"
+chip = "ili9341"
+bus = "spi"
+cs = 7
+dc = 6
+reset = "lcd_reset"
+backlight = 42
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "xzvn-2in4-ml307"
+name = "Xiaozhi Vietnam LCD 2.4"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_x = true
+mirror_y = true
+bgr = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "codec"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

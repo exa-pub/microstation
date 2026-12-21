@@ -1,0 +1,108 @@
+# Jiuchuan ESP32-S3 (ESP32-S3, GC9309NA 240 x 296, ES8311, BOOT, volume and power keys). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `jiuchuan-s3` (`m5emu --wiring`), from
+# xiaozhi-esp32 `main/boards/jiuchuan-s3` (BGR, not inverted, mirrored in X). The power latch is
+# not driven (on USB). Emulator-verified only.
+
+[board]
+vendor = "Jiuchuan"
+title = "Jiuchuan ESP32-S3"
+m5emu = "jiuchuan-s3"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  { id = "spi", kind = "spi", sclk = 41, mosi = 40 },
+  { id = "i2s", kind = "i2s", mclk = 38, bclk = 14, ws = 13, dout = 12, din = 11 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 6 },
+  { id = "vol-", pin = 7 },
+  { id = "power", pin = 3, active = "high" },
+]
+input = [
+  { to = "gpio4", from = "high" },
+]
+
+[wiring.lines]
+amp_enable = 42
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 11
+dout = 12
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9309na"
+bus = "spi"
+cs = 9
+dc = 39
+backlight = 46
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "jiuchuan-s3"
+name = "Jiuchuan ESP32-S3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 296]
+color = "rgb565"
+refresh = "fast"
+mirror_x = true
+bgr = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

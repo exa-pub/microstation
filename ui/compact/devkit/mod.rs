@@ -170,7 +170,49 @@ pub fn boards() -> Vec<(&'static str, ScreenDesc)> {
     ]
 }
 
+/// The buttons card of each key count, page by page, but the size's own first page (the
+/// `buttons` scene): (name, frontend).
+pub fn buttons_cards(desc: ScreenDesc) -> Vec<(String, Sim)> {
+    let mut out = Vec::new();
+    for (n, keys) in [(1, Keys::One), (2, Keys::Two), (3, Keys::Three)] {
+        let mut sim = Sim::new(ScreenDesc { keys, ..desc }, true);
+        sim.ev(Event::Go(uimodel::Route::Wifi));
+        for page in 0..sim.ui.core.buttons_pages {
+            if page > 0 {
+                sim.intent(Intent::Next);
+            }
+            if keys == desc.keys && page == 0 {
+                continue;
+            }
+            let name = match (n, page) {
+                (1, 0) => String::from("buttons_1key"),
+                (_, 0) => format!("buttons_{n}keys"),
+                (1, _) => format!("buttons_1key_p{}", page + 1),
+                _ => format!("buttons_{n}keys_p{}", page + 1),
+            };
+            out.push((name, sim.clone()));
+        }
+    }
+    out
+}
+
+/// A surface that only records the lines of text drawn.
+#[derive(Default)]
+pub struct Texts(pub Vec<uikit::canvas::TextRun>);
+
+impl uikit::canvas::Surface for Texts {
+    fn fill(&mut self, _r: uikit::Rect, _c: uikit::Color) {}
+    fn run(&mut self, _x: i32, _y: i32, _px: &[uikit::Color]) {}
+    fn wants_text(&self) -> bool {
+        true
+    }
+    fn text(&mut self, run: uikit::canvas::TextRun) {
+        self.0.push(run);
+    }
+}
+
 /// The frontend with a clock and a framebuffer.
+#[derive(Clone)]
 pub struct Sim {
     pub ui: Ui,
     pub fb: Fb,

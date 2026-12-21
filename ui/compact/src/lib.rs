@@ -40,6 +40,7 @@ impl Compact {
             (lay.sonic_qr().w, lay.signin_qr().0.w),
         );
         core.signin_pages = !lay.signin_qr().1;
+        core.buttons_pages = screens::keys_card(&lay, desc.keys).pages.len();
         Self {
             core,
             lay,

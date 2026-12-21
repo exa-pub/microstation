@@ -9,8 +9,11 @@ use alloc::string::String;
 pub enum Screen {
     /// Starting.
     Boot,
-    /// What the keys do (first run, Settings → Buttons).
-    Buttons,
+    /// What the keys do (first run, Settings → Buttons); where they do not fit, pages.
+    Buttons {
+        /// The page shown (`Core::buttons_pages`).
+        page: usize,
+    },
     /// Wi-Fi: scanning, the list, password by sound, connecting, failed (by `Data::wifi`).
     /// `focus` is the list row, or the option of a failure.
     Wifi {
