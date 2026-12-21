@@ -1,15 +1,26 @@
-//! A MIPI-DCS panel on SPI with DMA (`dcs-spi`; the controller's table and the glass from the
-//! descriptor: `desc::PANEL_TABLE`, `desc::PANEL`), and the crash screen.
+//! A MIPI-DCS panel on SPI with DMA (`dcs-spi`), or on an 8-bit i80 bus through LCD_CAM
+//! (`dcs-i80`; chip select and D/C on GPIOs as on SPI), the controller's table and the glass
+//! from the descriptor (`desc::PANEL_TABLE`, `desc::PANEL`); and the crash screen.
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use dcs_spi::DcsSpi;
 use embassy_time::{Duration, Instant};
+#[cfg(board_display = "dcs-spi")]
+use esp_hal::spi::master::{Spi, SpiDma};
 use esp_hal::{
     Async,
     gpio::{Level, Output, OutputConfig},
     peripherals::Peripherals,
-    spi::master::{Spi, SpiDma},
     time::Rate,
+};
+#[cfg(board_display = "dcs-i80")]
+use esp_hal::{
+    dma::DmaTxBuf,
+    gpio::AnyPin,
+    lcd_cam::{
+        LcdCam,
+        lcd::i8080::{self, I8080},
+    },
 };
 use station::platform::{Display, Rect};
 
@@ -69,6 +80,7 @@ const LCD_BOUNCE: usize = 2 * 4092;
 
 /// The panel on its SPI bus with DMA (the DMA buffers are statics in internal RAM), set up
 /// and black. It must be out of reset and supplied (the power-up sequence).
+#[cfg(board_display = "dcs-spi")]
 pub(super) async fn init(
     spi: desc::ScreenPeriph,
     dma: desc::ScreenDma,
@@ -100,8 +112,14 @@ pub(super) async fn init(
     lcd
 }
 
+/// The panel's bus.
+#[cfg(board_display = "dcs-spi")]
+type Bus = LcdSpi;
+#[cfg(board_display = "dcs-i80")]
+type Bus = I80Bus;
+
 pub struct Lcd {
-    pub(super) drv: DcsSpi<LcdSpi, Cs, Output<'static>>,
+    pub(super) drv: DcsSpi<Bus, Cs, Output<'static>>,
     pub(super) fb: FrameBuf,
 }
 
@@ -117,12 +135,136 @@ pub struct Lcd {
 /// always finishes inside the window. Seen on the board: the UI froze for good within two
 /// seconds of flash writes while a spinner was on the screen (SPI3 idle, done flag clear,
 /// interrupt enabled). When the deadline passes the bytes have long been sent: go on.
+#[cfg(board_display = "dcs-spi")]
 pub(super) struct LcdSpi(pub(super) SpiDma<'static, Async>);
 
+/// The panel on its i80 bus (LCD_CAM, eight data lines and WR), set up and black.
+#[cfg(board_display = "dcs-i80")]
+pub(super) async fn init(
+    lcd_cam: desc::ScreenPeriph,
+    dma: desc::ScreenDma,
+    wr: AnyPin<'static>,
+    data: [AnyPin<'static>; 8],
+    cs: Cs,
+    dc: impl esp_hal::gpio::OutputPin + 'static,
+) -> Lcd {
+    let dc = Output::new(dc, Level::High, OutputConfig::default());
+    let mut lcd = Lcd {
+        drv: DcsSpi::new(
+            I80Bus::new(lcd_cam, dma, wr, data, desc::SCREEN_HZ),
+            cs,
+            dc,
+            &PANEL,
+        ),
+        fb: FrameBuf::new(W, H),
+    };
+    lcd.init().await;
+    lcd
+}
+
+/// The i80 bus as the DCS driver's SPI bus: every write goes out one DMA buffer at a time, each
+/// with a deadline (as `LcdSpi`); D/C and chip select stay GPIOs the driver sets.
+#[cfg(board_display = "dcs-i80")]
+pub(super) struct I80Bus {
+    i80: Option<I8080<'static, Async>>,
+    buf: Option<DmaTxBuf>,
+}
+
+#[cfg(board_display = "dcs-i80")]
+impl I80Bus {
+    fn new(
+        lcd_cam: desc::ScreenPeriph,
+        dma: desc::ScreenDma,
+        wr: AnyPin<'static>,
+        data: [AnyPin<'static>; 8],
+        hz: u32,
+    ) -> Self {
+        let buf = esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap();
+        let lcd = LcdCam::new(lcd_cam).into_async().lcd;
+        let [d0, d1, d2, d3, d4, d5, d6, d7] = data;
+        let i80 = I8080::new(
+            lcd,
+            dma,
+            i8080::Config::default().with_frequency(Rate::from_hz(hz)),
+        )
+        .unwrap()
+        .with_wrx(wr)
+        .with_data0(d0)
+        .with_data1(d1)
+        .with_data2(d2)
+        .with_data3(d3)
+        .with_data4(d4)
+        .with_data5(d5)
+        .with_data6(d6)
+        .with_data7(d7);
+        Self {
+            i80: Some(i80),
+            buf: Some(buf),
+        }
+    }
+}
+
+#[cfg(board_display = "dcs-i80")]
+impl embedded_hal_async::spi::ErrorType for I80Bus {
+    type Error = core::convert::Infallible;
+}
+
+#[cfg(board_display = "dcs-i80")]
+impl embedded_hal_async::spi::SpiBus for I80Bus {
+    async fn write(&mut self, data: &[u8]) -> Result<(), Self::Error> {
+        for chunk in data.chunks(LCD_BOUNCE) {
+            #[cfg(feature = "bringup")]
+            LCD_XFERS.fetch_add(1, Relaxed);
+            let (Some(i80), Some(mut buf)) = (self.i80.take(), self.buf.take()) else {
+                return Ok(());
+            };
+            buf.as_mut_slice()[..chunk.len()].copy_from_slice(chunk);
+            buf.set_length(chunk.len());
+            match i80.send(i8080::Command::<u8>::None, 0, buf) {
+                Ok(mut t) => {
+                    let done =
+                        embassy_time::with_timeout(Duration::from_millis(100), t.wait_for_done())
+                            .await;
+                    let (i80, buf) = if done.is_ok() {
+                        let (_, i80, buf) = t.wait();
+                        (i80, buf)
+                    } else {
+                        LCD_LOST.fetch_add(1, Relaxed);
+                        t.cancel()
+                    };
+                    self.i80 = Some(i80);
+                    self.buf = Some(buf);
+                }
+                Err((_, i80, buf)) => {
+                    LCD_LOST.fetch_add(1, Relaxed);
+                    self.i80 = Some(i80);
+                    self.buf = Some(buf);
+                }
+            }
+        }
+        Ok(())
+    }
+    // (write-only: the panel is never read)
+    async fn read(&mut self, _: &mut [u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    async fn transfer(&mut self, _: &mut [u8], _: &[u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    async fn transfer_in_place(&mut self, _: &mut [u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    async fn flush(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+#[cfg(board_display = "dcs-spi")]
 impl embedded_hal_async::spi::ErrorType for LcdSpi {
     type Error = core::convert::Infallible;
 }
 
+#[cfg(board_display = "dcs-spi")]
 impl embedded_hal_async::spi::SpiBus for LcdSpi {
     async fn write(&mut self, data: &[u8]) -> Result<(), Self::Error> {
         for chunk in data.chunks(LCD_BOUNCE) {
@@ -313,15 +455,38 @@ pub fn crash_screen(title: &str, text: &str) {
         }
     }
     let p = unsafe { Peripherals::steal() };
+    #[cfg(board_display = "dcs-spi")]
     let Ok(spi) = Spi::new(
         desc::periph!(p, screen),
         esp_hal::spi::master::Config::default().with_frequency(Rate::from_mhz(20)),
     ) else {
         return;
     };
+    #[cfg(board_display = "dcs-spi")]
     let mut spi = spi
         .with_sck(desc::pin!(p, screen_sclk))
         .with_mosi(desc::pin!(p, screen_mosi));
+    #[cfg(board_display = "dcs-i80")]
+    let mut spi = CrashI80 {
+        i80: I8080::new(
+            LcdCam::new(desc::periph!(p, screen)).lcd,
+            desc::periph!(p, screen dma),
+            i8080::Config::default().with_frequency(Rate::from_mhz(10)),
+        )
+        .ok()
+        .map(|i| {
+            i.with_wrx(desc::pin!(p, screen_wr))
+                .with_data0(desc::pin!(p, screen_d0))
+                .with_data1(desc::pin!(p, screen_d1))
+                .with_data2(desc::pin!(p, screen_d2))
+                .with_data3(desc::pin!(p, screen_d3))
+                .with_data4(desc::pin!(p, screen_d4))
+                .with_data5(desc::pin!(p, screen_d5))
+                .with_data6(desc::pin!(p, screen_d6))
+                .with_data7(desc::pin!(p, screen_d7))
+        }),
+        buf: esp_hal::dma_tx_buffer!(1024).ok(),
+    };
     #[cfg(not(board_screen_cs = "none"))]
     let mut cs = cs(desc::pin!(p, screen_cs));
     #[cfg(board_screen_cs = "none")]
@@ -370,5 +535,34 @@ pub fn crash_screen(title: &str, text: &str) {
             let _ = spi.write(row);
         }
         let _ = cs.set_high();
+    }
+}
+
+/// The i80 bus for the crash screen: blocking, on stolen peripherals, its own DMA buffer.
+#[cfg(board_display = "dcs-i80")]
+struct CrashI80 {
+    i80: Option<I8080<'static, esp_hal::Blocking>>,
+    buf: Option<DmaTxBuf>,
+}
+
+#[cfg(board_display = "dcs-i80")]
+impl CrashI80 {
+    fn write(&mut self, data: &[u8]) {
+        for chunk in data.chunks(1024) {
+            let (Some(i80), Some(mut buf)) = (self.i80.take(), self.buf.take()) else {
+                return;
+            };
+            buf.as_mut_slice()[..chunk.len()].copy_from_slice(chunk);
+            buf.set_length(chunk.len());
+            let (i80, buf) = match i80.send(i8080::Command::<u8>::None, 0, buf) {
+                Ok(t) => {
+                    let (_, i80, buf) = t.wait();
+                    (i80, buf)
+                }
+                Err((_, i80, buf)) => (i80, buf),
+            };
+            self.i80 = Some(i80);
+            self.buf = Some(buf);
+        }
     }
 }

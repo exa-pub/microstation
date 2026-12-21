@@ -183,11 +183,33 @@ pub struct Screen {
     pub bgr: bool,
     /// INVON: normally-black (IPS) glass.
     pub invert: bool,
-    /// A quad SPI panel's set-up table, and another for a glass RDDID tells.
+    /// A quad SPI panel's set-up table, and another for a glass RDDID tells (an RGB panel's
+    /// table too).
     pub table: Option<String>,
     pub rddid: Option<Rddid>,
+    /// An RGB panel: its timing, COLMOD's bits, bounce buffer lines, and the 3-wire bus its
+    /// controller is set up on (none: strapped).
+    pub timing: Option<String>,
+    pub colmod: u8,
+    pub bounce_lines: u16,
+    pub setup: Option<Setup>,
     /// An OLED's contrast.
     pub contrast: u8,
+}
+
+/// The 3-wire set-up bus of an RGB panel's controller.
+#[derive(Debug)]
+pub struct Setup {
+    pub cs: SetupLine,
+    pub scl: SetupLine,
+    pub sda: SetupLine,
+}
+
+/// A 3-wire line: a SoC pin, or an expander's pin (`part.pN`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum SetupLine {
+    Soc(u8),
+    At(String),
 }
 
 /// The status light: a strip of addressable LEDs, or a plain LED on a named line.
@@ -316,7 +338,7 @@ pub struct AdcTuning {
 
 /// What a chip is for: the caps are derived from which kinds a board has.
 fn chip_kind(chip: &str) -> Option<&'static str> {
-    if dcs_table(chip).is_some() || qspi_chip(chip).is_some() {
+    if dcs_table(chip).is_some() || qspi_chip(chip).is_some() || rgb_chip(chip).is_some() {
         return Some("display");
     }
     if touch_driver(chip).is_some() {
@@ -375,6 +397,17 @@ fn qspi_chip(chip: &str) -> Option<(&'static str, Option<&'static str>)> {
         "spd2010" => ("SPD2010", Some("SPD2010")),
         "axs15231b" => ("AXS15231B", None),
         "st77922" => ("ST77922", Some("ST77922")),
+        _ => return None,
+    })
+}
+
+/// An RGB-interface panel controller: its `rgb_panel::Controller` and default set-up table
+/// in `rgb_panel::init` (none: strapped, no set-up).
+pub fn rgb_chip(chip: &str) -> Option<(&'static str, Option<&'static str>)> {
+    Some(match chip {
+        "st7701s" => ("St7701s", Some("ST7701S")),
+        "gc9503" => ("Gc9503", Some("GC9503")),
+        "st7262" => ("St7262", None),
         _ => return None,
     })
 }
@@ -444,7 +477,9 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 /// The cfg flags the firmware is compiled with, and the values each can take.
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
-    ("board_display", &["dcs-spi", "dcs-qspi", "ssd1681", "ssd1306", "light"]),
+    ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "ssd1681", "ssd1306", "light"]),
+    // an RGB panel's 3-wire set-up: on SoC pins or on a TCA9554's
+    ("board_panel_setup", &["gpio", "tca9554"]),
     // a headless board's status light: addressable LEDs, or a plain LED on a line
     ("board_light", &["ws2812", "line"]),
     ("board_screen_cs", &["none"]),
@@ -575,6 +610,13 @@ impl Board {
         }
         for (gpio, what) in &self.driven {
             out.push((*gpio, format!("input.{what}"), false));
+        }
+        if let Some(setup) = self.screen.as_ref().and_then(|s| s.setup.as_ref()) {
+            for (name, l) in [("cs", &setup.cs), ("scl", &setup.scl), ("sda", &setup.sda)] {
+                if let SetupLine::Soc(g) = l {
+                    out.push((*g, format!("screen.setup_{name}"), true));
+                }
+            }
         }
         if let Some(Light::Strip { id, pin, .. }) = &self.light {
             out.push((*pin, format!("strip.{id}"), true));
@@ -1053,10 +1095,18 @@ impl Board {
             if dcs_table(&chip).is_some() && self.part[&s.part].cs.is_none() {
                 out.push(("board_screen_cs", "none".into()));
             }
+            let i80 = self.part[&s.part]
+                .bus
+                .as_ref()
+                .is_some_and(|b| self.bus[b].kind == "i80");
             out.push((
                 "board_display",
-                if dcs_table(&chip).is_some() {
+                if dcs_table(&chip).is_some() && i80 {
+                    "dcs-i80".into()
+                } else if dcs_table(&chip).is_some() {
                     "dcs-spi".into()
+                } else if rgb_chip(&chip).is_some() {
+                    "rgb".into()
                 } else if qspi_chip(&chip).is_some() {
                     "dcs-qspi".into()
                 } else if chip == "sh1106" {
@@ -1067,6 +1117,26 @@ impl Board {
             ));
             if let Some(kind) = self.backlight_kind()? {
                 out.push(("board_backlight", kind.into()));
+            }
+            if let Some(setup) = &s.setup {
+                let lines = [&setup.cs, &setup.scl, &setup.sda];
+                if lines.iter().all(|l| matches!(l, SetupLine::Soc(_))) {
+                    out.push(("board_panel_setup", "gpio".into()));
+                } else {
+                    // (all three on one TCA9554: one register write a clock edge)
+                    let parts: Vec<&str> = lines
+                        .iter()
+                        .map(|l| match l {
+                            SetupLine::At(a) => a.split_once('.').map_or("", |(p, _)| p),
+                            SetupLine::Soc(_) => "",
+                        })
+                        .collect();
+                    let chip = self.part.get(parts[0]).map(|p| p.chip.as_str());
+                    if parts.iter().any(|p| *p != parts[0]) || chip.and_then(line_host) != Some("tca9554") {
+                        return Err("screen: the 3-wire set-up lines all on SoC pins or all on one TCA9554".into());
+                    }
+                    out.push(("board_panel_setup", "tca9554".into()));
+                }
             }
         } else {
             out.push(("board_display", "light".into()));
@@ -1463,13 +1533,14 @@ impl Board {
             "i2s" => format!("I2S{port}"),
             "uart" => format!("UART{port}"),
             "usb-serial-jtag" => "USB_DEVICE".into(),
+            "rgb" | "i80" => "LCD_CAM".into(),
             _ => return None,
         };
         let dma = match (self.chip.soc.as_str(), bus.kind.as_str()) {
             ("esp32", "spi" | "i2s") => Some(format!("DMA_{p}")),
             // GDMA: a channel each, the I2S ports first, in the order of their names
-            ("esp32s3", "spi" | "i2s") => {
-                let order: Vec<&String> = ["i2s", "spi"]
+            ("esp32s3", "spi" | "i2s" | "rgb" | "i80") => {
+                let order: Vec<&String> = ["i2s", "spi", "rgb", "i80"]
                     .iter()
                     .flat_map(|k| {
                         self.bus
@@ -1570,8 +1641,52 @@ pub const PANEL_SOFT_RESET: bool = {};",
                     s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
                     if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
                     s.invert, part.reset.is_none());
+            } else if let Some((ctl, default)) = rgb_chip(&part.chip) {
+                let timing = s.timing.as_deref().ok_or("station.screen.timing: an RGB panel's stream (rgb_panel::timing)")?;
+                let table = match s.table.as_deref().or(default) {
+                    Some(t) => format!("rgb_panel::init::{t}"),
+                    None => "&[]".into(),
+                };
+                let colmod = match s.colmod {
+                    16 => "rgb_panel::COLMOD_16",
+                    18 => "rgb_panel::COLMOD_18",
+                    c => return Err(format!("station.screen.colmod {c}: 16 or 18")),
+                };
+                if s.bounce_lines == 0 || s.pixels[1] % s.bounce_lines != 0 {
+                    return Err(format!("station.screen.bounce_lines {}: a divisor of the height", s.bounce_lines));
+                }
+                if s.rddid.is_some() || s.offset != [0, 0] || s.swap_xy || s.mirror_x || s.mirror_y || s.bgr || s.invert {
+                    return Err("station.screen: an RGB panel takes no rddid, offset, mirror, swap, bgr or invert (its table sets them)".into());
+                }
+                let madctl = if ctl == "Gc9503" { "rgb_panel::GC9503_MADCTL_DEFAULT" } else { "0" };
+                let _ = writeln!(w, "/// The RGB panel: its controller, set-up table and stream.
+pub const PANEL: rgb_panel::Panel = rgb_panel::Panel {{ controller: rgb_panel::Controller::{ctl}, madctl: {madctl}, colmod: {colmod}, timing: rgb_panel::timing::{timing} }};
+pub const PANEL_TABLE: &[rgb_panel::Cmd] = {table};
+/// Lines in each internal-RAM bounce buffer of the stream.
+pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
+                if let Some(setup) = &s.setup {
+                    if let SetupLine::At(at) = &setup.cs {
+                        let (exp, _) = at.split_once('.').unwrap();
+                        let addr = self.part[exp].addr.ok_or("screen: the set-up expander needs its address")?;
+                        let bit = |l: &SetupLine| -> Result<u8, String> {
+                            match l {
+                                SetupLine::At(a) => a
+                                    .split_once('.')
+                                    .and_then(|(_, p)| p.strip_prefix('p')?.parse::<u8>().ok())
+                                    .filter(|&n| n < 8)
+                                    .ok_or_else(|| format!("screen: {a:?} is not p0..p7")),
+                                SetupLine::Soc(_) => unreachable!(),
+                            }
+                        };
+                        let _ = writeln!(w, "/// The 3-wire set-up on a TCA9554: its address, the bits of CS, SCL and SDA.\npub const PANEL_SETUP: (u8, u8, u8, u8) = ({addr:#04x}, {}, {}, {});",
+                            bit(&setup.cs)?, bit(&setup.scl)?, bit(&setup.sda)?);
+                    }
+                }
             } else if s.table.is_some() || s.rddid.is_some() {
                 return Err("station.screen: table and rddid are a quad SPI panel's".into());
+            }
+            if rgb_chip(&part.chip).is_none() && (s.timing.is_some() || s.setup.is_some()) {
+                return Err("station.screen.timing: an RGB panel's".into());
             }
             if let Some(b) = &s.backlight {
                 let line = &self.line[b];
@@ -2030,6 +2145,13 @@ pub const PANEL_SOFT_RESET: bool = {};",
                 }
             }
         }
+        if let Some(setup) = self.screen.as_ref().and_then(|s| s.setup.as_ref()) {
+            for (name, l) in [("cs", &setup.cs), ("scl", &setup.scl), ("sda", &setup.sda)] {
+                if let SetupLine::Soc(g) = l {
+                    pins.push((format!("setup_{name}"), *g));
+                }
+            }
+        }
         if let Some(t) = &self.input.touch {
             if let Some(g) = self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)) {
                 pins.push(("touch_int".into(), g));
@@ -2115,8 +2237,25 @@ pub const PANEL_SOFT_RESET: bool = {};",
                         "pub type {}Dma = esp_hal::peripherals::{d}<'static>;",
                         camel(&alias)
                     ));
+                    if let Some(n) = d.strip_prefix("DMA_CH") {
+                        types.push(format!("pub const {}_DMA_CH: u8 = {n};", alias.to_uppercase()));
+                    }
                 }
             }
+        }
+        // an RGB panel's second channel: the copies from the framebuffer into its bounce
+        // buffers (memory to memory), the first channel after the buses'
+        if self.screen.as_ref().is_some_and(|s| rgb_chip(&self.part[&s.part].chip).is_some()) {
+            let used = self
+                .bus
+                .values()
+                .filter(|b| matches!(b.kind.as_str(), "i2s" | "spi" | "rgb" | "i80"))
+                .count();
+            if used > 4 {
+                return Err("screen: an RGB panel's copy needs a fifth GDMA channel".into());
+            }
+            let _ = writeln!(w, "    ($p:ident, screen copy) => {{ $p.DMA_CH{used} }};");
+            types.push(format!("pub type ScreenCopyDma = esp_hal::peripherals::DMA_CH{used}<'static>;\npub const SCREEN_COPY_DMA_CH: u8 = {used};"));
         }
         if let Some(Battery::Adc { adc, .. }) = &self.power.battery {
             let unit = match (self.chip.soc.as_str(), adc) {

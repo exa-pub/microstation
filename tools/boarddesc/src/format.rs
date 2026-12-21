@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::{
     chip_kind, line_host, Audio, Battery, Board, Bus, Console, Input, Key, Line as Named, LineRef,
-    Part, PinLine, Power, Screen, Station,
+    Part, PinLine, Power, Screen, Setup, SetupLine, Station,
 };
 
 /// The whole file.
@@ -69,9 +69,20 @@ pub struct Wiring {
     /// Resistor ladders: keys that pull one analog pad to their own voltages.
     #[serde(default)]
     pub ladder: Vec<WLadder>,
+    /// Pin numbers from 100 on that stand for an expander's pins (m5emu's `expander_line`).
+    #[serde(default)]
+    pub expander_line: Vec<WExpanderLine>,
     /// Addressable LEDs (WS2812, SK6812) on one data pin.
     #[serde(default)]
     pub strip: Vec<WStrip>,
+}
+
+/// An expander's pin (`from`) written as pin number `line` (100 and up).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WExpanderLine {
+    pub from: String,
+    pub line: u8,
 }
 
 /// A string of addressable LEDs.
@@ -110,9 +121,20 @@ pub struct WBus {
     pub rx: Option<u8>,
     pub clk: Option<u8>,
     pub cmd: Option<u8>,
-    /// sdmmc DAT0..3 (255: not wired); on an `spi` bus SIO0..3 of a quad (QSPI) panel.
+    /// sdmmc DAT0..3 (255: not wired); on an `spi` bus SIO0..3 of a quad (QSPI) panel; on an
+    /// `rgb` bus D0..D15 (B0 first), on an `i80` bus D0..D7.
     #[serde(default)]
     pub data: Vec<u8>,
+    /// An i80 bus's write strobe.
+    pub wr: Option<u8>,
+    /// An RGB bus's pixel clock, data enable and syncs.
+    pub pclk: Option<u8>,
+    pub de: Option<u8>,
+    pub hsync: Option<u8>,
+    pub vsync: Option<u8>,
+    /// Bus pins on a part (an expander's), by name (`sclk`, `mosi`).
+    #[serde(default)]
+    pub lines: BTreeMap<String, Line>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -312,10 +334,16 @@ pub struct ScreenFile {
     pub backlight_mv: Option<[u16; 2]>,
     /// `panel`: no backlight, the panel's own brightness (an AMOLED's WRDISBV).
     pub backlight: Option<String>,
-    /// A quad SPI panel's set-up table (`dcs_qspi::init`; default: the controller's).
+    /// A quad SPI panel's set-up table (`dcs_qspi::init`; default: the controller's), or an
+    /// RGB panel's (`rgb_panel::init`).
     pub table: Option<String>,
     /// ... and the one taken where RDDID reads `id` (the glass's revision).
     pub rddid: Option<crate::Rddid>,
+    /// An RGB panel: its stream's timing (`rgb_panel::timing`), COLMOD's bits a pixel (16 or
+    /// 18), the lines each internal-RAM bounce buffer holds.
+    pub timing: Option<String>,
+    pub colmod: Option<u8>,
+    pub bounce_lines: Option<u16>,
     /// An OLED's contrast (81h; default 127).
     pub contrast: Option<u8>,
 }
@@ -392,10 +420,13 @@ impl Wiring {
             return Err("lines name each other in a loop".into());
         }
         match line {
-            Line::Pin(p) => Ok(Resolved::Soc {
-                pin: *p,
-                high: true,
-            }),
+            Line::Pin(p) => match self.expander_line.iter().find(|e| e.line == *p) {
+                Some(e) => self.source(&e.from, depth),
+                None => Ok(Resolved::Soc {
+                    pin: *p,
+                    high: true,
+                }),
+            },
             Line::Name(n) => self.source(n, depth),
             Line::Spec(s) => {
                 let inner = match (&s.from, s.all.as_slice()) {
@@ -510,8 +541,40 @@ impl File {
                 return Err(format!("station.bus.{id}: no bus {id:?} in the wiring"));
             }
         }
+        // an RGB panel's controller: its set-up bus (bit-banged lines, no peripheral) and the
+        // bus of its pixels
+        let rgb_part = wiring
+            .part
+            .iter()
+            .find(|p| p.chip.as_deref().and_then(crate::rgb_chip).is_some());
+        let rgb_bus = wiring.bus.iter().find(|b| b.kind == "rgb").map(|b| b.id.clone());
+        let setup_bus = rgb_part
+            .and_then(|p| p.bus.as_ref())
+            .filter(|b| wiring.bus.iter().any(|w| &w.id == *b && w.kind == "spi"));
+        let setup_line = |l: &Line| -> Result<SetupLine, String> {
+            match wiring.resolve(l)? {
+                Resolved::Soc { pin, .. } => Ok(SetupLine::Soc(pin)),
+                Resolved::At { at, .. } => Ok(SetupLine::At(at)),
+                Resolved::Fixed(_) => Err("an RGB panel's set-up line is fixed".into()),
+            }
+        };
+        let mut setup_pins: (Option<SetupLine>, Option<SetupLine>) = (None, None);
         for b in &wiring.bus {
             let use_ = st.bus.get(&b.id);
+            if Some(&b.id) == setup_bus {
+                let pin = |n: &str, p: Option<u8>| -> Result<Option<SetupLine>, String> {
+                    match (p, b.lines.get(n)) {
+                        (Some(p), _) => setup_line(&Line::Pin(p)).map(Some),
+                        (None, Some(l)) => setup_line(l).map(Some),
+                        (None, None) => Ok(None),
+                    }
+                };
+                setup_pins = (pin("sclk", b.sclk)?, pin("mosi", b.mosi)?);
+                continue;
+            }
+            if !b.lines.is_empty() {
+                return Err(format!("bus {}: lines on a part only on an RGB panel's set-up bus", b.id));
+            }
             let mut pins: Vec<(&'static str, u8, bool)> = Vec::new();
             let mut add = |name, pin: Option<u8>, drives| {
                 if let Some(p) = pin {
@@ -575,16 +638,26 @@ impl File {
             add("rx", b.rx, false);
             add("clk", b.clk, true);
             add("cmd", b.cmd, true);
+            add("wr", b.wr, true);
+            add("pclk", b.pclk, true);
+            add("de", b.de, true);
+            add("hsync", b.hsync, true);
+            add("vsync", b.vsync, true);
+            const D: [&str; 16] = [
+                "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12",
+                "d13", "d14", "d15",
+            ];
+            let most = match b.kind.as_str() {
+                "rgb" => 16,
+                "i80" => 8,
+                _ => 4,
+            };
+            if b.data.len() > most {
+                return Err(format!("bus {}: at most {most} data lines on a {} bus", b.id, b.kind));
+            }
             for (k, d) in b.data.iter().enumerate() {
                 if *d != 255 {
-                    add(
-                        ["d0", "d1", "d2", "d3"]
-                            .get(k)
-                            .copied()
-                            .ok_or("sdmmc: four data lines")?,
-                        Some(*d),
-                        true,
-                    );
+                    add(D[k], Some(*d), true);
                 }
             }
             bus.insert(
@@ -710,7 +783,10 @@ impl File {
                     }
                 })
             };
+            let rgb = p.chip.as_deref().and_then(crate::rgb_chip).is_some();
             let cs = match &p.cs {
+                // (an RGB panel's chip select is a line of its set-up bus)
+                _ if rgb => None,
                 None => None,
                 Some(Line::Pin(n)) => Some(*n),
                 Some(_) => return Err(format!("part.{}: cs on a SoC pin only", p.id)),
@@ -755,6 +831,12 @@ impl File {
                 _ if p.dout.is_some() && p.bus.is_none() && pdm_bus("spk").is_some() => {
                     (pdm_bus("spk"), None)
                 }
+                _ if rgb => (
+                    Some(rgb_bus.clone().ok_or_else(|| {
+                        format!("part.{}: an RGB panel needs a bus of kind rgb (its pixels' pins)", p.id)
+                    })?),
+                    None,
+                ),
                 _ => (p.bus.clone(), p.i2s.clone()),
             };
             part.insert(
@@ -827,6 +909,30 @@ impl File {
                 }
             }
         }
+        // ---- an RGB panel's set-up lines: SoC pins shared with its pixels are taken by the
+        // stream only after the set-up
+        let setup = match (rgb_part, setup_bus) {
+            (Some(p), Some(_)) => {
+                let cs = p.cs.as_ref().map(&setup_line).transpose()?;
+                match (cs, setup_pins.0.clone(), setup_pins.1.clone()) {
+                    (Some(cs), Some(scl), Some(sda)) => Some(Setup { cs, scl, sda }),
+                    _ => return Err(format!("part.{}: the 3-wire set-up needs cs, and the bus's sclk and mosi", p.id)),
+                }
+            }
+            (Some(p), None) if p.cs.is_some() => {
+                return Err(format!("part.{}: a chip select without a set-up bus", p.id))
+            }
+            _ => None,
+        };
+        if let (Some(s), Some(rb)) = (&setup, &rgb_bus) {
+            for (name, l) in [("cs", &s.cs), ("scl", &s.scl), ("sda", &s.sda)] {
+                if let SetupLine::Soc(g) = l {
+                    if let Some((d, _, _)) = bus[rb].pins.iter().find(|(_, p, _)| p == g) {
+                        shared_pins.insert(g.to_string(), vec![format!("{rb}.{d}"), format!("screen.setup_{name}")]);
+                    }
+                }
+            }
+        }
         // ---- the screen and its backlight
         let screen = match &st.screen {
             None => None,
@@ -872,6 +978,10 @@ impl File {
                     invert: s.invert,
                     table: s.table.clone(),
                     rddid: s.rddid.clone(),
+                    timing: s.timing.clone(),
+                    colmod: s.colmod.unwrap_or(16),
+                    bounce_lines: s.bounce_lines.unwrap_or(10),
+                    setup,
                     contrast: s.contrast.unwrap_or(127),
                 })
             }
