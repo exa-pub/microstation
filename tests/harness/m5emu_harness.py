@@ -98,7 +98,8 @@ def bmp_to_rgb(bmp):
 class Emu:
     def __init__(self, images, device=None, port=None, args=(), log_path=None, connect_ws=True, fast=False):
         """images: list of command-line image arguments ("merged.bin", "0x10000:app.bin", ...);
-        `device`: m5emu's device (default $STATION_DEVICE, else the Core2 v1.3)."""
+        `device`: m5emu's device (default $STATION_DEVICE, else the Core2 v1.3; another board's
+        console: $STATION_CONSOLE)."""
         device = device or os.environ.get("STATION_DEVICE", "core2-v1.3")
         self.port = port or free_port()
         self.base = f"http://127.0.0.1:{self.port}"
@@ -206,8 +207,11 @@ class Emu:
     def key(self, name, hold=0.15):
         """`power` (AXP192 PEK), or A/B/C: on a Core2 those are touch areas at y=262 — use tap(55|160|265, 262)."""
         self.board(t="key", name=name, down=True); self.sleep_emu(hold); self.board(t="key", name=name, down=False)
-    def serial(self, line, src="uart0"): self.command(t="serial", line=line, src=src)     # a newline is appended
-    def serial_raw(self, data, src="uart0"): self.command(t="key", data=data, src=src)     # bytes as given
+    # (the console: UART0, or $STATION_CONSOLE: `usb` on an S3 with its USB Serial/JTAG console)
+    def serial(self, line, src=None):     # a newline is appended
+        self.command(t="serial", line=line, src=src or os.environ.get("STATION_CONSOLE", "uart0"))
+    def serial_raw(self, data, src=None):     # bytes as given
+        self.command(t="key", data=data, src=src or os.environ.get("STATION_CONSOLE", "uart0"))
     def reset(self): self.command(t="reset")
     def pause(self): self.command(t="run", action="pause")
     def resume(self): self.command(t="run", action="resume")

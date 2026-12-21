@@ -194,9 +194,13 @@ class Lab(cloud.Lab):
         raise Failure(f"[{self.name}] no bot {agent} on the backend")
 
     def open_bots(self):
-        """Home -> the bots list (a tap on the clock face)."""
+        """Home -> the bots list: a tap on the clock face (the Core2: its A, B, C are below the
+        screen), else on the dock's Chats."""
         mark = self.rig.mark()
-        self.rig.emu.tap(160, 100)
+        if os.environ.get("STATION_DEVICE", "core2-v1.3").startswith("core2"):
+            self.rig.emu.tap(160, 100)
+        else:
+            self.rig.tap_text("Chats")
         self.wait(r"ui: route Bots", mark, timeout=60)
 
     def open_chat(self, bot="Research", row="Found 4 sources"):
@@ -912,6 +916,100 @@ def call_numbers(port, name, image):
         expect(n["mem_after"][1] > 16_000, f"internal heap low-water mark over the call: {n['mem_after'][1]} B")
         lab.finish()
         return n
+
+
+def ask_duplex(lab, clip, tries=3):
+    """The caller speaks into an open full-duplex call until the bot answers. -> (log mark
+    before the question, number of plays)."""
+    rig = lab.rig
+    for attempt in range(1, tries + 1):
+        mark = rig.mark()
+        rig.play(clip)
+        try:
+            lab.wait(r"call: BotSpeaking", mark, timeout=40)
+            return mark, attempt
+        except Failure:
+            print(f"[{lab.name}] the bot did not answer the question (attempt {attempt}), asking again", flush=True)
+    raise Failure(f"[{lab.name}] the bot did not answer after {tries} questions")
+
+
+@test
+def test_a3_call_duplex(port):
+    """A full-duplex call (a board with an echo reference; skipped where calls take turns):
+    both levels on the call screen, the bot's answer on the emulated speaker while the
+    microphone stays open, the answer's echo starting no turn of the caller, the caller's voice
+    over a long answer cutting it, hang up, the call's record."""
+    with Lab("a3_call_duplex", port) as lab:
+        rig, fake = lab.rig, lab.fake
+        lab.seed_chats()
+        lab.boot_signed_in()
+        lab.open_chat()
+        question = make_wav(os.path.join(lab.dir, "ask.wav"), 16000, "silence:800", "voice:900:3", "silence:600")
+        question2 = make_wav(os.path.join(lab.dir, "ask2.wav"), 16000, "silence:200", "voice:1100:5", "silence:600")
+        fake.ctl("voice-script", json.dumps({"user_transcript": "What is the weather?", "reply_transcript": "Sunny, plus five.", "reply_ms": 3000}), check=True)
+        rig.speaker_capture()
+        mark = rig.mark()
+        rig.tap_text("Call")
+        lab.wait(r"ui: route Call", mark, timeout=60)
+        lab.wait(r"chat: call began", mark, timeout=120)
+        lab.wait(r"call: Listening", mark, timeout=120)
+        rig.settle(3)
+        shot = rig.shot("call_open")
+        if rig.find_text("Listening", shot):
+            raise Skip("this board's calls take turns (test_a3_call)")
+        for text in ("On the call", "You", "Bot", "Mute", "Hang up"):
+            expect(rig.find_text(text, shot), f"{text!r} is not on the full-duplex call screen ({shot})")
+        expect(re.search(r"audio: recording at 16000 Hz", rig.log_plain(mark)), "the call's microphone does not run at 16 kHz")
+        m = re.search(r"audio: playing at (\d+) Hz", rig.log_plain(mark))
+        expect(m, "the speaker is not open while the call is (full duplex)")
+        play_rate = int(m.group(1))
+
+        # --- the first turn: three seconds of the bot's voice, the microphone open throughout
+        rig.speaker_capture()
+        mark, plays = ask_duplex(lab, question)
+        lab.wait(r"call: Listening", mark, timeout=60)
+        first = playback(lab, "played_turn1", 3000)
+        lab.note("measurements.txt", f"turn 1: question played {plays} time(s); the speaker open at {play_rate} Hz")
+        expect(first["rate"] == play_rate, f"the emulator's speaker ran at {first['rate']} Hz, the station opened it at {play_rate} Hz")
+        expect(2850 <= first["sound_ms"] <= 3100, f"the speaker played {first['sound_ms']:.0f} ms of sound for a reply of 3000 ms")
+        expect(877 <= first["hz"] <= 883, f"the strongest frequency of the playback is {first['hz']:.1f} Hz, not 880")
+        expect(first["first_second"] >= 0.9, f"the first second of the playback does not match the bot's beeps (correlation {first['first_second']:.3f})")
+        expect(not re.search(r"audio: recording at", rig.log_plain(mark)), "the microphone was opened again during the answer: the call took turns")
+        # the answer's echo on the microphone started no turn: one speech start (the question)
+        call = fake.get("voice/calls")[0]
+        starts = [e for e in call.get("server_events", []) if e.get("type") == "input_audio_buffer.speech_started"] if "server_events" in call else None
+        cuts = len(call.get("truncations", []))
+        expect(cuts == 0, f"the answer was cut {cuts} time(s) without the caller speaking: its echo reached the voice socket")
+        lab.note("measurements.txt", f"turn 1: truncations {cuts}" + (f", speech starts {len(starts)}" if starts is not None else ""))
+
+        # --- the second turn: a long answer the caller talks over (barge-in by voice)
+        fake.ctl("voice-script", json.dumps({"user_transcript": "And tomorrow?", "reply_transcript": "Tomorrow it rains all day long.", "reply_ms": 9000}), check=True)
+        rig.speaker_capture()
+        mark, plays2 = ask_duplex(lab, question)
+        rig.emu.sleep_emu(1.5)
+        cut_mark = rig.mark()
+        rig.play(question2)
+        lab.wait(r"call: UserSpeaking", cut_mark, timeout=30)
+        lab.wait(r"call: Listening", cut_mark, timeout=60)
+        second = playback(lab, "played_turn2_cut", 9000, whole=False)
+        call = fake.get("voice/calls")[0]
+        cuts = call.get("truncations", [])
+        lab.note("measurements.txt", f"turn 2: {second['sound_ms']:.0f} ms of the 9000 ms answer played; truncations {[t.get('audio_end_ms') for t in cuts]}")
+        expect(len(cuts) == 1, f"the caller's voice over the answer cut it {len(cuts)} times (expected once)")
+        expect(second["sound_ms"] < 6000, f"{second['sound_ms']:.0f} ms of the 9000 ms answer played after the caller spoke over it")
+
+        # --- hang up: back in the chat, which has a row for the call
+        hang_up(lab)
+        rig.wait_text("Voice chat", timeout=60)
+        rig.settle(5)
+        row = rig.shot("call_row")
+        expect(rig.find_text("Dictate", row), f"the chat is not back after the call ({row})")
+        calls = fake.get("voice/calls")
+        with open(os.path.join(lab.dir, "calls.json"), "w") as f: json.dump(calls, f, indent=1)
+        expect(len(calls) == 1, f"{len(calls)} calls on the voice socket")
+        expect(calls[0].get("closed_by") == "client" and calls[0].get("close_code") == 1000,
+               f"the call was closed by {calls[0].get('closed_by')} with {calls[0].get('close_code')}")
+        lab.finish()
 
 
 @test
