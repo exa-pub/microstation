@@ -156,7 +156,17 @@ def run(id, image):
             steps = tap(b_key, KEY_AT, 150)
             if screen.get("refresh") == "slow":
                 steps = tap(b_key, KEY_AT, 80) + tap(b_key, KEY_AT + 0.2, 80)
-    turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
+    # (of two encoders the one `[station.input] knob` names: m5emu's `knob` turns the first, so
+    # its contacts' quadrature by hand, 2 ms a phase)
+    # A compact screen's first card has nothing to turn to: there the detent comes after the
+    # key's press, on the next screen, and is compared with the key's branch.
+    round_ = bool(screen) and screen.get("corner_radius", 0) * 2 >= min(screen.get("pixels", [1, 1]))
+    after = screen and knob and not round_ and steps
+    at = KEY_AT + 1.0 if after else KEY_AT
+    named = next((k["encoder"] for k in wkeys if k["id"] == st.get("input", {}).get("knob")), None)
+    detent = [f"{at + 0.002 * i:.3f} gpio {named[p]} {l}" for i, (p, l) in
+              enumerate([(0, 0), (1, 0), (0, 1), (1, 1)])] if named else [f"{at} knob cw 1"]
+    turn = ((steps if after else []) + detent) if screen and knob else []
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
     panel = bool(screen and screen.get("backlight") == "panel")
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
@@ -253,7 +263,7 @@ def run(id, image):
                 _, _, q = png_pixels(os.path.join(d, y))
                 return sum(1 for rp, rq in zip(p, q) for u, v in zip(rp, rq) if u != v)
             pairs = ([("idle.png", "key.png", "the keys")] if steps else []) + \
-                ([("idle.png", "turn.png", "the knob")] if turn else [])
+                ([("key.png" if after else "idle.png", "turn.png", "the knob")] if turn else [])
             for x, y, what in pairs:
                 moved = changed(x, y)
                 out.append(f"input: {what}: {moved} pixels changed")

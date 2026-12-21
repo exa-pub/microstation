@@ -22,7 +22,7 @@ BUS_KEYS = ["id", "kind", "sda", "scl", "sclk", "mosi", "miso", "mclk", "bclk", 
 PART_KEYS = ["id", "chip", "part", "variant", "hook", "bus", "address", "addresses", "cs", "dc", "busy", "int",
              "reset", "supply", "enable", "backlight", "bus_power", "i2s", "din", "dout", "after", "echo_of", "echo_inputs",
              "channel", "size", "mount"]
-KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input", "ladder", "volts"]
+KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input", "ladder", "volts", "keypad", "cell"]
 LADDER_KEYS = ["pin", "idle_v"]
 STRIP_KEYS = ["id", "pin", "leds"]
 LINE_KEYS = ["from", "active", "pull", "all"]

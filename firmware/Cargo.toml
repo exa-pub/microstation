@@ -281,6 +281,22 @@ board-atk-s3-box2 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
+# Spotpear ESP32-S3 1.54" MUMA (ESP32-S3): CST816D on an I2C bus of its own, ES8311. Emulator-verified only.
+board-sp-muma-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Otto Robot, the camera board (ESP32-S3): an I2S microphone on the amplifier's port. Emulator-verified only.
+board-otto-robot-cam = ["chip-esp32s3", "audiokit/ram-hot"]
+# Onju Voice (ESP32-S3): headless, SK6812s; an I2S microphone on the amplifier's port. Emulator-verified only.
+board-onju-voice = ["chip-esp32s3", "audiokit/ram-hot"]
+# LCKFB SZPI ESP32-S3 (ESP32-S3): ES8311 + ES7210, the panel's select on a PCA9557. Emulator-verified only.
+board-szpi-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-1.46 (ESP32-S3): round SPD2010, an I2S microphone and DAC. Emulator-verified only.
+board-touch-lcd-1in46 = ["chip-esp32s3", "audiokit/ram-hot"]
+# RaspiAudio Muse Radio (ESP32-S3, 8 MB flash): ES8388, one of two encoders as the knob. Emulator-verified only.
+board-muse-radio = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
+# LILYGO T-Deck (ESP32-S3): touch, Enter and Space of the keyboard, ES7210 on an I2S port of its own. Emulator-verified only.
+board-t-deck = ["chip-esp32s3", "audiokit/ram-hot"]
+# Freenove Media Kit 1.14" (ESP32-S3): compact, BOOT alone, the log on UART0. Emulator-verified only.
+board-freenove-1in14 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.

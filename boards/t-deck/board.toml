@@ -1,0 +1,145 @@
+# LILYGO T-Deck (ESP32-S3FN16R8, ST7789 320 × 240 on SPI, GT911, a keyboard on an ESP32-C3 at
+# 0x55, a trackball, ES7210 on an I2S port of its own, MAX98357A, SX1262, microSD). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `t-deck` (`m5emu --wiring t-deck`, from
+# LILYGO's `examples/UnitTest/utilities.h`: BOARD_POWERON on GPIO10 powers the peripherals).
+# Emulator-verified only. Read: the touch panel and, of the keyboard, Enter and Space (its raw
+# mode: a bit per key held). Not driven: the other keys, the trackball, the radio, the microSD,
+# the keyboard's light, the battery's ADC.
+
+[board]
+vendor = "LILYGO"
+title = "LILYGO T-Deck"
+m5emu = "t-deck"
+verified = "emulator"
+touch = [240, 320]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3FN16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 18, scl = 8 },
+  { id = "spi", kind = "spi", sclk = 40, mosi = 41, miso = 38 },
+  { id = "i2s_out", kind = "i2s", bclk = 7, ws = 5, dout = 6 },
+  { id = "i2s_in", kind = "i2s", mclk = 48, bclk = 47, ws = 21, din = 14 },
+]
+key = [
+  { id = "click", pin = 0 },
+  { id = "enter", keypad = "keyboard", cell = [3, 3] },
+  { id = "space", keypad = "keyboard", cell = [5, 0] },
+]
+
+[wiring.lines]
+power = 10
+
+[[wiring.part]]
+id = "touch"
+chip = "gt911"
+bus = "i2c"
+address = 0x5d
+int = 16
+
+[[wiring.part]]
+id = "keyboard"
+chip = "t_keyboard"
+bus = "i2c"
+address = 0x55
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+supply = "power"
+i2s = "i2s_out"
+dout = 6
+channel = "mix"
+
+[[wiring.part]]
+id = "mic"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "power"
+i2s = "i2s_in"
+din = 14
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 12
+dc = 11
+supply = "power"
+backlight = "gpio42"
+
+[[wiring.part]]
+id = "card"
+chip = "sdcard"
+bus = "spi"
+cs = 39
+supply = "power"
+
+[[wiring.part]]
+id = "radio"
+chip = "sx1262"
+bus = "spi"
+cs = 9
+busy = 13
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "t-deck"
+name = "LILYGO T-Deck"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+i2s_out = { port = 0 }
+i2s_in = { port = 1 }
+
+# the peripherals' supply first
+[station.power]
+up = [
+  { line = "power", on = true },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+
+# Enter is key A, Space key B (held in a chat: dictation)
+[station.input]
+touch = "touch"
+keys = ["enter", "space"]
+
+# MIC1 and MIC2 on the ES7210; nothing wired back: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+[station.codec]
+rate = 24000
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

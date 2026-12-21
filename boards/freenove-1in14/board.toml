@@ -1,0 +1,110 @@
+# Freenove Media Kit for ESP32-S3, 1.14" (ESP32-S3-WROOM-1-N16R8, ST7789 135 × 240 drawn
+# landscape, an I2S microphone and amplifier on two ports, BOOT, a five-way switch on an ADC
+# ladder). Format: docs/decisions/board-descriptor.md. Sources: m5emu's `freenove-media-kit-1.14`
+# (`m5emu --wiring`: Freenove's xiaozhi fork, `freenove-media-kit-1.14-lcd/config.h`: X and Y
+# swapped, X mirrored, offsets 40 / 53, inverted). The log is on UART0 (the CH343 bridge): the
+# switch's ladder sits on GPIO 19, USB D-. Emulator-verified only. Not read: the five-way switch
+# (its pad is on ADC2, which the S3 shares with Wi-Fi); not driven: the camera (its SCCB bus left
+# out), the WS2812.
+
+[board]
+vendor = "Freenove"
+title = "Freenove Media Kit for ESP32-S3 (1.14\")"
+m5emu = "freenove-media-kit-1.14"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 47, mosi = 21 },
+  { id = "i2s_mic", kind = "i2s", bclk = 3, ws = 14, din = 46 },
+  { id = "i2s_spk", kind = "i2s", bclk = 42, ws = 41, dout = 1 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "enter", ladder = 19, volts = 0.0 },
+  { id = "left", ladder = 19, volts = 0.66 },
+  { id = "right", ladder = 19, volts = 1.32 },
+  { id = "down", ladder = 19, volts = 1.98 },
+  { id = "up", ladder = 19, volts = 2.64 },
+]
+ladder = [
+  { pin = 19, idle_v = 3.3 },
+]
+strip = [
+  { id = "led", pin = 48, leds = 1 },
+]
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s_spk"
+dout = 1
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s_mic"
+din = 46
+
+# no chip select (tied low), no reset line: alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+dc = 45
+backlight = 2
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "freenove-1in14"
+name = "Freenove Media Kit 1.14\""
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+# the 135 × 240 glass drawn landscape (xiaozhi: X and Y swapped, X mirrored)
+[station.screen]
+part = "lcd"
+pixels = [240, 135]
+color = "rgb565"
+refresh = "fast"
+offset = [40, 53]
+swap_xy = true
+mirror_x = true
+invert = true
+
+# BOOT alone: a press moves, two select, held talks.
+[station.input]
+keys = ["boot"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

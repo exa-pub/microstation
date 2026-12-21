@@ -1,0 +1,99 @@
+# Otto Robot, the camera board (ESP32-S3, ST7789 240 x 240, an I2S microphone and amplifier on one
+# port, BOOT). Format: docs/decisions/board-descriptor.md. Sources: m5emu's `otto-robot-cam`
+# (`m5emu --wiring otto-robot-cam`), xiaozhi-esp32 `main/boards/otto-robot/config.h`
+# (`CAMERA_VERSION_CONFIG`: `NoAudioCodecDuplex`, 32-bit slots on one I2S; the ST7789 as on the
+# plain board: RGB, inverted, no mirror). Emulator-verified only. Not driven: the camera (its SCCB
+# bus left out), the servos, the battery's ADC. The module's PSRAM is not named: taken as octal
+# (8 MB), as m5emu does.
+
+[board]
+vendor = "DIY"
+title = "Otto Robot (CAM board)"
+m5emu = "otto-robot-cam"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 48, mosi = 45 },
+  { id = "i2s", kind = "i2s", bclk = 42, ws = 40, dout = 39, din = 41 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio1", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s"
+dout = 39
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s"
+din = 41
+
+# no chip select: alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+dc = 47
+reset = "lcd_reset"
+backlight = 38
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "otto-robot-cam"
+name = "Otto Robot (CAM)"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s = { port = 0 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true                                           # IPS glass
+
+# No reference: calls take turns. The microphone shares the amplifier's port.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

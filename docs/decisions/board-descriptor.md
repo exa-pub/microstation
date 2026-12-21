@@ -54,8 +54,8 @@ The runtime:
   the chip with its log's port (`chip-esp32s3`, `chip-esp32s3-uart`), as esp-println builds one.
 - Keys: `[station.input] keys` names the ones the UI reads, as A, B, C (default: every key on
   a SoC pin); a key to ground gets the pull-up. Keys on a resistor ladder (one pad, on ADC1)
-  are read every 20 ms: each is held while the pad is within halfway of its neighbours' volts. One `encoder` key is a knob: its detents are
-  clicks of A and C, its push (the one key) B. `[station.power] off_key` drops the latch.
+  are read every 20 ms: each is held while the pad is within halfway of its neighbours' volts. One `encoder` key is a knob (of two,
+  `[station.input] knob` names it): its detents are clicks of A and C, its push (the one key) B. `[station.power] off_key` drops the latch.
   `pmic` as the last key is an M5PM1's power key: a click is that key, two switch the board off.
 - A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
