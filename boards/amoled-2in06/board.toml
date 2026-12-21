@@ -1,0 +1,191 @@
+# Waveshare ESP32-S3-Touch-AMOLED-2.06 (ESP32-S3R8, CO5300 410 x 502 AMOLED on quad SPI, FT3168,
+# AXP2101, ES8311 + ES7210, vibration motor). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `esp32-s3-touch-amoled-2.06` (`m5emu --wiring`; Waveshare's schematic), the
+# QSPI data lines, the panel's table and its column gap (22) from xiaozhi-esp32
+# `main/boards/waveshare/esp32-s3-touch-amoled-2.06`. Emulator-verified only. Not used: the
+# microSD slot.
+
+[board]
+vendor = "Waveshare"
+title = "Waveshare ESP32-S3-Touch-AMOLED-2.06"
+m5emu = "esp32-s3-touch-amoled-2.06"
+verified = "emulator"
+touch = [410, 502]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 32
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 15, scl = 14 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 11, data = [4, 5, 6, 7] },
+  { id = "sd_spi", kind = "spi", sclk = 2, mosi = 1, miso = 3 },
+  # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
+  { id = "i2s", kind = "i2s", mclk = 16, bclk = 41, ws = 45, dout = 40, din = 42 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+input = [
+  { to = "gpio10", from = { from = "pmic.pwron", active = "low" } },
+  { to = "gpio39", from = { from = "rtc.int", pull = "high" } },
+]
+
+[wiring.lines]
+powered = "pmic.on"
+speaker = { all = ["gpio46"] }                          # the NS4150B's CTRL
+audio_supply = "pmic.aldo1"                             # the ES7210's supply
+lcd_supply = "pmic.aldo2"                               # the AMOLED's power enable
+motor = 18                                              # the motor's switch (Q1), on ALDO3: not used
+lcd_reset = { from = "gpio8", active = "low" }
+touch_reset = { from = "gpio9", active = "low" }
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6b
+
+[[wiring.part]]
+id = "rtc"
+chip = "pcf85063a"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 40
+
+# MIC1, MIC2: the microphones; MIC3: the ES8311's output (board loopback)
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "audio_supply"
+i2s = "i2s"
+din = 42
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "touch"
+chip = "ft3168"
+bus = "i2c"
+address = 0x38
+int = 38
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "co5300"
+bus = "qspi"
+cs = 12
+reset = "lcd_reset"
+supply = "lcd_supply"
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "sd_spi"
+cs = 17
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "amoled-2in06"
+name = "Waveshare ESP32-S3-Touch-AMOLED-2.06"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }               # xiaozhi: 40 MHz
+i2c = { khz = 400 }
+sd_spi = { port = 3 }
+
+# DCDC1 is the 3.3 V of the SoC and the codecs; the battery's ADC, gauge and detection on;
+# ALDO1 the ES7210's and ALDO2 the AMOLED's 3.3 V; the motor off; the panel's and the touch
+# chip's resets
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { part = "pmic", reg = 0x93, write = 28 },                   # ALDO2 = 3.3 V
+  { line = "audio_supply", on = true },
+  { line = "lcd_supply", on = true },
+  { line = "motor", on = false },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# The glass is columns 22..431 of the CO5300's (xiaozhi: gap 0x16; its table's CASET).
+# No backlight: the brightness is the panel's own (WRDISBV).
+[station.screen]
+part = "lcd"
+pixels = [410, 502]
+color = "rgb565"
+refresh = "fast"
+table = "CO5300_206"
+offset = [22, 0]
+backlight = "panel"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

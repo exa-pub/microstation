@@ -478,6 +478,7 @@ impl Engine {
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
                 dac_reference_on_right: cfg!(not(any(board_adc = "es7210", board_adc = "es7243e"))),
                 reset_first: true,
+                mclk_from_bclk: cfg!(board_codec_clock = "bclk"),
             },
         )
     }

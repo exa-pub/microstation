@@ -54,6 +54,18 @@ fn the_legacy_protocol_goes_to_normal_mode_and_takes_no_acknowledgement() {
 }
 
 #[test]
+fn the_cst328_is_of_the_family() {
+    let bus = ScriptI2c::default();
+    bus.answer(&[0xF0, 0x00, 0x40, 0x01]);
+    bus.answer(&[0x54, 0x68, 0x48, 0x00]);
+    let mut t = Cst92xx::new(bus, 0x1A);
+    assert_eq!(
+        block_on(t.probe(&mut CountDelay::default())).unwrap().variant,
+        Variant::Cst328
+    );
+}
+
+#[test]
 fn another_chip_type_is_refused() {
     let bus = ScriptI2c::default();
     bus.answer(&[0; 4]);

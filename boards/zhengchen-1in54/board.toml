@@ -1,0 +1,117 @@
+# Zhengchen 1.54" TFT (ESP32-S3, ST7789 240 x 240, an I2S microphone and an I2S amplifier, BOOT
+# and volume keys). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `zhengchen-1.54tft` (`m5emu --wiring`), xiaozhi-esp32 `main/boards/zhengchen/1.54tft-wifi`
+# (config.h; the `.cc`: the panel inverted). The backlight is GPIO20, a USB pin: the log on
+# UART0. Emulator-verified only. Not driven: the battery's ADC (GPIO8: the ADC battery runtime
+# has no backlight yet), the ML307 modem.
+
+[board]
+vendor = "Zhengchen"
+title = "Zhengchen 1.54\" TFT"
+m5emu = "zhengchen-1.54tft"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 42, mosi = 41 },
+  # the microphone and the amplifier on I2S ports of their own
+  { id = "i2s_mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "i2s_spk", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+  { id = "modem", kind = "uart", tx = 12, rx = 11 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 10 },
+  { id = "vol-", pin = 39 },
+]
+input = [
+  { to = "gpio9", from = "high" },
+]
+battery = { pin = 8, ratio = 0.5 }
+
+[wiring.lines]
+lcd_reset = { from = "gpio45", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s_spk"
+dout = 7
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s_mic"
+din = 6
+
+[[wiring.part]]
+id = "4g"
+chip = "ml307"
+bus = "modem"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 21
+dc = 40
+reset = "lcd_reset"
+backlight = 20
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "zhengchen-1in54"
+name = "Zhengchen 1.54\" TFT"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true                                           # IPS glass
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

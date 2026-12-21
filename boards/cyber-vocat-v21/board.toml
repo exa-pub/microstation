@@ -1,0 +1,155 @@
+# CyberAI Cyber VoCat v2.1 (ESP32-S3 N16R8, ST77916 360 x 360 round on quad SPI, CST816S, ES8311
+# + ES7210, BQ27220, a power latch). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `cyber-vocat-v2.1` (`m5emu --wiring`), the QSPI data lines and the panel's table from
+# xiaozhi-esp32 `main/boards/cyberai/cyber-vocat-v2.1` (`config.h`; `vendor_specific_init_yysj`,
+# the registers of the Waveshare glass version 2). The LCD and the touch share one reset. The
+# loopback on MIC3 is unconfirmed by a schematic. Not driven: the fuel gauge, the IMU, the head's
+# touch pad, the keys (a touch board). Emulator-verified only.
+
+[board]
+vendor = "CyberAI"
+title = "CyberAI Cyber VoCat v2.1"
+m5emu = "cyber-vocat-v2.1"
+verified = "emulator"
+touch = [360, 360]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 2, scl = 1 },
+  # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
+  { id = "qspi", kind = "spi", sclk = 21, data = [14, 9, 13, 46] },
+  { id = "i2s", kind = "i2s", mclk = 5, bclk = 15, ws = 7, dout = 6, din = 16 },
+]
+key = [
+  { id = "head", pin = 20, active = "high" },
+  { id = "power", pin = 40, active = "high" },
+]
+
+[wiring.lines]
+latch = { all = [{ from = "gpio38", active = "low" }] }  # m5emu's `power latch`
+speaker = { all = [4] }
+speaking = { from = "gpio19", active = "low", pull = "high" }
+lcd_reset = { from = "gpio47", active = "low" }         # the LCD's and the touch's
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 6
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s"
+din = 16
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+int = 11
+reset = "lcd_reset"
+
+[[wiring.part]]
+id = "gauge"
+chip = "bq27220"
+bus = "i2c"
+address = 0x55
+
+[[wiring.part]]
+id = "amp"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st77916"
+bus = "qspi"
+cs = 10
+reset = "lcd_reset"
+backlight = 3
+
+[[wiring.part]]
+id = "imu"
+chip = "qma6100p"
+bus = "i2c"
+address = 0x12
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "cyber-vocat-v21"
+name = "CyberAI Cyber VoCat v2.1"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+# GPIO19 and GPIO20 are the speaking LED and the head pad, not the USB port: the log on UART0
+console = "uart"
+
+[station.bus]
+qspi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# On battery the board runs only while the power key is held, until the latch is on: it comes first.
+[station.power]
+latch = "latch"
+up = [
+  { line = "latch", on = true },
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [360, 360]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 180
+table = "ST77916_V2"
+invert = true                               # the vendor's table ends with INVON
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the levels are the 1.83's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

@@ -1,0 +1,102 @@
+# Bread Compact ESP32-S3 CAM with the 2.0" LCD (ESP32-S3-WROOM-1-N16R8 on a breadboard, ST7789
+# 240 x 320, INMP441 microphone, MAX98357A amplifier, OV2640, BOOT). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `bread-compact-s3cam` (`m5emu --wiring`),
+# xiaozhi-esp32 `main/boards/bread-compact-wifi-s3cam/config.h` (IPS: inverted, RGB). The LCD's
+# SPI is on GPIO19 and GPIO20, the USB port's pins: the log on UART0. Emulator-verified only. Not
+# driven: the WS2812, the camera (left out with its SCCB bus, GPIO4 and GPIO5: no I2C bus).
+
+[board]
+vendor = "xiaozhi"
+title = "Bread Compact ESP32-S3 CAM (2.0\" LCD)"
+m5emu = "bread-compact-s3cam"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  # the microphone and the amplifier on I2S ports of their own (xiaozhi's "simplex")
+  { id = "i2s_mic", kind = "i2s", bclk = 2, ws = 1, din = 42 },
+  { id = "i2s_spk", kind = "i2s", bclk = 40, ws = 41, dout = 39 },
+  { id = "spi", kind = "spi", sclk = 19, mosi = 20 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio21", active = "low" }
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s_spk"
+dout = 39
+
+[[wiring.part]]
+id = "mic"
+chip = "inmp441"
+i2s = "i2s_mic"
+din = 42
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 45
+dc = 47
+reset = "lcd_reset"
+backlight = "gpio38"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "bread-s3cam"
+name = "Bread Compact ESP32-S3 CAM"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 320]
+color = "rgb565"
+refresh = "fast"
+invert = true                                           # IPS glass
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

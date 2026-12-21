@@ -81,6 +81,8 @@ pub struct Part {
     pub supply: Option<LineRef>,
     pub enable: Option<LineRef>,
     pub backlight: Option<LineRef>,
+    /// The switched supply the chip answers on I2C behind: never switched off.
+    pub bus_power: Option<LineRef>,
     /// An ADC's inputs MIC1.. in order: `mic`, `ref` (the speaker's signal) or `none`.
     pub inputs: Vec<String>,
 }
@@ -445,6 +447,8 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     // the ESP32's PDM microphone and I2S amplifier, or the S3's I2S engine (codec or not)
     ("board_audio", &["pdm-i2s", "codec"]),
     ("board_codec", &["es8311", "es8388", "es8389", "es8156"]),
+    // the codec's clock from BCLK: its I2S has no MCLK
+    ("board_codec_clock", &["bclk"]),
     ("board_adc", &["es7210", "es7243e"]),
     // a microphone without a control bus on the engine: I2S MEMS or PDM
     ("board_mic", &["i2s", "pdm"]),
@@ -639,6 +643,23 @@ impl Board {
                         .map_err(|e| format!("power.up: {e}"))?;
                 }
                 PowerStep::Delay { .. } => {}
+            }
+        }
+        // a supply a chip answers on I2C behind stays on: `up` switches it on, never off
+        for name in self.bus_power_lines() {
+            let steps: Vec<bool> = self
+                .power
+                .up
+                .iter()
+                .filter_map(|s| match s {
+                    PowerStep::Line { line, on } if line == name => Some(*on),
+                    _ => None,
+                })
+                .collect();
+            if steps != [true] {
+                return Err(format!(
+                    "power.up: {name:?} feeds a chip's I2C side (bus_power): switch it on once, never off"
+                ));
             }
         }
         for p in [
@@ -1075,7 +1096,20 @@ impl Board {
                     Some(c) if self.audio.mic.as_ref() == Some(c) && chip_of(c) == "es8156" => {
                         return Err("audio.mic: an ES8156 is a DAC only: name the microphones' ADC".into())
                     }
-                    Some(c) => out.push(("board_codec", chip_of(c))),
+                    Some(c) => {
+                        out.push(("board_codec", chip_of(c)));
+                        // without MCLK the codec clocks itself from BCLK: an ES8311 alone (32
+                        // bit clocks a frame, 256 fs after its pre-multiplier)
+                        let mclk = self.audio_bus().is_some_and(|b| {
+                            self.bus[b].pins.iter().any(|(n, _, _)| *n == "mclk")
+                        });
+                        if !mclk {
+                            if chip_of(c) != "es8311" || self.audio.mic.as_ref() != Some(c) {
+                                return Err("audio: a codec without MCLK is an ES8311 that also takes the microphone".into());
+                            }
+                            out.push(("board_codec_clock", "bclk".into()));
+                        }
+                    }
                     None if self.audio_bus().is_none() => {
                         return Err("audio: without a codec the speaker is an I2S amplifier or DAC on an I2S bus".into())
                     }
@@ -1938,7 +1972,23 @@ pub const PANEL_SOFT_RESET: bool = {};",
         Ok(out)
     }
 
-    /// The lines with a role: (role, the named line).
+    /// The named lines that are some part's `bus_power`.
+    fn bus_power_lines(&self) -> Vec<&String> {
+        let mut out: Vec<&String> = self
+            .part
+            .values()
+            .filter_map(|p| match &p.bus_power {
+                Some(LineRef::Named(n)) => Some(n),
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The lines with a role: (role, the named line). A supply that is a `bus_power` has
+    /// none: it stays on.
     fn role_lines(&self) -> Result<Vec<(&'static str, Option<&String>)>, String> {
         let mut out = Vec::new();
         // the codec's supply; without a codec, the microphone's: on while the audio runs
@@ -1954,6 +2004,9 @@ pub const PANEL_SOFT_RESET: bool = {};",
         });
         for (role, r) in [("amp", amp), ("audio_supply", supply)] {
             match r {
+                Some(LineRef::Named(n)) if self.bus_power_lines().contains(&n) => {
+                    out.push((role, None))
+                }
                 Some(LineRef::Named(n)) => out.push((role, Some(n))),
                 Some(LineRef::Unusable(e)) => return Err(format!("audio: the {role} line: {e}")),
                 Some(LineRef::Pin(_)) => {
