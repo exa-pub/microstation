@@ -2,9 +2,14 @@
 //! row of pixels, one each, in the framebuffer. Addressable LEDs (WS2812, SK6812) on an RMT
 //! channel (`board_light = "ws2812"`), a plain LED on its line (`"line"`), or nothing.
 //!
-//! RMT: 80 MHz over 2, 40 MHz ticks; the whole frame in the channel's memory (blocks borrowed
-//! from the channels after it), so no refill interrupt has to keep up; the line stays low for
-//! the latch after each frame.
+//! RMT: 80 MHz over 2, 40 MHz ticks; the frame in the channel's memory (up to four blocks,
+//! borrowed from the channels after it: 192 codes, 7 LEDs). A longer frame (the Satellite1's 24
+//! LEDs: 577 codes) is refilled half a memory at a time from the RMT's own interrupt: a half
+//! goes out in 120 µs, which the task, beside the audio engine, does not reliably meet. (Four
+//! blocks, not all eight: m5emu maps 256 of the S3's 384 words.) The line stays low for the
+//! latch after each frame.
+#[cfg(board_light = "ws2812")]
+use esp_hal::ram;
 use station::platform::{Display, Rect};
 
 use super::{H, W};
@@ -29,23 +34,33 @@ const TICK_HZ: u32 = 40_000_000;
 #[cfg(board_light = "ws2812")]
 const ENCODER: ws2812::Encoder =
     ws2812::Encoder::new(super::desc::LIGHT_CHIP, ws2812::Order::Grb, TICK_HZ);
-/// Pulse codes of a frame, and the channel memory blocks (48 codes each) that hold it.
+/// Pulse codes of a frame, and the channel memory blocks (48 codes each) that hold it or, for a
+/// longer frame, its first part.
 #[cfg(board_light = "ws2812")]
 const CODES: usize = ENCODER.symbols(W);
 #[cfg(board_light = "ws2812")]
-const BLOCKS: u8 = {
-    let b = CODES.div_ceil(48);
-    assert!(
-        b <= 8,
-        "a light of more LEDs than one RMT channel's memory holds"
-    );
-    b as u8
+const BLOCKS: u8 = if CODES.div_ceil(48) < 4 {
+    CODES.div_ceil(48) as u8
+} else {
+    4
 };
+
+/// The channel between frames, or the frame on its way (the interrupt refills from it).
+#[cfg(board_light = "ws2812")]
+enum Tx {
+    Idle(esp_hal::rmt::Channel<'static, esp_hal::Blocking, esp_hal::rmt::Tx>),
+    Busy(esp_hal::rmt::TxTransaction<'static, 'static>),
+}
+#[cfg(board_light = "ws2812")]
+static TX: critical_section::Mutex<core::cell::RefCell<Option<Tx>>> =
+    critical_section::Mutex::new(core::cell::RefCell::new(None));
+/// The frame is out (or failed: `true`).
+#[cfg(board_light = "ws2812")]
+static SENT: embassy_sync::signal::Signal<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, bool> =
+    embassy_sync::signal::Signal::new();
 
 pub struct Light {
     fb: FrameBuf,
-    #[cfg(board_light = "ws2812")]
-    tx: esp_hal::rmt::Channel<'static, esp_hal::Async, esp_hal::rmt::Tx>,
     #[cfg(board_light = "ws2812")]
     codes: alloc::boxed::Box<[esp_hal::rmt::PulseCode; CODES]>,
     #[cfg(board_light = "line")]
@@ -59,9 +74,8 @@ pub(super) fn init(
     pin: impl esp_hal::gpio::interconnect::PeripheralOutput<'static>,
 ) -> Light {
     use esp_hal::rmt::{Rmt, TxChannelConfig, TxChannelCreator};
-    let rmt = Rmt::new(rmt, esp_hal::time::Rate::from_mhz(80))
-        .unwrap()
-        .into_async();
+    let mut rmt = Rmt::new(rmt, esp_hal::time::Rate::from_mhz(80)).unwrap();
+    rmt.set_interrupt_handler(refill);
     let tx = rmt
         .channel0
         .configure_tx(
@@ -73,9 +87,9 @@ pub(super) fn init(
         )
         .unwrap()
         .with_pin(pin);
+    critical_section::with(|cs| TX.borrow_ref_mut(cs).replace(Tx::Idle(tx)));
     Light {
         fb: FrameBuf::new(W, H),
-        tx,
         codes: alloc::boxed::Box::new([esp_hal::rmt::PulseCode::end_marker(); CODES]),
     }
 }
@@ -100,6 +114,70 @@ pub(super) fn init() -> Light {
 impl Light {
     /// (The ESP32's framebuffer moves to the APP core's PSRAM half; nothing to move here.)
     pub fn renew_frame(&mut self) {}
+
+    /// Starts the frame in `codes`; whether it started (then `SENT` follows).
+    #[cfg(board_light = "ws2812")]
+    fn send(&mut self) -> bool {
+        // SAFETY: `codes` is not written again before `SENT`: `flush` waits for it
+        let codes: &'static [esp_hal::rmt::PulseCode] =
+            unsafe { core::slice::from_raw_parts(self.codes.as_ptr(), CODES) };
+        critical_section::with(|cs| {
+            let mut tx = TX.borrow_ref_mut(cs);
+            let Some(Tx::Idle(ch)) = tx.take() else {
+                return false;
+            };
+            match ch.transmit(codes) {
+                Ok(t) => {
+                    tx.replace(Tx::Busy(t));
+                    listen(true);
+                    true
+                }
+                Err((e, ch)) => {
+                    log::warn!("light: {e:?}");
+                    tx.replace(Tx::Idle(ch));
+                    false
+                }
+            }
+        })
+    }
+}
+
+/// Channel 0's threshold (half the memory sent), end and error interrupts.
+#[cfg(board_light = "ws2812")]
+#[ram]
+fn listen(on: bool) {
+    esp_hal::peripherals::RMT::regs().int_ena().modify(|_, w| {
+        w.ch_tx_thr_event(0).bit(on);
+        w.ch_tx_end(0).bit(on);
+        w.ch_tx_err(0).bit(on)
+    });
+}
+
+/// The frame's next half into the half of the memory just sent; at its end the channel back.
+#[cfg(board_light = "ws2812")]
+#[esp_hal::handler(priority = esp_hal::interrupt::Priority::Priority3)]
+#[ram]
+fn refill() {
+    critical_section::with(|cs| {
+        let mut tx = TX.borrow_ref_mut(cs);
+        let Some(Tx::Busy(t)) = tx.as_mut() else {
+            listen(false);
+            return;
+        };
+        if !t.poll() {
+            return;
+        }
+        listen(false);
+        let Some(Tx::Busy(t)) = tx.take() else {
+            return;
+        };
+        let (ch, failed) = match t.wait() {
+            Ok(ch) => (ch, false),
+            Err((_, ch)) => (ch, true),
+        };
+        tx.replace(Tx::Idle(ch));
+        SENT.signal(failed);
+    });
 }
 
 impl Display for Light {
@@ -126,9 +204,9 @@ impl Display for Light {
                     ch(p & 0x1F, 5) as u8,
                 );
             }
-            if ENCODER.encode(&leds, &mut self.codes[..]).is_some() {
-                if let Err(e) = self.tx.transmit(&self.codes[..]).await {
-                    log::warn!("light: {e:?}");
+            if ENCODER.encode(&leds, &mut self.codes[..]).is_some() && self.send() {
+                if SENT.wait().await {
+                    log::warn!("light: the frame failed");
                 }
                 embassy_time::Timer::after_micros(ws2812::RESET_US as u64).await;
             }

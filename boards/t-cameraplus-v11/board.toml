@@ -1,0 +1,140 @@
+# LILYGO T-CameraPlus-S3 V1.0-V1.1 (ESP32-S3R8 with its PSRAM driven as quad, ST7789V 240 x 240,
+# CST816S, MAX98357A, MSM261S4030H0R I2S microphone on a port of its own, SY6970 charger, BOOT and
+# KEY1). Format: docs/decisions/board-descriptor.md. Sources: m5emu's `t-cameraplus-s3` (`m5emu
+# --wiring`; from LILYGO's pin tables and xiaozhi-esp32
+# `main/boards/lilygo/t-cameraplus-s3/pin_config.h`: IPS, RGB; the microphone read in its left
+# slot). Emulator-verified only. Not driven: the camera (on the board's I2C bus), the SY6970, the
+# microSD slot.
+
+[board]
+vendor = "LILYGO"
+title = "LILYGO T-CameraPlus-S3 V1.0-V1.1"
+m5emu = "t-cameraplus-s3"
+touch = [240, 240]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "quad"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  { id = "spi", kind = "spi", sclk = 36, mosi = 35, miso = 37 },
+  { id = "i2s", kind = "i2s", bclk = 41, ws = 42, dout = 38 },
+  { id = "mic", kind = "i2s", bclk = 18, ws = 39, din = 40 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "key1", pin = 17 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio33", active = "low" }
+touch_reset = { from = "gpio48", active = "low" }
+
+[[wiring.part]]
+id = "pmic"
+chip = "sy6970"
+bus = "i2c"
+address = 0x6a
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816s"
+bus = "i2c"
+address = 0x15
+int = 47
+reset = "touch_reset"
+
+[[wiring.part]]
+id = "camera"
+chip = "ov2640"
+bus = "i2c"
+address = 0x30
+reset = { from = "gpio3", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 34
+dc = 45
+reset = "lcd_reset"
+backlight = "gpio46"
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "spi"
+cs = 21
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s"
+dout = 38
+channel = "mix"
+
+[[wiring.part]]
+id = "mic"
+chip = "msm261s4030h0r"
+i2s = "mic"
+din = 40
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "t-cameraplus-v11"
+name = "LILYGO T-CameraPlus-S3 V1.1"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+mic = { port = 0 }
+i2s = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true                                           # IPS glass
+
+[station.input]
+touch = "touch"
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

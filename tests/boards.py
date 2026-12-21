@@ -228,7 +228,7 @@ def run(id, image):
     out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
     # (an IMU, a current monitor, a fuel gauge, a charger, a sensor, a camera, an RTC or a
     # co-processor the station never reads may stay silent)
-    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030") and "address" in v}
+    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030", "stm8") and "address" in v}
     if set(missing) - quiet:
         errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
     # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later
