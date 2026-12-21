@@ -1,0 +1,131 @@
+# Freenove Media Kit for ESP32-S3, 3.5" (ESP32-S3-WROOM-1, 16 MB flash, 8 MB PSRAM; ST7796 320 × 480
+# drawn landscape, a PCM510x DAC, two I2S microphones on one data line, BOOT, a five-way switch on
+# an ADC ladder, five WS2812s). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `freenove-media-kit-3.5` (`m5emu --wiring`: Freenove's media-board schematic and its TFT_eSPI
+# set-up: no CS, inverted; the LVGL demo draws 480 × 320 with MADCTL 28h, X and Y swapped, BGR).
+# The log is on UART0 (the CH343 bridge): the switch's ladder sits on GPIO 19, USB D-, the panel's
+# reset on GPIO 20, USB D+. Of the two microphones the left one is read (the strap's slot, as
+# xiaozhi's mono microphone). Emulator-verified only. Not read: the five-way switch (its pad is on
+# ADC2, which the S3 shares with Wi-Fi); not driven: the camera (its SCCB bus left out), the
+# WS2812s, the microSD slot.
+
+[board]
+vendor = "Freenove"
+title = "Freenove Media Kit for ESP32-S3 (3.5\")"
+m5emu = "freenove-media-kit-3.5"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 47, mosi = 21 },
+  { id = "i2s_mic", kind = "i2s", bclk = 3, ws = 14, din = 46 },
+  { id = "i2s_dac", kind = "i2s", bclk = 42, ws = 41, dout = 1 },
+  { id = "sd", kind = "sdmmc", clk = 39, cmd = 38, data = [40] },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "enter", ladder = 19, volts = 0.0 },
+  { id = "left", ladder = 19, volts = 0.66 },
+  { id = "right", ladder = 19, volts = 1.32 },
+  { id = "down", ladder = 19, volts = 1.98 },
+  { id = "up", ladder = 19, volts = 2.64 },
+]
+ladder = [
+  { pin = 19, idle_v = 3.3 },
+]
+strip = [
+  { id = "led", pin = 48, leds = 5 },
+]
+
+[wiring.lines]
+lcd_reset = { from = "gpio20", active = "low" }
+
+[[wiring.part]]
+id = "dac"
+chip = "pcm5102a"
+i2s = "i2s_dac"
+dout = 1
+
+[[wiring.part]]
+id = "mic"
+chip = "i2s_mic"
+i2s = "i2s_mic"
+din = 46
+
+# no chip select: alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "st7796"
+bus = "spi"
+dc = 45
+reset = "lcd_reset"
+backlight = 2
+
+[[wiring.part]]
+id = "card"
+chip = "sdcard"
+bus = "sd"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "freenove-3in5"
+name = "Freenove Media Kit 3.5\""
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2s_mic = { port = 0 }
+i2s_dac = { port = 1 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# the 320 × 480 glass mounted a quarter turn: drawn 480 × 320 with X and Y swapped, as Freenove's
+# xiaozhi fork and TFT_eSPI set-up do (MADCTL 28h; their portrait is MX: the glass is mirrored in
+# X). m5emu's glass has no such mirror: its screenshot shows the picture transposed.
+[station.screen]
+part = "lcd"
+pixels = [480, 320]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+bgr = true
+invert = true
+
+# BOOT alone: a press moves, two select, held talks.
+[station.input]
+keys = ["boot"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "dac"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

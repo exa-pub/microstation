@@ -1,0 +1,123 @@
+# Alientek ATK-DNESP32S3 (ATK-MWS3S, ESP32-S3R8 with 16 MB flash; ST7789V 320 x 240 on SPI, ES8388 +
+# MD8002A, XL9555 with KEY0..KEY3, BOOT, a user LED). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `atk-dnesp32s3` (`m5emu --wiring`; from xiaozhi-esp32
+# `main/boards/alientek/atk-dnesp32s3`: RGB, inverted, X and Y swapped, X mirrored; the expander's
+# P0.2 low enables the amplifier, P1.0 lights the panel, P1.4..P1.7 are KEY3..KEY0, low pressed).
+# Emulator-verified only. Not driven: the camera (and its SCCB bus, left out here), the buzzer.
+
+[board]
+vendor = "Alientek"
+title = "Alientek ATK-DNESP32S3"
+m5emu = "atk-dnesp32s3"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ATK-MWS3S"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 41, scl = 42 },
+  { id = "spi", kind = "spi", sclk = 12, mosi = 11 },
+  { id = "i2s", kind = "i2s", mclk = 3, bclk = 46, ws = 9, dout = 10, din = 14 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "key3", expander = "io", input = 12 },
+  { id = "key2", expander = "io", input = 13 },
+  { id = "key1", expander = "io", input = 14 },
+  { id = "key0", expander = "io", input = 15 },
+]
+
+[wiring.lines]
+led = 1
+amp_enable = { from = "io.p2", active = "low" }
+lcd_backlight = "io.p8"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8388"
+variant = "out1"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 14
+dout = 10
+
+[[wiring.part]]
+id = "io"
+chip = "xl9555"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "amp"
+part = "md8002a"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 21
+dc = 40
+backlight = "lcd_backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atk-dnesp32s3"
+name = "Alientek ATK-DNESP32S3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "led", on = false },
+  { line = "amp_enable", on = false },
+]
+
+# the 240 x 320 glass mounted landscape
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_x = true
+invert = true
+
+# KEY0: next; KEY1: select; KEY2: back (left to right under the screen)
+[station.input]
+keys = ["key0", "key1", "key2"]
+
+# No reference: calls take turns.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions. The microphone's gain is the left PGA (at most 24 dB); the DAC
+# as on the e-paper board. The levels are yunliao-s3's (not measured).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 140
