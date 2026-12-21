@@ -852,6 +852,7 @@ impl File {
                     addr: p.address,
                     i2s,
                     variant: p.variant.clone(),
+                    din: p.din,
                     channel: p.channel.clone(),
                     cs,
                     dc: p.dc,

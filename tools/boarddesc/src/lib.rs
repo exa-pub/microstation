@@ -71,6 +71,8 @@ pub struct Part {
     pub i2s: Option<String>,
     /// m5emu's variant of the chip (an ES8388's output pair: `out1`, `out2`).
     pub variant: Option<String>,
+    /// The pin an I2S part's data comes to the SoC on (a DSP's microphone link).
+    pub din: Option<u8>,
     /// The slot an I2S part answers or plays in (`left`, `right`, `mix`).
     pub channel: Option<String>,
     pub cs: Option<u8>,
@@ -313,6 +315,9 @@ pub struct Station {
 #[serde(deny_unknown_fields)]
 pub struct CodecTuning {
     pub rate: u32,
+    /// The microphone's own port's rate where it differs (a voice DSP's 16 kHz beside its
+    /// 48 kHz playback).
+    pub mic_rate: Option<u32>,
     /// The codec's DAC attenuation (none without a codec).
     #[serde(default)]
     pub dac_att_half_db: u8,
@@ -359,8 +364,10 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" | "es8388" | "es8389" | "es8156" => "codec",
         "es7210" | "es7243e" => "adc",
+        "xu316" | "xvf3800" => "dsp",
+        "tlv320aic3204" | "tlv320aic3104" | "pcm5122" => "dac",
         "ns4168" | "ns4150b" | "sc8002b" | "max98357a" | "i2s_amp" | "pcm5100a" | "pcm5101a"
-        | "pcm5102a" | "aw8737a" | "aw88298" | "aw87559" => "amp",
+        | "pcm5102a" | "aw8737a" | "aw88298" | "aw87559" | "tas2780" | "tpa6211a1" => "amp",
         "inmp441" | "ics_43434" | "msm261s4030h0r" | "sph0645lm4h_b" | "i2s_mic" => "i2s-mic",
         "microphone" | "pdm_mic" | "mp34dt05_a" | "msm261d4030h1cpm" | "msm261dhp006"
         | "spm1423" => "pdm-mic",
@@ -469,7 +476,7 @@ fn line_host(chip: &str) -> Option<&'static str> {
 
 /// An amplifier set up over I2C (`board_amp`): the engine switches it, not a line.
 fn i2c_amp(chip: &str) -> bool {
-    matches!(chip, "aw88298" | "aw87559")
+    matches!(chip, "aw88298" | "aw87559" | "tas2780")
 }
 
 /// The SoC's GPIOs: (highest, reserved for flash and PSRAM, input only).
@@ -531,12 +538,18 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_rtc", &["bm8563", "pcf85063a"]),
     // the ESP32's PDM microphone and I2S amplifier, or the S3's I2S engine (codec or not)
     ("board_audio", &["pdm-i2s", "codec"]),
-    ("board_codec", &["es8311", "es8388", "es8389", "es8156"]),
+    ("board_codec", &["es8311", "es8388", "es8389", "es8156", "dsp"]),
     // the codec's clock from BCLK: its I2S has no MCLK
     ("board_codec_clock", &["bclk"]),
     ("board_adc", &["es7210", "es7243e"]),
     // an amplifier set up over I2C: on I2S (AW88298), or after the codec (AW87559)
-    ("board_amp", &["aw88298", "aw87559"]),
+    ("board_amp", &["aw88298", "aw87559", "tas2780"]),
+    // a voice DSP in front of the microphones (`board_codec = "dsp"`): its chip, its control
+    // bus where not I2C, the DAC behind it the board sets up, the DSP the I2S clock master
+    ("board_dsp", &["xu316", "xvf3800"]),
+    ("board_dsp_bus", &["spi"]),
+    ("board_dac", &["tlv320aic3204", "tlv320aic3104", "pcm5122"]),
+    ("board_i2s_slave", &["dsp"]),
     // the codecs' MCLK from a clock generator on the I2C bus
     ("board_mclk", &["si5351"]),
     // a microphone without a control bus on the engine: I2S MEMS or PDM
@@ -1013,8 +1026,9 @@ impl Board {
         };
         let echo = matches!(
             self.audio.echo_ref.as_deref(),
-            Some("codec-internal" | "board-loopback" | "dsp")
+            Some("codec-internal" | "board-loopback")
         );
+        let cancelled = self.audio.echo_ref.as_deref() == Some("dsp");
         format!(
             "{m}::BoardCaps {{
     name: {name:?},
@@ -1039,6 +1053,7 @@ impl Board {
         mic_rates: &[{mic_rates}],
         speaker_rates: &[{speaker_rates}],
         echo_ref: {echo},
+        echo_cancelled: {cancelled},
     }},
     psram_bytes: {psram},
     flash_bytes: {flash},
@@ -1290,6 +1305,23 @@ impl Board {
                     Some(c) if self.audio.mic.as_ref() == Some(c) && chip_of(c) == "es8156" => {
                         return Err("audio.mic: an ES8156 is a DAC only: name the microphones' ADC".into())
                     }
+                    Some(c) if chip_kind(&chip_of(c)) == Some("dsp") => {
+                        if self.audio.mic.as_ref() != Some(c) || self.audio.echo_ref.as_deref() != Some("dsp") {
+                            return Err("audio: a voice DSP is the codec and the microphone, echo_ref = \"dsp\"".into());
+                        }
+                        out.push(("board_codec", "dsp".into()));
+                        out.push(("board_dsp", chip_of(c)));
+                        if self.part[c].bus.as_ref().is_some_and(|b| self.bus[b].kind == "spi") {
+                            out.push(("board_dsp_bus", "spi".into()));
+                        }
+                        if let Some((_, dac)) = self.part_of_kind("dac") {
+                            out.push(("board_dac", dac.chip.clone()));
+                        }
+                        // the XU316 drives the I2S clocks; the XVF3800's image takes the SoC's
+                        if chip_of(c) == "xu316" {
+                            out.push(("board_i2s_slave", "dsp".into()));
+                        }
+                    }
                     Some(c) => {
                         out.push(("board_codec", chip_of(c)));
                         // without MCLK the codec clocks itself from BCLK: an ES8311 alone (32
@@ -1314,7 +1346,7 @@ impl Board {
                 let chip = chip_of(m);
                 let own = self.mic_bus().is_some_and(|b| Some(b) != self.audio_bus());
                 match chip_kind(&chip) {
-                    Some("codec") if self.audio.codec.as_ref() == Some(m) => {}
+                    Some("codec" | "dsp") if self.audio.codec.as_ref() == Some(m) => {}
                     Some("adc") => out.push(("board_adc", chip)),
                     Some(k @ ("i2s-mic" | "pdm-mic")) => {
                         let bus = &self.bus[self.mic_bus().ok_or("audio.mic: no I2S bus")?];
@@ -2160,7 +2192,17 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             let es8311_mic = self.audio.codec.is_some()
                 && self.audio.codec == self.audio.mic
                 && self.part[self.audio.codec.as_ref().unwrap()].chip == "es8311";
+            let dsp = self.audio.codec.as_ref().is_some_and(|c| chip_kind(&self.part[c].chip) == Some("dsp"));
+            let _ = writeln!(w, "/// The microphone's port's rate (its own port's may differ).\npub const MIC_PORT_RATE: u32 = {};", c.mic_rate.unwrap_or(c.rate));
+            if let Some((_, dac)) = self.part_of_kind("dac") {
+                let addr = dac.addr.ok_or("a DAC behind the DSP needs its address")?;
+                let _ = writeln!(w, "/// The DAC the board sets up behind its DSP.\npub const DAC_ADDR: u8 = {addr:#04x};");
+            }
             match (c.mic_pga_db, c.mic_adc_db, c.mic_adc_loud_db, &self.station.adc) {
+                // (a DSP's microphone has no gain the firmware sets)
+                (None, None, None, None) if dsp => {
+                    let _ = writeln!(w, "/// A DSP's microphone: no gain the firmware sets.\npub const MIC_ADC_DB: u8 = 0;\npub const MIC_ADC_LOUD_DB: u8 = 0;");
+                }
                 (pga, Some(adc), Some(loud), None) if pga.is_some() == es8311_mic => {
                     if let Some(pga) = pga {
                         let _ = writeln!(w, "/// The codec's analog microphone gain.\npub const MIC_PGA_DB: u8 = {pga};");
@@ -2293,6 +2335,20 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             }
         }
         // (the microphone's own I2S port)
+        // (a voice DSP's control port where it is SPI: its bus and chip select)
+        let dsp_spi = self
+            .audio
+            .codec
+            .as_ref()
+            .map(|c| &self.part[c])
+            .filter(|p| chip_kind(&p.chip) == Some("dsp"))
+            .and_then(|p| p.bus.as_ref().filter(|b| self.bus[*b].kind == "spi").map(|b| (b, p.cs)));
+        if let Some((b, cs)) = dsp_spi {
+            for (pin, gpio, _) in self.bus[b].pins() {
+                pins.push((format!("dsp_{pin}"), gpio));
+            }
+            pins.push(("dsp_cs".into(), cs.ok_or("audio.codec: a DSP on SPI needs its cs")?));
+        }
         let mic_bus = self.mic_bus().filter(|b| self.engine() && Some(*b) != audio_bus);
         if let Some(b) = mic_bus {
             for (pin, gpio, _) in self.bus[b].pins() {
@@ -2324,6 +2380,7 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             ("touchbus", self.touch_bus()),
             ("i2c", self.main_i2c()),
             ("i2caux", self.aux_i2c()),
+            ("dsp", dsp_spi.map(|(b, _)| b)),
         ] {
             let Some(b) = b else { continue };
             // (a bus named as its role is already there)
@@ -2348,6 +2405,9 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
                     ));
                     if let Some(n) = d.strip_prefix("DMA_CH") {
                         types.push(format!("pub const {}_DMA_CH: u8 = {n};", alias.to_uppercase()));
+                    }
+                    if let Some(n) = p.strip_prefix("I2S") {
+                        types.push(format!("pub const {}_I2S_PORT: u8 = {n};", alias.to_uppercase()));
                     }
                 }
             }
@@ -2504,6 +2564,16 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             self.line.get_key_value("led").map(|(k, _)| k).filter(|k| Some(*k) != light),
         ));
         out.push(("latch", self.power.latch.as_ref()));
+        // a voice DSP's reset (active high)
+        let dsp_reset = match self.audio.codec.as_ref().map(|c| &self.part[c]) {
+            Some(p) if chip_kind(&p.chip) == Some("dsp") => match &p.reset {
+                Some(LineRef::Named(n)) => Some(n),
+                Some(_) => return Err("audio.codec: a DSP's reset must be a named [line]".into()),
+                None => None,
+            },
+            _ => None,
+        };
+        out.push(("dsp_reset", dsp_reset));
         // an e-paper's supply, on for good
         out.push(("screen_supply", self.screen_supply()));
         Ok(out)
@@ -2526,7 +2596,15 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
 
     /// The microphone's I2S bus.
     fn mic_bus(&self) -> Option<&String> {
-        self.audio.mic.as_ref().and_then(|m| self.part[m].i2s.as_ref())
+        let m = &self.part[self.audio.mic.as_ref()?];
+        // (a DSP's microphone link may be an I2S bus of its own: the one its data comes on)
+        let own = m.din.filter(|_| chip_kind(&m.chip) == Some("dsp")).and_then(|d| {
+            self.bus
+                .iter()
+                .find(|(_, b)| b.kind == "i2s" && b.pins.iter().any(|(n, g, _)| *n == "din" && *g == d))
+                .map(|(n, _)| n)
+        });
+        own.or(m.i2s.as_ref())
     }
 
     /// The touch transform: (the chip's range, the screen's size it scales to).

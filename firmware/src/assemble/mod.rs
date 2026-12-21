@@ -551,6 +551,27 @@ pub async fn init() -> Board {
             },
             supply: desc::role_line!(lines, audio_supply),
             amp: desc::role_line!(lines, amp),
+            #[cfg(board_codec = "dsp")]
+            dsp_reset: desc::role_line!(lines, dsp_reset),
+            #[cfg(board_dsp_bus = "spi")]
+            dsp_spi: audio::DspSpi {
+                spi: esp_hal::spi::master::Spi::new(
+                    desc::periph!(p, dsp),
+                    esp_hal::spi::master::Config::default()
+                        .with_frequency(Rate::from_mhz(1))
+                        .with_mode(esp_hal::spi::Mode::_0),
+                )
+                .unwrap()
+                .with_sck(desc::pin!(p, dsp_sclk))
+                .with_mosi(desc::pin!(p, dsp_mosi))
+                .with_miso(desc::pin!(p, dsp_miso))
+                .into_async(),
+                cs: esp_hal::gpio::Output::new(
+                    desc::pin!(p, dsp_cs),
+                    esp_hal::gpio::Level::High,
+                    esp_hal::gpio::OutputConfig::default(),
+                ),
+            },
         },
         I2cDev(bus),
         lock,
