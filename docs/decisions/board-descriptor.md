@@ -48,17 +48,17 @@ The runtime:
   or an LED driver's channel its duty, any other line on/off. An AMOLED has none: `[station.screen] backlight = "panel"`
   is its own brightness (WRDISBV), sent between two frames.
 - A GT911's INT holds its `address`'s level through `up`, whose reset straps the address.
-- A supply a chip's I2C side answers behind (m5emu's `bus_power`) is switched on in `up` and
-  never off: the audio engine does not switch it with the codec.
+- A supply a chip's I2C side answers behind (m5emu's `bus_power`) is switched on in `up`,
+  never off: the audio engine leaves it.
 - The S3's console is USB-Serial-JTAG or UART0 (`[station] console`); the board's feature names
-  the chip with its log's port (`chip-esp32s3`, `chip-esp32s3-uart`), as esp-println builds one.
+  the chip with it (`chip-esp32s3`, `chip-esp32s3-uart`): esp-println builds one.
 - Keys: `[station.input] keys` names the ones the UI reads, as A, B, C (default: every key on
-  a SoC pin); a key to ground gets the pull-up. Keys on a resistor ladder (one pad, on ADC1)
-  are read every 20 ms: each is held while the pad is within halfway of its neighbours' volts. One `encoder` key is a knob (of two,
-  `[station.input] knob` names it): its detents are clicks of A and C, its push (the one key) B. `[station.power] off_key` drops the latch.
-  `pmic` as the last key is an M5PM1's power key: a click is that key, two switch the board off.
-  Keys of a keypad (a T-Keyboard on I2C: `keypad`, `cell`) are polled in its raw mode, a bit
-  per key held; they are read also beside a touch panel.
+  a SoC pin); a key to ground gets the pull-up. A resistor ladder's keys (one pad, on ADC1)
+  are read every 20 ms, each held while the pad is within halfway of its neighbours' volts.
+  An `encoder` key (of two, `[station.input] knob`'s) is a knob: detents click A and C, its
+  push (the one key) is B. `[station.power] off_key` drops the latch. `pmic` as the last key
+  is an M5PM1's power key: a click is that key, two switch the board off. A T-Keyboard's keys
+  (`keypad`, `cell`) are polled, also beside touch.
 - A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
   down to the lowest dirty one. A touch chip may have an I2C bus of its own; no other part shares it.
