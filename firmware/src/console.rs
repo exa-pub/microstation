@@ -8,19 +8,24 @@
 //!   (`grokvoice::turnlog`; for a call that got stuck)
 //! * `time` — the wall clock
 //! * `dim on|off` — the backlight's dimming
-//! * feature `console-probe` (bring-up builds and the emulator's WiFi test image, never
+//! * feature `console-probe` (bring-up builds and the emulator's test images, never
 //!   production): `tls HOST PORT` — open a verified TLS connection, send `HEAD /`, print the
-//!   status line; `tcp HOST PORT` — the same without TLS; `panic` — panic on purpose (crash
-//!   screen, backtrace, reboot)
+//!   status line; `tcp HOST PORT` — the same without TLS (the station binary); `panic` — panic
+//!   on purpose (crash screen, backtrace, reboot); `hang` — stop this core with its interrupts
+//!   masked (the watchdog's reset)
 //! * bench images (feature `bringup`): the commands of `crate::bench`, handed in by `main`
 //! * `fwupdate [status|check|apply|cancel|FILE]` — the firmware updater, as the owner (the
 //!   bot's `fwupdate` goes through its shell and may need a confirmation on the screen)
-#[cfg(feature = "console-probe")]
+#[cfg(all(feature = "console-probe", feature = "radio"))]
 use embedded_io_async::{Read, Write};
-#[cfg(feature = "console-probe")]
+#[cfg(all(feature = "console-probe", feature = "radio"))]
 use station::platform::{Connection, Endpoint, Net, Security};
 
-use crate::net::tls::EspNet;
+/// The network the probes use: the station binary's; the bring-up image has none.
+#[cfg(feature = "radio")]
+pub type EspNet = crate::net::tls::EspNet;
+#[cfg(not(feature = "radio"))]
+pub type EspNet = ();
 
 /// Reads lines from `rx` and runs them: `more` first (a bench image's commands: true when it
 /// took the line), then the console's own.
@@ -60,7 +65,7 @@ pub async fn run(
 }
 
 async fn exec(line: &str, net: &EspNet) {
-    #[cfg(not(feature = "console-probe"))]
+    #[cfg(not(all(feature = "console-probe", feature = "radio")))]
     let _ = net;
     let mut w = line.split_ascii_whitespace();
     match w.next() {
@@ -69,6 +74,14 @@ async fn exec(line: &str, net: &EspNet) {
         Some("time") => log::info!("console: unix {:?}", crate::platform::clock::now_unix()),
         #[cfg(feature = "console-probe")]
         Some("panic") => panic!("requested on the console"),
+        #[cfg(feature = "console-probe")]
+        Some("hang") => {
+            log::warn!("console: this core stops here");
+            // SAFETY: never released
+            let _ = unsafe { critical_section::acquire() };
+            #[allow(clippy::empty_loop)]
+            loop {}
+        }
         // the backlight's dimming (station::dim): `dim off` keeps the screen lit
         Some("dim") => {
             let on = w.next() != Some("off");
@@ -88,7 +101,7 @@ async fn exec(line: &str, net: &EspNet) {
             Some("dump") => crate::prof::dump(),
             _ => crate::prof::arm(),
         },
-        #[cfg(feature = "console-probe")]
+        #[cfg(all(feature = "console-probe", feature = "radio"))]
         Some(cmd @ ("tls" | "tcp")) => {
             let (Some(host), Some(port)) = (w.next(), w.next().and_then(|p| p.parse::<u16>().ok()))
             else {
@@ -173,10 +186,10 @@ async fn exec(line: &str, net: &EspNet) {
         }
         _ => log::info!(
             "console: commands: mem, time, dim on|off, fwupdate …{}",
-            if cfg!(feature = "console-probe") {
-                ", tls HOST PORT, tcp HOST PORT, panic"
-            } else {
-                ""
+            match (cfg!(feature = "console-probe"), cfg!(feature = "radio")) {
+                (true, true) => ", tls HOST PORT, tcp HOST PORT, panic, hang",
+                (true, false) => ", panic, hang",
+                _ => "",
             }
         ),
     }

@@ -5,7 +5,7 @@
 //!
 //! | Function | Modules (by cfg) |
 //! | --- | --- |
-//! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
+//! | SoC: heaps, PSRAM, the running slot | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
 //! | lines, power-up | `lines` (`board_lines_on`: PMIC, expander and LED driver lines; `board_pmic`; `board_i2c_aux`) |
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
 //! | screen | `display_dcs` (SPI, i80), `display_qspi`, `display_rgb`, `display_epd` (SSD16xx, SSD2683), `display_ssd1306`, `display_st7305`; a headless board's status light `display_light` (`board_display`, `board_light`) |
@@ -52,7 +52,13 @@ mod soc;
 #[cfg(board_soc = "esp32s3")]
 #[path = "soc_esp32s3.rs"]
 mod soc;
-pub use soc::{CHIP_ID, ConsoleRx, MMU_TABLE, early_init};
+pub use soc::{ConsoleRx, early_init, image_page};
+
+/// The chip id in the header of this board's application images: its descriptor's chip.
+pub const CHIP_ID: u16 = match fwupdate::image::chip_of_soc(CAPS.chip) {
+    Some(id) => id,
+    None => panic!("no application image id for this chip"),
+};
 
 pub mod lines;
 

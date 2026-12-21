@@ -21,16 +21,35 @@ pub const IMAGE_MAGIC: u8 = 0xE9;
 pub const IMAGE_HEADER_LEN: usize = 24;
 pub const CHIP_ESP32: u16 = 0x0000;
 pub const CHIP_ESP32S3: u16 = 0x0009;
+pub const CHIP_ESP32P4: u16 = 0x0012;
 /// The bootloader refuses images with more segments.
 pub const MAX_SEGMENTS: u8 = 16;
 
 /// The image header's chip id of a SoC, by the board descriptor's name (`[chip] soc`) or the
-/// caps' (`BoardCaps::chip`).
-pub fn chip_of_soc(soc: &str) -> Option<u16> {
-    match soc {
-        "esp32" | "ESP32" => Some(CHIP_ESP32),
-        "esp32s3" | "ESP32-S3" => Some(CHIP_ESP32S3),
-        _ => None,
+/// caps' (`BoardCaps::chip`). A `const fn`: the firmware's own id is the descriptor's.
+pub const fn chip_of_soc(soc: &str) -> Option<u16> {
+    const fn is(a: &str, b: &str) -> bool {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+    if is(soc, "esp32") || is(soc, "ESP32") {
+        Some(CHIP_ESP32)
+    } else if is(soc, "esp32s3") || is(soc, "ESP32-S3") {
+        Some(CHIP_ESP32S3)
+    } else if is(soc, "esp32p4") || is(soc, "ESP32-P4") {
+        Some(CHIP_ESP32P4)
+    } else {
+        None
     }
 }
 
@@ -195,6 +214,9 @@ mod tests {
     fn socs() {
         assert_eq!(chip_of_soc("esp32"), Some(CHIP_ESP32));
         assert_eq!(chip_of_soc("ESP32-S3"), Some(CHIP_ESP32S3));
+        assert_eq!(chip_of_soc("esp32p4"), Some(CHIP_ESP32P4));
+        assert_eq!(chip_of_soc("ESP32-P4"), Some(CHIP_ESP32P4));
+        assert_eq!(chip_of_soc("esp32s"), None);
         assert_eq!(chip_of_soc("toaster"), None);
     }
 }

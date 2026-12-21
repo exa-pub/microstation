@@ -5,6 +5,12 @@ use core::{
     sync::atomic::{AtomicBool, Ordering::SeqCst},
 };
 
+/// What turns the backtrace into source lines.
+#[cfg(target_arch = "xtensa")]
+const ADDR2LINE: &str = "xtensa-esp32-elf-addr2line -pfiaCe station-fw";
+#[cfg(target_arch = "riscv32")]
+const ADDR2LINE: &str = "riscv32-esp-elf-addr2line -pfiaCe station-bare";
+
 /// How long the crash screen stays before the reboot.
 const HOLD_MS: u32 = 8000;
 
@@ -61,13 +67,24 @@ fn panic(info: &PanicInfo) -> ! {
         }
         (0x3FF4_80A4 as *mut u32).write_volatile(0);
     }
+    // (the same registers in the P4's LP_WDT)
+    #[cfg(feature = "chip-esp32p4")]
+    unsafe {
+        (0x5011_6018 as *mut u32).write_volatile(0x50D8_3AA1);
+        if (0x5011_6000 as *const u32).read_volatile() & (1 << 31) != 0 {
+            let hold = 0x5011_6004 as *mut u32;
+            hold.write_volatile(hold.read_volatile().saturating_mul(2));
+            (0x5011_6014 as *mut u32).write_volatile(1 << 31);
+        }
+        (0x5011_6018 as *mut u32).write_volatile(0);
+    }
     esp_println::println!();
     esp_println::println!("====================== PANIC ======================");
     // The image is built without panic locations (`-Zlocation-detail=none`, .cargo/config.toml:
     // they cost 117 KB of flash): the report is the message and the backtrace. The addresses
     // become functions and source lines with
     //   xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDRESS...
-    // on the ELF of this build. A location is shown when a build does carry one.
+    // on the ELF of this build (riscv32-esp-elf-addr2line and station-bare on the P4). A location is shown when a build does carry one.
     let location = info.location().filter(|l| l.line() != 0);
     match location {
         Some(l) => esp_println::println!("{} at {}:{}", info.message(), l.file(), l.line()),
@@ -95,9 +112,7 @@ fn panic(info: &PanicInfo) -> ! {
         crate::mem::external_free(),
         esp_hal::system::Cpu::current()
     );
-    esp_println::println!(
-        "decode the backtrace: xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDRESS..."
-    );
+    esp_println::println!("decode the backtrace: {ADDR2LINE} ADDRESS...");
     crate::assemble::crash_screen("Station crashed", msg.as_str());
     esp_println::println!("rebooting in {} ms", HOLD_MS);
     esp_hal::delay::Delay::new().delay_millis(HOLD_MS);

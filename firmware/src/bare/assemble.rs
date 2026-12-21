@@ -1,8 +1,11 @@
-//! The bring-up image's board: the descriptor's constants (`build.rs`), the SoC, its heaps
-//! and the RTOS. No buses or drivers yet: the image runs without screen, audio and network.
+//! The bring-up image's board: the descriptor's constants (`build.rs`), the SoC, its heaps,
+//! the RTOS, the console and the watchdog. No buses or drivers yet: the image runs without
+//! screen, audio and network.
 use esp_hal::{
     clock::CpuClock,
     peripherals::{CPU_CTRL, FLASH, FROM_CPU_INTR1},
+    rtc_cntl::Rtc as Watchdog,
+    uart::{Config as UartConfig, UartRx},
     psram::{Psram, PsramConfig},
     timer::timg::TimerGroup,
 };
@@ -14,6 +17,34 @@ pub mod desc {
     include!(concat!(env!("OUT_DIR"), "/board.rs"));
 }
 pub use desc::CAPS;
+
+/// The chip id in the header of this board's application images: its descriptor's chip.
+pub const CHIP_ID: u16 = match fwupdate::image::chip_of_soc(CAPS.chip) {
+    Some(id) => id,
+    None => panic!("no application image id for this chip"),
+};
+
+/// The debug console's receiver (`[station] console = "uart"`).
+pub type ConsoleRx = UartRx<'static, esp_hal::Async>;
+
+/// The flash offset of the page the bootloader mapped this image's first segment from (the
+/// application descriptor's): which slot it was started from. The P4's flash MMU is read
+/// through MSPI0's item registers (`SPI_MEM_C_MMU_ITEM_INDEX` / `_CONTENT`); an entry holds
+/// the flash page in its low bits, bit 12 = valid.
+pub fn image_page() -> u32 {
+    const INDEX: *mut u32 = 0x5008_C380 as *mut u32;
+    const CONTENT: *const u32 = 0x5008_C37C as *const u32;
+    const FLASH_WINDOW: usize = 0x4000_0000;
+    let entry = (&raw const crate::ESP_APP_DESC as usize - FLASH_WINDOW) >> 16;
+    // SAFETY: the bootloader set the MMU up; nothing else uses its item registers yet
+    unsafe {
+        INDEX.write_volatile(entry as u32);
+        (CONTENT.read_volatile() & 0x7ff) << 16
+    }
+}
+
+/// No screen: the panic handler has nothing to draw on.
+pub fn crash_screen(_title: &str, _text: &str) {}
 
 /// The descriptor's power lines (`desc` names their types), as the station binary has them.
 #[allow(dead_code, unused_imports)]
@@ -47,6 +78,8 @@ pub struct Board {
     pub flash: FLASH<'static>,
     pub cpu_ctrl: CPU_CTRL<'static>,
     pub sw_int1: FROM_CPU_INTR1<'static>,
+    pub console: ConsoleRx,
+    pub wdt: Watchdog<'static>,
     /// Bytes of PSRAM mapped.
     pub psram_bytes: usize,
 }
@@ -65,7 +98,13 @@ pub fn init() -> Board {
 
     let timg0 = TimerGroup::new(p.TIMG0);
     esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    let console = UartRx::new(desc::periph!(p, uart), UartConfig::default())
+        .unwrap()
+        .with_rx(desc::pin!(p, uart_rx))
+        .into_async();
     Board {
+        console,
+        wdt: Watchdog::new(p.RTC_TIMER),
         flash: p.FLASH,
         cpu_ctrl: p.CPU_CTRL,
         sw_int1: p.FROM_CPU_INTR1,
