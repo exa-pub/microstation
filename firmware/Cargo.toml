@@ -287,6 +287,14 @@ board-muse-radio = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
 board-t-deck = ["chip-esp32s3", "audiokit/ram-hot"]
 # Freenove Media Kit 1.14" (ESP32-S3): compact, BOOT alone, the log on UART0. Emulator-verified only.
 board-freenove-1in14 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+# Alientek ATK-DNESP32S3 (ESP32-S3): compact, ES8388, keys on an XL9555. Emulator-verified only.
+board-atk-dnesp32s3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Freenove Media Kit 3.5" (ESP32-S3): compact, BOOT alone, an I2S microphone and DAC, the log on UART0. Emulator-verified only.
+board-freenove-3in5 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+# LILYGO T-CameraPlus-S3 V1.0-V1.1 (ESP32-S3): quad PSRAM, an I2S microphone and amplifier. Emulator-verified only.
+board-t-cameraplus-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Labplus Ledong V2 (ESP32-S3): compact, quad PSRAM, ES8388. Emulator-verified only.
+board-ledong-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.

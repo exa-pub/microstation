@@ -98,10 +98,9 @@ up = [
   { line = "xmos_reset", on = false },
 ]
 
-# No screen. The ring's 24 LEDs are more than one RMT channel holds: the LED on GPIO45 is the
-# status light.
+# No screen: the ring of 24 WS2812s is the status light.
 [station.light]
-line = "led"
+strip = "ring"
 
 # The action key talks.
 [station.input]

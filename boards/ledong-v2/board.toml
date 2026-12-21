@@ -1,0 +1,108 @@
+# Labplus Ledong V2 (ESP32-S3 with 8 MB quad PSRAM, JD9853 320 x 172, ES8388, an STM8 co-processor,
+# keys A and B, an RGB LED). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `ledong-v2` (`m5emu --wiring`; from xiaozhi-esp32 `main/boards/labplus/ledong-v2`: the mPython
+# V3's core, pins and glass; X and Y swapped, mirrored in both axes, 34 rows of offset, not
+# inverted). Emulator-verified only. Not driven: the STM8 (motors, battery, the panel's reset:
+# xiaozhi asks for it with a byte 04h; m5emu's panel is out of reset from power-on, the board's
+# is unchecked), the camera, the sensors, the touch pads, the buzzer, the RGB LED.
+
+[board]
+vendor = "Labplus"
+title = "Labplus Ledong V2"
+m5emu = "ledong-v2"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "quad"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 44, scl = 43 },
+  { id = "spi", kind = "spi", sclk = 36, mosi = 37 },
+  { id = "i2s", kind = "i2s", mclk = 39, bclk = 41, ws = 42, dout = 38, din = 40 },
+]
+key = [
+  { id = "a", pin = 0 },
+  { id = "b", pin = 46 },
+]
+strip = [
+  { id = "rgb", pin = 16, leds = 1 },
+]
+
+# the amplifier has no enable
+[[wiring.part]]
+id = "codec"
+chip = "es8388"
+variant = "out1"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 40
+dout = 38
+
+[[wiring.part]]
+id = "mcu"
+chip = "stm8"
+bus = "i2c"
+address = 0x11
+
+# no chip select: alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "jd9853"
+bus = "spi"
+dc = 35
+backlight = 34
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "ledong-v2"
+name = "Labplus Ledong V2"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# the 172 x 320 glass mounted landscape, half a turn
+[station.screen]
+part = "lcd"
+pixels = [320, 172]
+color = "rgb565"
+refresh = "fast"
+offset = [0, 34]
+swap_xy = true
+mirror_x = true
+mirror_y = true
+
+# A: next; B: select
+[station.input]
+keys = ["a", "b"]
+
+# No reference: calls take turns.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "codec"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions. The microphone's gain is the left PGA (at most 24 dB); the DAC
+# as on the e-paper board. The levels are yunliao-s3's (not measured).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 140
