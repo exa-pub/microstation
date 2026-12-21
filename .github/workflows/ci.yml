@@ -149,9 +149,13 @@ jobs:
   # time (tests/host.py shard), the WiFi and installer pages' tests and the documentation check
   # (part 1). Compiling is most of the time: sccache keeps every crate's compiled output, keyed by
   # its inputs, in a local directory that each part carries from run to run as one Actions cache
-  # archive (one download instead of a request per object), saved also after a failed run.
+  # archive (one download instead of a request per object). Pushes to main save it (also after a
+  # failed run) and drop the part's older archive: one per part, which every run restores.
   test:
     needs: version
+    permissions:
+      contents: read
+      actions: write # (main: the part's older compiler cache is deleted)
     strategy:
       fail-fast: false
       matrix:
@@ -208,10 +212,24 @@ jobs:
         run: sccache --show-stats
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always()
+        if: always() && github.event_name == 'push'
         with:
           path: /home/runner/.cache/sccache
           key: sccache-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Older compiler caches
+        if: always() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PART: sccache-${{ strategy.job-index }}-
+          KEY: sccache-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          # (only once this run's archive is there)
+          [ -n "$(gh cache list --key "$KEY" --json key --jq '.[].key')" ] || exit 0
+          gh cache list --key "$PART" --limit 100 --json id,key --jq ".[] | select(.key != \"$KEY\") | .id" \
+            | xargs -r -n 1 gh cache delete
 
   # The boards that get release files: those verified on hardware (`verified` in their
   # descriptor), at the commit being built.
