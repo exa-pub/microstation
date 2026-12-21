@@ -17,7 +17,9 @@
   runs that board and the representatives.
 - **Representatives:** one per SoC, audio topology and display class: Core2 v1.3 and v1.1,
   e-paper, BOX-3, Touch-LCD-1.83, MagiClick 2.5 (compact), Touch-LCD-1.85C (round, QSPI),
-  SenseCAP Watcher (knob). A new UI profile or SoC adds its pilot.
+  SenseCAP Watcher (knob), Bread Compact S3 LCD (I2S microphone and amplifier), T-Circle-S3
+  V1.1 (PDM microphone), Yunliao S3 (ES8388). A new UI profile, audio topology or SoC adds its
+  pilot.
 - **Per board:** a production link (with the OTA slot check) and a bring-up link; the P4 only
   its bare bring-up image.
 

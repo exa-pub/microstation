@@ -1373,6 +1373,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "es8388"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "es8389"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "esp-alloc"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3479,6 +3495,8 @@ dependencies = [
  "es7210",
  "es7243e",
  "es8311",
+ "es8388",
+ "es8389",
  "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
