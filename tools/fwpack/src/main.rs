@@ -15,7 +15,7 @@ const USAGE: &str = "\
 fwpack: firmware packages for the station's over-the-air update
 
 usage:
-  fwpack pack --image APP.bin --board BOARD [--version X.Y.Z] [options] [-o OUT.gbfw]
+  fwpack pack --image APP.bin --board BOARD --chip SOC [--version X.Y.Z] [options] [-o OUT.gbfw]
       --image FILE       application image as the bootloader expects it in a slot
                          (espflash save-image --chip esp32 ELF APP.bin; not the merged image)
       --board ID         board id: core2-v13, epaper-1in54-v2
@@ -25,11 +25,12 @@ usage:
       --force-version    pack although --version differs from the image's own (tests only)
       --min-from X.Y.Z   the package may only be installed over this version or newer
       --build TEXT       build tag shown to the user (default: the version; 32 characters)
-      --chip NAME        esp32 | esp32s3 | 0xNNNN, for a board id fwpack does not know
+      --chip SOC         the board's chip: esp32 | esp32s3 (its descriptor's [chip] soc) | 0xNNNN;
+                         the image must be for it
       --allow-invalid-image   pack an image that fails validation (for tests only)
       -o FILE            output (default: BOARD-VERSION.gbfw in the current directory)
 
-  fwpack verify PACKAGE [--board ID]
+  fwpack verify PACKAGE [--board ID] [--chip SOC]
       check header, SHA-256 and the image inside; print what the package contains
 
   fwpack manifest [options] -o manifest.json PACKAGE...
@@ -139,6 +140,15 @@ fn version(text: &str) -> Result<Version, Fail> {
     }
 }
 
+/// `--chip`: the board's SoC as its descriptor names it (`[chip] soc`), or a chip id.
+fn chip_arg(text: &str) -> Result<u16, Fail> {
+    if let Some(id) = image::chip_of_soc(text) {
+        return Ok(id);
+    }
+    u16::from_str_radix(text.trim_start_matches("0x"), 16)
+        .or_else(|_| fail("--chip: esp32, esp32s3 or 0xNNNN"))
+}
+
 fn chip_name(id: u16) -> String {
     match id {
         image::CHIP_ESP32 => "ESP32".into(),
@@ -177,20 +187,7 @@ fn pack(args: &[String]) -> Result<(), Fail> {
             "\"{board_name}\" is not a board id (1..16 of a-z 0-9 - _)"
         ));
     };
-    let chip = match (a.get("--chip"), image::chip_of_board(board_name)) {
-        (Some("esp32"), _) => image::CHIP_ESP32,
-        (Some("esp32s3"), _) => image::CHIP_ESP32S3,
-        (Some(hex), _) => match u16::from_str_radix(hex.trim_start_matches("0x"), 16) {
-            Ok(id) => id,
-            Err(_) => return fail("--chip: esp32, esp32s3 or 0xNNNN"),
-        },
-        (None, Some(id)) => id,
-        (None, None) => {
-            return fail(format!(
-                "board \"{board_name}\" is not known to fwpack: give --chip"
-            ));
-        }
-    };
+    let chip = chip_arg(a.need("--chip")?)?;
     let path = a.need("--image")?;
     let mut data = std::fs::read(path).map_err(|e| Fail(format!("{path}: {e}")))?;
     match image::validate(&data) {
@@ -324,7 +321,7 @@ fn load_package(path: &str) -> Result<Package, Fail> {
 }
 
 fn verify(args: &[String]) -> Result<(), Fail> {
-    let a = parse_args(args, &["--board"], &[])?;
+    let a = parse_args(args, &["--board", "--chip"], &[])?;
     let [path] = a.positional.as_slice() else {
         return fail("verify takes one package file");
     };
@@ -367,7 +364,7 @@ fn verify(args: &[String]) -> Result<(), Fail> {
             h.version
         ));
     }
-    if let Some(chip) = image::chip_of_board(h.board.as_str())
+    if let Some(chip) = a.get("--chip").map(chip_arg).transpose()?
         && chip != info.chip_id
     {
         return fail(format!(
