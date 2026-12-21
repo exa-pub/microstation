@@ -164,6 +164,16 @@ jobs:
           BRINGUP_HIT: ${{ steps.bringup.outputs.cache-hit }}
         run: tools/ci/boards.sh link
 
+      # the ESP32-P4's WiFi: an ESP32-C6 that runs the ESP-Hosted slave LILYGO publishes (2.12.3)
+      - name: Co-processor firmware
+        if: ${{ !cancelled() && matrix.smoke != '' && matrix.soc == 'esp32p4' }}
+        run: |
+          set -euo pipefail
+          mkdir -p .target/coprocessor
+          curl -fsSL --retry 3 -o .target/coprocessor/esp32c6.bin \
+            https://github.com/Xinyuan-LilyGO/lilygobox-espidf/releases/download/v1.2.3/lilygobox-esp32c6-v0.0-v2.12.3-merged.bin
+          echo "57fb270d5e5554fd8adf7a408e59fb2215b1ca5adea8485bb7c5f4b5d877b82b  .target/coprocessor/esp32c6.bin" | sha256sum -c -
+
       - name: Smoke test in m5emu
         if: ${{ !cancelled() && matrix.smoke != '' }}
         env:

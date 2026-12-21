@@ -1,0 +1,19 @@
+diff --git a/crates/core/esp-periph/src/sdio_slave.rs b/crates/core/esp-periph/src/sdio_slave.rs
+index 6b82994..3164962 100644
+--- a/crates/core/esp-periph/src/sdio_slave.rs
++++ b/crates/core/esp-periph/src/sdio_slave.rs
+@@ -363,8 +363,12 @@ impl SdioSlave {
+         self.sent_total = 0;
+     }
+ 
+-    /// Whether `service` has work: a send link was started, or `pump` has data to move.
+-    pub fn needs_service(&self) -> bool { self.send_start || self.busy() }
++    /// Whether `service` has work: a send link was started, `pump` has data to move, or a
++    /// receive link that had run out was restarted. The restart takes effect at once, as the
++    /// hardware reads the next pointer of its last descriptor then: the driver may give that
++    /// descriptor back right after, and its next pointer is cleared when it goes to the tail
++    /// (ESP-Hosted 3.0's slave keeps two receive buffers and recycles both).
++    pub fn needs_service(&self) -> bool { self.send_start || self.busy() || (self.rx_resume && self.rx_cur.is_none()) }
+ 
+     /// Run what register writes started and move data, with memory. True if an interrupt may
+     /// have changed.

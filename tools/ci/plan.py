@@ -12,11 +12,11 @@ from `git diff HEAD^1 HEAD` (the merge commit CI checks out):
 - `boards/<id>/`: that board; board features only in firmware/Cargo.toml: those boards;
 - a driver crate the firmware links: the boards with a part it drives (DRIVER_CHIPS), or every
   board if none names it (shared helpers);
-- `firmware/src/assemble/soc_<soc>.rs`, `firmware/src/bare/`: that SoC's boards;
+- `firmware/src/assemble/soc_<soc>.rs`: that SoC's boards;
 - any other input of the firmware build (firmware/, the crates it links, the board generator),
   the smoke test, the CI itself: every board;
 - anything else (docs, host tools, web pages): the representatives only.
-Scope `all`: every board. Each board links its production image (if it has one and gets no
+Scope `all`: every board. Each board links its production image (unless it gets
 release files: the release job builds those) and its bring-up image; `--smoke` runs
 tests/boards.py on each; `--save`: the first shard of each SoC saves the dependency caches.
 """
@@ -27,9 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3", "touch-lcd-1in83",
                    "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher", "bread-s3-lcd", "t-circle-s3-v11",
                    "yunliao-s3", "bread-s3-oled64", "s3-audio-board", "doit-aibox",
-                   "cores3", "lcd-ev-board", "atk-s3-box", "voice-pe"]
-# chips without the station's radio: the bring-up image (`station-bare`) only
-BARE_SOCS = {"esp32p4"}
+                   "cores3", "lcd-ev-board", "atk-s3-box", "voice-pe", "p4-func-ev-v16"]
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
 # (tools/boarddesc: dcs_table, touch_driver, line_host)
 DRIVER_CHIPS = {
@@ -68,16 +66,12 @@ def load_boards():
         boards[id] = {
             "soc": soc,
             "verified": d["board"].get("verified"),
-            # a production image: the station's chip (a screen it drives, or a headless board's light)
-            "production": soc not in BARE_SOCS,
             # (a status light's strip is driven by ws2812)
             "chips": {p.get("chip") for p in d.get("wiring", {}).get("part", []) if p.get("chip")}
             | ({"ws2812"} if "strip" in d.get("station", {}).get("light", {}) else set()),
         }
-    for id, b in boards.items():
+    for b in boards.values():
         b["release"] = b["verified"] == "hardware"
-        if b["release"] and not b["production"]:
-            sys.exit(f"plan.py: {id} is verified on hardware but has no production image")
     return boards
 
 
@@ -145,8 +139,6 @@ def touched(boards):
                 add(every, f)
         elif m := re.fullmatch(r"firmware/src/assemble/soc_(\w+)\.rs", f):
             add(of_soc(m.group(1)), f)
-        elif f.startswith("firmware/src/bare/"):
-            add([id for id, b in boards.items() if b["soc"] in BARE_SOCS], "firmware/src/bare/")
         elif parts[0] == "firmware" or parts[:2] in (["tools", "ci"], [".github", "workflows"]) \
                 or f == "tests/boards.py":
             add(every, f)
@@ -174,7 +166,7 @@ def shards(boards, scope, smoke, save):
     else:
         why = {}
     # (link count per board: production unless the release job builds it, and bring-up)
-    links = {id: 1 + (boards[id]["production"] and not boards[id]["release"]) for id in why}
+    links = {id: 1 + (not boards[id]["release"]) for id in why}
     per = max(LINKS_PER_SHARD, math.ceil(sum(links.values()) / MAX_SHARDS))
     matrix = []
     for soc in sorted({boards[id]["soc"] for id in why}):

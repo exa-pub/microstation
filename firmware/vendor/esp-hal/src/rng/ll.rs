@@ -1,5 +1,6 @@
 use esp_sync::NonReentrantMutex;
 
+#[cfg_attr(esp32p4, allow(unused_imports))]
 use crate::{peripherals::RNG, soc::clocks};
 
 // TODO: find a better place for these
@@ -63,6 +64,11 @@ fn read_one(wait_cycles: usize) -> u32 {
                 *last_wait_start = now;
 
                 cfg_select! {
+                    // (v3 silicon's TRNG block, as ESP-IDF and esp-hal 1.3.0 read it: the
+                    // LP_SYS register is v1's)
+                    esp32p4 => Some(unsafe {
+                        ((crate::soc::trng::LP_TRNG + 4) as *const u32).read_volatile()
+                    }),
                     rng_is_lp_sys => Some(RNG::regs().rng_data().read().bits()),
                     esp32s31 => Some(RNG::regs().crc_sync_data().read().bits()),
                     _ => Some(RNG::regs().data().read().bits()),

@@ -127,7 +127,7 @@ async fn exec(line: &str, net: &EspNet) {
             {
                 Ok(mut conn) => {
                     let open_ms = t0.elapsed().as_millis();
-                    let frames = esp_radio::wifi::sta_rx_held();
+                    let frames = netrun::radio::sta_rx_held();
                     // (signed: other tasks may free memory meanwhile)
                     let used = |before: usize, now: usize| before as i64 - now as i64;
                     let (used_i, used_e) = (
@@ -165,7 +165,7 @@ async fn exec(line: &str, net: &EspNet) {
                         }
                     }
                     let own_i = used(free_i, crate::mem::internal_free());
-                    let frames_after = esp_radio::wifi::sta_rx_held();
+                    let frames_after = netrun::radio::sta_rx_held();
                     conn.close().await;
                     match r {
                         Ok(n) => {

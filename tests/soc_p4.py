@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The ESP32-P4's SoC parts in m5emu, on its bring-up image (`station-bare`, with the
-console's `console-probe` commands) on the P4X Function-EV board:
+"""The ESP32-P4's SoC parts in m5emu, on the station's image with the console's probes
+(`console-probe`) on the P4X Function-EV board, without its WiFi co-processor (tests/cloud_p4.py
+runs it with one):
 
 1. crash record: `panic` prints the message and a backtrace, then reboots; `hang` stops the
    PRO core, the watchdog resets the chip and the next boot says so;
@@ -13,8 +14,8 @@ console's `console-probe` commands) on the P4X Function-EV board:
     python3 tests/soc_p4.py              # build both images, then run
     python3 tests/soc_p4.py --no-build   # the images built last time
 
-Builds in .target/soc-p4/ (the firmware in its own target directory, fwpack and vfs's
-`mkflash` for the host). Needs m5emu with tools/ci/m5emu-p4-rng.patch (the P4's random number
+Builds in .target/soc-p4/ (the firmware in the P4's target directory of tests/boards.py,
+fwpack and vfs's `mkflash` for the host). Needs m5emu with tools/ci/m5emu-p4-rng.patch (the P4's random number
 register; `tools/ci/m5emu.sh DIR` builds that m5emu) and the RISC-V GCC (CONTRIBUTING.md). Evidence: tests/evidence/soc_p4/.
 """
 import os, re, subprocess, sys
@@ -29,10 +30,13 @@ EVIDENCE = os.path.join(ROOT, "tests", "evidence", "soc_p4")
 VERSIONS = ("0.7.90", "0.7.91")      # what runs, what the update brings
 STORAGE = (0x850000, 0x7B0000)       # firmware/partitions.csv
 HOST = os.path.join(OUT, "host")
+FW = os.path.join(ROOT, ".target", "boards", "fw-esp32p4")
 
 
 def build():
-    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(OUT, "fw"))
+    os.makedirs(OUT, exist_ok=True)
+    env = dict(os.environ)
+    env.setdefault("CARGO_TARGET_DIR", FW)
     for v in VERSIONS:
         env.update(STATION_FW_VERSION=v, OUT=os.path.join(OUT, f"{v}.bin"))
         subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), BOARD, "--features", "console-probe"],
@@ -59,7 +63,7 @@ def emulate(name, seconds, script, extra=()):
     path = os.path.join(EVIDENCE, f"{name}.script")
     with open(path, "w") as f:
         f.write("".join(f"{t} uart0 {line}\n" for t, line in script))
-    elf = os.path.join(OUT, "fw", "riscv32imafc-unknown-none-elf", "release", "station-bare")
+    elf = os.path.join(os.environ.get("CARGO_TARGET_DIR", FW), "riscv32imafc-unknown-none-elf", "release", "station-fw")
     cmd = [m5emu.m5emu_path(), "--device", m5emu.board(BOARD)["board"]["m5emu"], "--no-web", "--no-wifi", "--no-internet",
            "--fast", "--seconds", str(seconds), "--seed", "1", "--epoch", "1800000000", "--script", path, "--elf", elf,
            os.path.join(OUT, f"{VERSIONS[0]}.bin"), *extra]

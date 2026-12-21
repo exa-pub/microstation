@@ -13,10 +13,9 @@ use core::{cell::RefCell, future::poll_fn, net::Ipv4Addr, task::Poll};
 
 use critical_section::Mutex;
 use embassy_futures::select::{Either, select};
-use embassy_net_driver::{Driver, LinkState};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, waitqueue::WakerRegistration};
 use embassy_time::{Duration, Instant, Timer};
-use esp_radio::wifi::{self as radio, RxFrame};
+use crate::radio::{self, RxFrame};
 use nettcp::{
     Neighbors,
     dhcp::{self, Lease},
@@ -307,7 +306,7 @@ pub async fn run(mut iface: radio::Interface) -> ! {
         let ev = select(
             Timer::at(at),
             poll_fn(|cx| {
-                let link = Driver::link_state(&mut iface, cx) == LinkState::Up;
+                let link = radio::link_up(&mut iface, cx);
                 if link != up {
                     return Poll::Ready(Some(link));
                 }

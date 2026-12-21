@@ -3,6 +3,8 @@ crate::unstable_module! {
 }
 
 pub(crate) mod cpu_control;
+// (backported from esp-hal 1.3.0: the SAR ADC as the RNG's entropy source)
+pub(crate) mod trng;
 pub(crate) mod regi2c;
 
 pub(crate) use esp32p4 as pac;

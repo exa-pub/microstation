@@ -1,7 +1,8 @@
-//! WiFi station on esp-radio behind `station::platform::Wifi` (the address: `netrun::ip`).
+//! The WiFi station behind `station::platform::Wifi` (the address: `netrun::ip`).
 //!
-//! A driver task owns the `WifiController`; the `EspWifi` handle the app task holds sends it
-//! commands and receives events. Every `connect` / `disconnect` starts a new *epoch*: results
+//! A driver task owns the radio ([`Radio`]: esp-radio's controller, [`esp`], or the ESP32-C6
+//! behind ESP-Hosted, [`hosted`]); the `EspWifi` handle the app task holds sends it commands
+//! and receives events. Every `connect` / `disconnect` starts a new *epoch*: results
 //! that belong to an older one are dropped, which gives the trait's guarantees (no
 //! `ConnectFailed` after an abort, no `Disconnected` after a requested disconnect or a switch).
 use alloc::{string::String, vec::Vec};
@@ -16,15 +17,89 @@ use embassy_sync::{
     channel::Channel,
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use esp_radio::wifi::{
-    AuthenticationMethod, AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason,
-    PowerSaveMode, WifiController,
-    scan::ScanConfig,
-    sta::{ScanMethod, StationConfig},
-};
 use station::platform::{
     Credentials, LinkError, LinkInfo, LinkStatus, ScanEntry, Wifi, WifiAuth, WifiError, WifiEvent,
 };
+
+#[cfg(feature = "wifi-radio")]
+pub mod esp;
+#[cfg(feature = "wifi-hosted")]
+pub mod hosted;
+
+/// What the driver task needs of the radio.
+pub trait Radio {
+    /// An access point's security, as a scan saw it.
+    type Auth: Copy;
+    /// Why an association ended or failed.
+    type Reason: Copy + core::fmt::Debug;
+    /// The access points around (at most 32).
+    async fn scan(&mut self) -> Result<Vec<Ap<Self::Auth>>, ()>;
+    /// The network to join next.
+    async fn configure(&mut self, t: &Target<'_, Self::Auth>) -> Result<(), Rejected>;
+    /// Associate with the configured network.
+    async fn connect(&mut self) -> Result<Assoc, Option<Self::Reason>>;
+    /// Waits until the association ends; `None`: the driver could not say why.
+    async fn wait_for_disconnect(&mut self) -> Option<Self::Reason>;
+    async fn disconnect(&mut self);
+    fn is_connected(&self) -> bool;
+    /// The signal of the access point joined, in dBm.
+    async fn rssi(&mut self) -> Option<i32>;
+    async fn set_power_saving(&mut self, on: bool) -> Result<(), ()>;
+    /// What the station hears of a lost or refused association.
+    fn link_error(reason: Self::Reason, secured: bool) -> LinkError;
+    /// The access point was not found (on the channel it was asked on).
+    fn not_found(reason: Self::Reason) -> bool;
+    fn auth(a: Option<Self::Auth>) -> WifiAuth;
+}
+
+/// An access point a scan saw.
+pub struct Ap<A> {
+    pub ssid: String,
+    pub auth: Option<A>,
+    pub bssid: [u8; 6],
+    pub rssi: i8,
+    pub channel: u8,
+}
+
+/// The network to join: its name and key, the security the last scan saw for it, and where.
+#[derive(Clone)]
+pub struct Target<'a, A> {
+    pub ssid: &'a str,
+    pub password: &'a [u8],
+    // (the C6 reads the security from the beacon itself)
+    #[cfg_attr(feature = "wifi-hosted", allow(dead_code))]
+    pub auth: Option<A>,
+    pub bssid: Option<[u8; 6]>,
+    /// The access point's channel, if known.
+    pub channel: Option<u8>,
+    pub scan: Scan,
+}
+
+/// How the radio looks for the access point before it joins.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scan {
+    /// The driver's default.
+    Default,
+    /// The first one found (on its channel, if one is given).
+    Fast,
+    /// Every channel scanned first, the strongest taken.
+    AllChannels,
+}
+
+/// Why [`Radio::configure`] refused.
+#[derive(Debug)]
+pub enum Rejected {
+    /// The name or the key cannot be given to the driver (too long).
+    Credentials,
+    /// The driver refused the configuration.
+    Driver,
+}
+
+/// An association.
+pub struct Assoc {
+    pub bssid: [u8; 6],
+    pub channel: u8,
+}
 
 type Cs = CriticalSectionRawMutex;
 
@@ -117,67 +192,21 @@ impl Wifi for EspWifi {
     }
 }
 
-fn link_error(reason: DisconnectReason, secured: bool) -> LinkError {
-    use DisconnectReason as R;
-    match reason {
-        // what a wrong pre-shared key looks like: the 4-way handshake never completes
-        R::FourWayHandshakeTimeout
-        | R::HandshakeTimeout
-        | R::MicFailure
-        | R::AuthenticationFailed
-        | R::_802_1xAuthenticationFailed
-            if secured =>
-        {
-            LinkError::AuthFailed
-        }
-        // Not a verdict on the password: an access point that still holds the association
-        // from before a reset answers the first attempt like this (seen on the first board
-        // after every reset). The next attempt goes through.
-        R::AuthenticationExpired => LinkError::Timeout,
-        R::NoAccessPointFound
-        | R::NoAccessPointFoundWithCompatibleSecurity
-        | R::NoAccessPointFoundInAuthmodeThreshold
-        | R::NoAccessPointFoundInRssiThreshold => LinkError::NotFound,
-        R::BeaconTimeout | R::DisassociatedDueToInactivity => LinkError::Lost,
-        R::AssociationFailed
-        | R::ConnectionFailed
-        | R::Timeout
-        | R::AssociationComebackTimeTooLong => LinkError::Timeout,
-        R::AssociationLeave | R::AuthenticationLeave => LinkError::Lost,
-        _ => LinkError::Other(0),
-    }
-}
-
-fn auth_of(m: Option<AuthenticationMethod>) -> WifiAuth {
-    use AuthenticationMethod as A;
-    match m {
-        None | Some(A::None) | Some(A::Owe) => WifiAuth::Open,
-        Some(A::Wep) => WifiAuth::Wep,
-        Some(A::Wpa2Enterprise) | Some(A::Wpa3EntSuiteB192Bit) => WifiAuth::Enterprise,
-        Some(_) => WifiAuth::Psk,
-    }
-}
-
 /// What a scan saw of the access points: their network's name, security, address and signal.
-type Seen = Vec<(String, Option<AuthenticationMethod>, [u8; 6], i8)>;
+type Seen<A> = Vec<(String, Option<A>, [u8; 6], i8)>;
 
-fn remember(seen: &mut Seen, aps: &[esp_radio::wifi::ap::AccessPointInfo]) {
+fn remember<A: Copy>(seen: &mut Seen<A>, aps: &[Ap<A>]) {
     seen.clear();
     for ap in aps {
-        seen.push((
-            String::from(ap.ssid.as_str()),
-            ap.auth_method,
-            ap.bssid,
-            ap.signal_strength,
-        ));
+        seen.push((ap.ssid.clone(), ap.auth, ap.bssid, ap.rssi));
     }
 }
 
 /// The driver task. Runs on the core the controller was created on.
-pub async fn run(mut controller: WifiController<'static>) -> ! {
+pub async fn run<R: Radio>(mut controller: R) -> ! {
     // the access points seen by the last scan: their security, to pick the right key
     // handshake, and who they are and how strong, to pick the one to join
-    let mut seen: Seen = Vec::new();
+    let mut seen: Seen<R::Auth> = Vec::new();
     let mut connected: Option<u32> = None;
     let mut next: Option<Cmd> = None;
     // Access points that did not give a connection (see `Connect`).
@@ -193,7 +222,7 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                 Some(epoch) => {
                     match select3(
                         CMD.receive(),
-                        controller.wait_for_disconnect_async(),
+                        controller.wait_for_disconnect(),
                         Timer::after(Duration::from_secs(5)),
                     )
                     .await
@@ -202,11 +231,11 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                         Either3::Second(r) => {
                             connected = None;
                             let e = match r {
-                                Ok(info) => {
-                                    log::info!("wifi: disconnected, reason {:?}", info.reason);
-                                    link_error(info.reason, false)
+                                Some(reason) => {
+                                    log::info!("wifi: disconnected, reason {reason:?}");
+                                    R::link_error(reason, false)
                                 }
-                                Err(_) => LinkError::Lost,
+                                None => LinkError::Lost,
                             };
                             set_link(LinkStatus::Down);
                             EVT.send((epoch, WifiEvent::Disconnected(e))).await;
@@ -214,7 +243,7 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                         }
                         Either3::Third(()) => {
                             // keep the signal strength fresh for the status bar
-                            if let Ok(rssi) = controller.rssi() {
+                            if let Some(rssi) = controller.rssi().await {
                                 LINK.lock(|l| {
                                     if let LinkStatus::Up(i) = &mut *l.borrow_mut() {
                                         i.rssi = rssi.clamp(-127, 0) as i8;
@@ -230,9 +259,7 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
         match cmd {
             Cmd::Scan => {
                 let t0 = Instant::now();
-                let r = controller
-                    .scan_async(&ScanConfig::default().with_max(32))
-                    .await;
+                let r = controller.scan().await;
                 let ev = match r {
                     Ok(aps) => {
                         log::info!(
@@ -243,19 +270,18 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                         remember(&mut seen, &aps);
                         let mut out = Vec::with_capacity(aps.len());
                         for ap in aps {
-                            let ssid = String::from(ap.ssid.as_str());
                             out.push(ScanEntry {
-                                ssid,
-                                rssi: ap.signal_strength,
-                                auth: auth_of(ap.auth_method),
+                                ssid: ap.ssid,
+                                rssi: ap.rssi,
+                                auth: R::auth(ap.auth),
                                 channel: ap.channel,
                                 bssid: ap.bssid,
                             });
                         }
                         Ok(out)
                     }
-                    Err(e) => {
-                        log::warn!("wifi: scan failed: {e:?}");
+                    Err(()) => {
+                        log::warn!("wifi: scan failed");
                         Err(WifiError::Driver(-1))
                     }
                 };
@@ -263,57 +289,24 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
             }
             Cmd::Disconnect => {
                 if connected.take().is_some() || controller.is_connected() {
-                    let _ = controller.disconnect_async().await;
+                    controller.disconnect().await;
                 }
                 set_link(LinkStatus::Down);
             }
             #[cfg(feature = "bringup")]
             Cmd::Kick => {
                 log::info!("wifi: kick: leaving the access point (bring-up)");
-                let _ = controller.disconnect_async().await;
+                controller.disconnect().await;
             }
-            Cmd::PowerSave(on) => {
-                let mode = if on {
-                    PowerSaveMode::Minimum
-                } else {
-                    PowerSaveMode::None
-                };
-                match controller.set_power_saving(mode) {
-                    Ok(()) => log::info!("wifi: power saving {}", if on { "on" } else { "off" }),
-                    Err(e) => log::warn!("wifi: power saving not switched: {e:?}"),
-                }
-            }
+            Cmd::PowerSave(on) => match controller.set_power_saving(on).await {
+                Ok(()) => log::info!("wifi: power saving {}", if on { "on" } else { "off" }),
+                Err(()) => log::warn!("wifi: power saving not switched"),
+            },
             Cmd::Connect(epoch, creds) => {
                 if connected.take().is_some() || controller.is_connected() {
-                    let _ = controller.disconnect_async().await;
+                    controller.disconnect().await;
                 }
                 let secured = !creds.password.is_empty();
-                let auth = if !secured {
-                    AuthenticationMethodConfig::Open
-                } else {
-                    let Ok(pw) = creds.password.as_slice().try_into() else {
-                        EVT.send((epoch, WifiEvent::ConnectFailed(LinkError::Other(0))))
-                            .await;
-                        continue;
-                    };
-                    match seen
-                        .iter()
-                        .find(|(s, ..)| *s == creds.ssid)
-                        .and_then(|(_, a, ..)| *a)
-                    {
-                        Some(AuthenticationMethod::Wep) => AuthenticationMethodConfig::Wep(pw),
-                        Some(AuthenticationMethod::Wpa) => AuthenticationMethodConfig::Wpa(pw),
-                        Some(AuthenticationMethod::WpaWpa2Personal) => {
-                            AuthenticationMethodConfig::WpaWpa2Personal(pw)
-                        }
-                        _ => AuthenticationMethodConfig::Wpa2Personal(pw),
-                    }
-                };
-                let Ok(ssid) = creds.ssid.as_str().try_into() else {
-                    EVT.send((epoch, WifiEvent::ConnectFailed(LinkError::Other(0))))
-                        .await;
-                    continue;
-                };
                 // The strongest access point of the network is joined: all channels are
                 // scanned (the default, a fast scan, joins the first one found: on the bench
                 // that was one at -70 dBm on channel 7 or 9 instead of the one at -41 dBm on
@@ -334,7 +327,7 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                     .as_ref()
                     .filter(|(s, b, _)| *s == creds.ssid && !refused.contains(b))
                     .map(|(_, b, ch)| (*b, *ch));
-                let pick = |seen: &Seen, refused: &[[u8; 6]]| {
+                let pick = |seen: &Seen<R::Auth>, refused: &[[u8; 6]]| {
                     known.map(|(b, _)| b).or_else(|| {
                         seen.iter()
                             .filter(|(s, _, b, _)| *s == creds.ssid && !refused.contains(b))
@@ -342,41 +335,58 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                             .map(|(_, _, b, _)| *b)
                     })
                 };
-                let mut target = pick(&seen, &refused);
-                if target.is_none() && seen.iter().any(|(s, ..)| *s == creds.ssid) {
+                let mut target_ap = pick(&seen, &refused);
+                if target_ap.is_none() && seen.iter().any(|(s, ..)| *s == creds.ssid) {
                     // every access point the last scan saw was refused: one that it missed
                     // may be there (a weak one is not in every scan) — look once more
-                    if let Ok(aps) = controller
-                        .scan_async(&ScanConfig::default().with_max(32))
-                        .await
-                    {
+                    if let Ok(aps) = controller.scan().await {
                         remember(&mut seen, &aps);
-                        target = pick(&seen, &refused);
+                        target_ap = pick(&seen, &refused);
                     }
                 }
-                let mut cfg = StationConfig::default()
-                    .with_ssid(ssid)
-                    .with_authentication(auth);
-                match target {
+                let mut target = Target {
+                    ssid: creds.ssid.as_str(),
+                    password: &creds.password,
+                    // (the security the last scan saw: the key handshake to use)
+                    auth: if secured {
+                        seen.iter()
+                            .find(|(s, ..)| *s == creds.ssid)
+                            .and_then(|(_, a, ..)| *a)
+                    } else {
+                        None
+                    },
+                    bssid: None,
+                    channel: None,
+                    scan: Scan::Default,
+                };
+                match target_ap {
                     Some(bssid) => {
-                        cfg = cfg.with_bssid(bssid);
-                        cfg = match known {
+                        target.bssid = Some(bssid);
+                        match known {
                             // (its channel only: a scan of all channels first took 1.7 s)
                             Some((_, ch)) => {
-                                cfg.with_channel(ch).with_scan_method(ScanMethod::Fast)
+                                target.channel = Some(ch);
+                                target.scan = Scan::Fast;
                             }
-                            None => cfg.with_scan_method(ScanMethod::AllChannels),
-                        };
+                            None => target.scan = Scan::AllChannels,
+                        }
                     }
                     // (none seen, or none left: the first one found, and a new round after it)
                     None => refused.clear(),
                 }
-                if let Err(e) = controller.set_config(&Config::Station(cfg.clone())) {
-                    log::warn!("wifi: configuration rejected: {e:?}");
-                    set_link(LinkStatus::Down);
-                    EVT.send((epoch, WifiEvent::ConnectFailed(LinkError::Other(0))))
-                        .await;
-                    continue;
+                match controller.configure(&target).await {
+                    Ok(()) => {}
+                    Err(Rejected::Credentials) => {
+                        EVT.send((epoch, WifiEvent::ConnectFailed(LinkError::Other(0))))
+                            .await;
+                        continue;
+                    }
+                    Err(Rejected::Driver) => {
+                        set_link(LinkStatus::Down);
+                        EVT.send((epoch, WifiEvent::ConnectFailed(LinkError::Other(0))))
+                            .await;
+                        continue;
+                    }
                 }
                 let t0 = Instant::now();
                 // associate; a new command aborts the attempt (the known access point not
@@ -384,45 +394,44 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                 // channels, before the station's next round)
                 let mut fast = known.is_some();
                 let assoc = loop {
-                    let r = match select(controller.connect_async(), CMD.receive()).await {
+                    let r = match select(controller.connect(), CMD.receive()).await {
                         Either::First(r) => r,
                         Either::Second(c) => {
-                            let _ = controller.disconnect_async().await;
+                            controller.disconnect().await;
                             next = Some(c);
                             continue 'cmds;
                         }
                     };
-                    match &r {
-                        Err(ConnectionError::Failed(d))
-                            if core::mem::take(&mut fast)
-                                && d.reason == DisconnectReason::NoAccessPointFound
-                                && controller
-                                    .set_config(&Config::Station(
-                                        cfg.clone().with_scan_method(ScanMethod::AllChannels),
-                                    ))
-                                    .is_ok() => {}
-                        _ => break r,
+                    if let Err(Some(reason)) = r
+                        && core::mem::take(&mut fast)
+                        && R::not_found(reason)
+                    {
+                        target.scan = Scan::AllChannels;
+                        if controller.configure(&target).await.is_ok() {
+                            continue;
+                        }
                     }
+                    break r;
                 };
                 let info = match assoc {
                     Ok(info) => info,
                     Err(e) => {
                         let err = match e {
-                            ConnectionError::Failed(d) => {
+                            Some(reason) => {
                                 log::info!(
                                     "wifi: association failed after {} ms, reason {:?}",
                                     t0.elapsed().as_millis(),
-                                    d.reason
+                                    reason
                                 );
-                                link_error(d.reason, secured)
+                                R::link_error(reason, secured)
                             }
-                            other => {
-                                log::warn!("wifi: connect: {other:?}");
+                            None => {
+                                log::warn!("wifi: connect failed");
                                 LinkError::Other(0)
                             }
                         };
                         set_link(LinkStatus::Down);
-                        refused.extend(target);
+                        refused.extend(target_ap);
                         EVT.send((epoch, WifiEvent::ConnectFailed(err))).await;
                         continue;
                     }
@@ -435,7 +444,7 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                 // an address; a new command or losing the link ends the wait
                 // (an access point that was picked gets less time: an address takes half a
                 // second where it comes at all, and the next candidate is waiting)
-                let patience = if target.is_some() {
+                let patience = if target_ap.is_some() {
                     DHCP_TIMEOUT_PICKED
                 } else {
                     DHCP_TIMEOUT
@@ -443,13 +452,13 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                 let dhcp = select3(
                     with_timeout(patience, netrun::ip::wait_up()),
                     CMD.receive(),
-                    controller.wait_for_disconnect_async(),
+                    controller.wait_for_disconnect(),
                 )
                 .await;
                 match dhcp {
                     Either3::First(Ok(())) => {
                         let ip = netrun::ip::config().map_or([0; 4], |l| l.ip);
-                        let rssi = controller.rssi().unwrap_or(-127).clamp(-127, 0) as i8;
+                        let rssi = controller.rssi().await.unwrap_or(-127).clamp(-127, 0) as i8;
                         let link = LinkInfo {
                             ssid: creds.ssid.clone(),
                             ip,
@@ -468,7 +477,7 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                         log::warn!(
                             "wifi: no address after {} s{}",
                             patience.as_secs(),
-                            if target.is_some() {
+                            if target_ap.is_some() {
                                 ": another access point of the network next time"
                             } else {
                                 ""
@@ -476,18 +485,18 @@ pub async fn run(mut controller: WifiController<'static>) -> ! {
                         );
                         // (the one joined: also when the driver chose it)
                         refused.push(info.bssid);
-                        let _ = controller.disconnect_async().await;
+                        controller.disconnect().await;
                         set_link(LinkStatus::Down);
                         EVT.send((epoch, WifiEvent::ConnectFailed(LinkError::NoAddress)))
                             .await;
                     }
                     Either3::Second(c) => {
-                        let _ = controller.disconnect_async().await;
+                        controller.disconnect().await;
                         next = Some(c);
                     }
                     Either3::Third(r) => {
                         let e = r
-                            .map(|d| link_error(d.reason, secured))
+                            .map(|reason| R::link_error(reason, secured))
                             .unwrap_or(LinkError::Lost);
                         set_link(LinkStatus::Down);
                         EVT.send((epoch, WifiEvent::ConnectFailed(e))).await;

@@ -7,20 +7,25 @@ description = "The network core's hot code (the station's IPv4 on the radio, its
 publish = false
 
 [features]
+# The radio: the chip's own (esp-radio: ESP32, ESP32-S3) or an ESP32-C6 behind ESP-Hosted
+# (esphost: ESP32-P4). One of the two.
+esp-radio = ["dep:esp-radio", "dep:embassy-net-driver"]
+hosted = ["dep:esphost"]
 # The reader's counters and timings (`reader::STATS`): the bring-up build's (`rxstat`,
 # `netstat`, `scall`); production does not measure.
 stats = []
 
 [dependencies]
 # (only for the radio's link state: esp-radio implements this trait)
-embassy-net-driver = "0.2.0"
+embassy-net-driver = { version = "0.2.0", optional = true }
 embassy-sync = "0.9.0"
 embassy-time = "0.5.0"
 embassy-futures = "0.1.2"
 embedded-io-async = "0.7.0"
 critical-section = "1.2.0"
 heapless = "0.9"
-esp-radio = { version = "1.0.0-beta.1", default-features = false, features = ["wifi", "unstable"] }
+esp-radio = { version = "1.0.0-beta.1", default-features = false, features = ["wifi", "unstable"], optional = true }
+esphost = { path = "../esphost", optional = true }
 nettcp = { path = "../../crates/nettcp" }
 tlsrec = { path = "../../crates/tlsrec" }
 log = { version = "0.4", default-features = false }

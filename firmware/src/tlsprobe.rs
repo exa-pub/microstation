@@ -31,9 +31,9 @@ const RECORD: usize = 16384;
 
 /// The test CA, the server's certificate (signed by it) and its key: nothing outside this
 /// image trusts them.
-const CA: &CStr = pem(concat!(include_str!("loopback/ca.pem"), "\0"));
-const SERVER_CERT: &CStr = pem(concat!(include_str!("loopback/server.pem"), "\0"));
-const SERVER_KEY: &CStr = pem(concat!(include_str!("loopback/server.key"), "\0"));
+const CA: &CStr = pem(concat!(include_str!("tlsprobe/loopback/ca.pem"), "\0"));
+const SERVER_CERT: &CStr = pem(concat!(include_str!("tlsprobe/loopback/server.pem"), "\0"));
+const SERVER_KEY: &CStr = pem(concat!(include_str!("tlsprobe/loopback/server.key"), "\0"));
 
 const fn pem(text: &str) -> &CStr {
     match CStr::from_bytes_with_nul(text.as_bytes()) {
@@ -414,48 +414,24 @@ unsafe extern "C" fn export_keys(
     }
 }
 
-/// The chip's RNG as a `rand_core` source for MbedTLS (the loopback keeps no secret).
-struct HwRng(esp_hal::rng::Rng);
+/// The station's MbedTLS instance (one per image): the loopback's sessions run on it.
+static mut STATION_TLS: Option<&'static Tls<'static>> = None;
 
-impl rand_core::TryRng for HwRng {
-    type Error = core::convert::Infallible;
-    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
-        Ok(self.0.random())
-    }
-    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
-        Ok(u64::from(self.0.random()) << 32 | u64::from(self.0.random()))
-    }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
-        self.0.read(dest);
-        Ok(())
-    }
+/// Hands the station's MbedTLS to the loopback (`main`, before the console starts).
+pub fn set_tls(tls: &'static Tls<'static>) {
+    // SAFETY: written once, before the console's task reads it
+    unsafe { STATION_TLS = Some(tls) };
 }
-
-impl rand_core::TryCryptoRng for HwRng {}
 
 /// The handshake and the records both ways; an error says which step failed.
 async fn loopback() -> Result<(), &'static str> {
     // the certificates' dates are checked: a station that does not know the time yet takes
     // this image's build time
     if crate::platform::clock::now_unix().is_none() {
-        crate::platform::clock::set_unix(crate::tlsclock::build_unix());
+        crate::platform::clock::set_unix(crate::net::tlsclock::build_unix());
     }
-    static TLS: static_cell::StaticCell<Tls<'static>> = static_cell::StaticCell::new();
-    static RNG: static_cell::StaticCell<HwRng> = static_cell::StaticCell::new();
-    static mut STARTED: Option<&'static Tls<'static>> = None;
-    // SAFETY: the console's task only
-    let tls = unsafe {
-        match *core::ptr::addr_of!(STARTED) {
-            Some(t) => t,
-            None => {
-                crate::tlsclock::install();
-                let rng = RNG.init(HwRng(esp_hal::rng::Rng::new()));
-                let t: &'static Tls<'static> = TLS.init(Tls::new(rng).map_err(|_| "Tls::new")?);
-                STARTED = Some(t);
-                t
-            }
-        }
-    };
+    // SAFETY: written once before the console started
+    let tls = unsafe { *core::ptr::addr_of!(STATION_TLS) }.ok_or("no MbedTLS")?;
 
     let mut client_cfg = ClientSessionConfig::new();
     client_cfg.ca_chain = Some(Certificate::new(X509::PEM(CA)).map_err(|_| "CA")?);

@@ -559,6 +559,8 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_i2c", &["none"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
+    // the WiFi: a co-processor on SDIO (`[wiring] coprocessor`, its lines the bus `wifi`)
+    ("board_coprocessor", &["esp32c6"]),
     ("ui_profile", &["touch-rect", "epaper", "compact", "round", "oled", "headless"]),
 ];
 
@@ -655,6 +657,9 @@ impl Board {
         if let Some(Light::Strip { id, pin, .. }) = &self.light {
             out.push((*pin, format!("strip.{id}"), true));
         }
+        if let Some(c) = &self.wiring.coprocessor {
+            out.push((c.enable, "coprocessor.enable".into(), true));
+        }
         out
     }
 
@@ -662,6 +667,11 @@ impl Board {
         let (top, reserved, input_only) = soc_pins(&self.chip)?;
         // ---- pins: on the chip, not its flash's, driven only where it can, used once
         let users = self.soc_pin_users();
+        if self.wiring.coprocessor.is_some()
+            && !self.bus.get("wifi").is_some_and(|b| b.kind == "sdmmc" && b.pins.len() == 6)
+        {
+            return Err("coprocessor: its SDIO lines are a 4-bit sdmmc bus named wifi".into());
+        }
         let mut seen: BTreeMap<u8, Vec<String>> = BTreeMap::new();
         for (gpio, user, drives) in &users {
             if *gpio > top || reserved.contains(gpio) {
@@ -1424,6 +1434,9 @@ impl Board {
             Some(Battery::Part(_)) => out.push(("board_battery", "pmic".into())),
             Some(Battery::Adc { .. }) => out.push(("board_battery", "adc".into())),
             None => {}
+        }
+        if let Some(c) = &self.wiring.coprocessor {
+            out.push(("board_coprocessor", c.soc.clone()));
         }
         if self.console.uart.is_some() {
             out.push(("board_console", "uart".into()));
@@ -2300,6 +2313,9 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         }
         if let Some(Light::Strip { pin, .. }) = &self.light {
             pins.push(("light".into(), *pin));
+        }
+        if let Some(c) = &self.wiring.coprocessor {
+            pins.push(("coprocessor_enable".into(), c.enable));
         }
         // by role: the screen's chip select and D/C, the touch chip's interrupt, the audio bus
         if let Some(s) = &self.screen {

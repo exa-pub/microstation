@@ -9,9 +9,9 @@ From the bottom up; a crate depends only on crates in rows above its own.
 
 | Layer | Crates |
 | --- | --- |
-| SoC | `firmware/vendor` (esp-hal, the radio), `firmware/netrun` |
+| SoC | `firmware/vendor` (esp-hal, the radio), `firmware/esphost` (the ESP32-P4's WiFi co-processor), `firmware/netrun` |
 | Chip drivers | `drivers/<function>/<chip>`: one crate per chip family, over `embedded-hal`, no board knowledge |
-| Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
+| Protocols and engines | `nettcp`, `esphosted`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
 | UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`), `uifocus` (the state machine and widgets of the focus-driven profiles) |
 | UI profiles | `ui/touch-rect`, `ui/epaper`, `ui/compact`, `ui/round`, `ui/oled`, `ui/headless`: screens for a class of screen and input |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |

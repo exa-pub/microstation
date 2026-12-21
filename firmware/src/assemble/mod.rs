@@ -32,7 +32,7 @@ use esp_hal::{
     Async,
     clock::CpuClock,
     i2c::master::I2c,
-    peripherals::{CPU_CTRL, FLASH, WIFI},
+    peripherals::{CPU_CTRL, FLASH},
     time::Rate,
     timer::timg::TimerGroup,
 };
@@ -52,7 +52,12 @@ mod soc;
 #[cfg(board_soc = "esp32s3")]
 #[path = "soc_esp32s3.rs"]
 mod soc;
+#[cfg(board_soc = "esp32p4")]
+#[path = "soc_esp32p4.rs"]
+mod soc;
 pub use soc::{ConsoleRx, early_init, image_page};
+#[cfg(board_coprocessor = "esp32c6")]
+pub use soc::Coprocessor;
 
 /// The chip id in the header of this board's application images: its descriptor's chip.
 pub const CHIP_ID: u16 = match fwupdate::image::chip_of_soc(CAPS.chip) {
@@ -127,6 +132,9 @@ mod input {
 pub mod audio;
 #[cfg(board_audio = "codec")]
 #[path = "audio_codec.rs"]
+pub mod audio;
+#[cfg(not(any(board_audio = "pdm-i2s", board_audio = "codec")))]
+#[path = "audio_none.rs"]
 pub mod audio;
 #[cfg(feature = "bringup")]
 pub use audio::micdbg;
@@ -230,7 +238,12 @@ pub struct Board {
     pub app_core: AppCore,
     pub power: PowerDev,
     pub rtc: Rtc,
-    pub wifi: WIFI<'static>,
+    /// The radio (its driver: esp-radio).
+    #[cfg(not(board_coprocessor = "esp32c6"))]
+    pub wifi: esp_hal::peripherals::WIFI<'static>,
+    /// The WiFi co-processor (its driver: `esphost`).
+    #[cfg(board_coprocessor = "esp32c6")]
+    pub wifi: Coprocessor,
     pub flash: FLASH<'static>,
     pub cpu_ctrl: CPU_CTRL<'static>,
     pub sw_int1: esp_hal::peripherals::FROM_CPU_INTR1<'static>,
@@ -256,6 +269,8 @@ pub async fn init() -> Board {
     let mut lines = desc::power_lines!(p);
     soc::before_heaps();
     let psram_bytes = soc::heaps(p.PSRAM);
+    #[cfg(board_soc = "esp32p4")]
+    soc::entropy(p.RNG, p.ADC1);
 
     let timg0 = TimerGroup::new(p.TIMG0);
     esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
@@ -577,6 +592,12 @@ pub async fn init() -> Board {
         lock,
     );
 
+    #[cfg(not(any(board_audio = "pdm-i2s", board_audio = "codec")))]
+    let (mic, speaker, app_core) = {
+        let _ = lock;
+        (audio::Mic, audio::Speaker, audio::AppCore)
+    };
+
     // ---- battery without a PMIC: an ADC behind a divider
     #[cfg(board_battery = "adc")]
     let power = power::BoardPower::new(desc::periph!(p, adc), desc::pin!(p, battery_adc));
@@ -589,6 +610,20 @@ pub async fn init() -> Board {
         #[cfg(board_backlight = "panel")]
         panel: display.brightness(),
     };
+
+    #[cfg(board_coprocessor = "esp32c6")]
+    let wifi = soc::coprocessor(
+        p.SDHOST,
+        desc::pin!(p, wifi_clk),
+        desc::pin!(p, wifi_cmd),
+        [
+            desc::pin!(p, wifi_d0).into(),
+            desc::pin!(p, wifi_d1).into(),
+            desc::pin!(p, wifi_d2).into(),
+            desc::pin!(p, wifi_d3).into(),
+        ],
+        desc::pin!(p, coprocessor_enable),
+    );
 
     #[cfg(board_console = "uart")]
     let console =
@@ -609,7 +644,10 @@ pub async fn init() -> Board {
         app_core,
         power,
         rtc: Rtc { bus },
+        #[cfg(not(board_coprocessor = "esp32c6"))]
         wifi: p.WIFI,
+        #[cfg(board_coprocessor = "esp32c6")]
+        wifi,
         flash: p.FLASH,
         cpu_ctrl: p.CPU_CTRL,
         sw_int1: p.FROM_CPU_INTR1,
