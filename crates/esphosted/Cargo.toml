@@ -1,0 +1,9 @@
+[package]
+name = "esphosted"
+version = "0.1.0"
+edition = "2024"
+description = "The host side of Espressif's ESP-Hosted protocol, without I/O: frames, the start-up handshake, the RPC messages of a WiFi station (no_std)"
+license = "MIT"
+publish = false
+
+[dependencies]
