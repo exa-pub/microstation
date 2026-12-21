@@ -1,5 +1,6 @@
-//! Lines: a GPIO of the SoC, or a pin or rail of a part on the I2C bus (a PMIC, an IO
-//! expander), switched on and off by their "on" level; and the power-up sequence over them.
+//! Lines: a GPIO of the SoC, or a pin or rail of a part on an I2C bus (a PMIC, an IO
+//! expander, an LED driver's channel), switched on and off by their "on" level; and the
+//! power-up sequence over them.
 //!
 //! The descriptor says where each line is (`desc::LINE_*`, `desc::PowerLines`) and the order of
 //! the power-up (`desc::POWER_UP`); only the chips a board has are compiled (`board_lines_on`).
@@ -10,16 +11,41 @@ use esp_hal::gpio::Output;
 
 use super::{I2cBus, Locked, desc};
 
-/// The I2C bus the lines on parts are reached through (set by `init` before the power-up).
-static BUS: AtomicPtr<I2cBus> = AtomicPtr::new(core::ptr::null_mut());
+/// The I2C buses the lines on parts are reached through: the board's, and a second one for
+/// parts with lines (set by `init` before the power-up).
+static BUS: [AtomicPtr<I2cBus>; 2] = [
+    AtomicPtr::new(core::ptr::null_mut()),
+    AtomicPtr::new(core::ptr::null_mut()),
+];
 
-pub(super) fn set_bus(bus: &'static I2cBus) {
-    BUS.store(bus as *const I2cBus as *mut I2cBus, Ordering::Release);
+/// Bus `i` (0: the board's, 1: the second).
+pub(super) fn set_bus(i: usize, bus: &'static I2cBus) {
+    BUS[i].store(bus as *const I2cBus as *mut I2cBus, Ordering::Release);
 }
 
+#[allow(dead_code)] // (a board without a PMIC or expander keys)
 fn bus() -> &'static I2cBus {
+    bus_of(0)
+}
+
+/// Bus `i` locked (a backlight's PWM on a part).
+#[allow(dead_code)]
+pub(super) async fn bus_locked(
+    i: u8,
+) -> embassy_sync::mutex::MutexGuard<
+    'static,
+    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
+    esp_hal::i2c::master::I2c<'static, esp_hal::Async>,
+> {
+    bus_of(i).lock().await
+}
+
+#[allow(unused_variables)]
+fn bus_of(i: u8) -> &'static I2cBus {
+    #[cfg(not(board_i2c_aux = "lines"))]
+    let i = 0;
     // SAFETY: set once from a `&'static` before any line is switched (`init`)
-    unsafe { &*BUS.load(Ordering::Acquire) }
+    unsafe { &*BUS[i as usize].load(Ordering::Acquire) }
 }
 
 /// Where a line on a part is.
@@ -44,22 +70,44 @@ pub enum At {
     /// The CH32V003's PWM output: on = full duty.
     #[cfg(board_lines_on = "ch32v003")]
     Ch32v003Pwm(u8),
+    /// (address, pin 0..15: P1.x is 8 + x)
+    #[cfg(board_lines_on = "aw9523b")]
+    Aw9523b(u8, u8),
+    #[cfg(board_lines_on = "pi4ioe5v6408")]
+    Pi4ioe(u8, u8),
+    /// (address, pin 0..13: IO1..IO14)
+    #[cfg(board_lines_on = "m5ioe1")]
+    M5ioe1(u8, u8),
+    /// (address, PWM channel 1..4): on = full duty.
+    #[cfg(board_lines_on = "m5ioe1")]
+    M5ioe1Pwm(u8, u8),
+    /// The M5PM1's switches and GPIOs (at `desc::PMIC_ADDR`).
+    #[cfg(board_lines_on = "m5pm1")]
+    M5pm1Switch(m5pm1::Switch),
+    #[cfg(board_lines_on = "m5pm1")]
+    M5pm1Pin(u8),
+    /// An LED driver's channel: on = full duty.
+    #[cfg(board_lines_on = "lp5562")]
+    Lp5562(u8, lp5562::Channel),
 }
 
-/// A line on a part and the level that means "on".
+/// A line on a part, the level that means "on", the bus its part is on (0: the board's).
 #[derive(Clone, Copy)]
 pub struct Remote {
     pub at: At,
     pub high: bool,
+    pub bus: u8,
 }
 
-/// An IO expander and its output pins (bit n = pin n), at their "off" levels after its set-up.
+/// A part lines sit on and its output pins (bit n = pin n), at their "off" levels after its
+/// set-up.
 #[allow(dead_code)]
 pub struct Expander {
     pub chip: ExpChip,
     pub addr: u8,
     pub outputs: u16,
     pub levels: u16,
+    pub bus: u8,
 }
 
 #[allow(dead_code)]
@@ -70,6 +118,18 @@ pub enum ExpChip {
     Tca9555,
     #[cfg(board_lines_on = "ch32v003")]
     Ch32v003,
+    #[cfg(board_lines_on = "aw9523b")]
+    Aw9523b,
+    #[cfg(board_lines_on = "pi4ioe5v6408")]
+    Pi4ioe,
+    #[cfg(board_lines_on = "m5ioe1")]
+    M5ioe1,
+    /// The PMIC's GPIOs (after its start-up).
+    #[cfg(board_lines_on = "m5pm1")]
+    M5pm1,
+    /// The LED driver enabled, every channel dark.
+    #[cfg(board_lines_on = "lp5562")]
+    Lp5562,
 }
 
 /// A step of the power-up sequence.
@@ -131,7 +191,7 @@ impl Switch for Remote {
     async fn set(&mut self, on: bool) {
         let r = *self;
         let level = on == r.high;
-        let mut bus = bus().lock().await;
+        let mut bus = bus_of(r.bus).lock().await;
         #[allow(unused_variables)]
         let i2c = Locked(&mut *bus);
         let ok: bool = match r.at {
@@ -190,6 +250,42 @@ impl Switch for Remote {
                 .set_pwm(if level { 0xff } else { 0 })
                 .await
                 .is_ok(),
+            #[cfg(board_lines_on = "aw9523b")]
+            At::Aw9523b(addr, pin) => aw9523b::Aw9523b::new(i2c, addr)
+                .set_pin(pin, level)
+                .await
+                .is_ok(),
+            #[cfg(board_lines_on = "pi4ioe5v6408")]
+            At::Pi4ioe(addr, pin) => pi4ioe5v6408::Pi4ioe5v6408::new(i2c, addr)
+                .set_pin(pin, level)
+                .await
+                .is_ok(),
+            #[cfg(board_lines_on = "m5ioe1")]
+            At::M5ioe1(addr, pin) => m5ioe1::M5ioe1::new(i2c, addr, embassy_time::Delay)
+                .set_pin(pin, level)
+                .await
+                .is_ok(),
+            #[cfg(board_lines_on = "m5ioe1")]
+            At::M5ioe1Pwm(addr, ch) => m5ioe1::M5ioe1::new(i2c, addr, embassy_time::Delay)
+                .set_pwm(ch, Some(if level { 0x0FFF } else { 0 }))
+                .await
+                .is_ok(),
+            #[cfg(board_lines_on = "m5pm1")]
+            At::M5pm1Switch(s) => m5pm1::M5pm1::new(i2c, desc::PMIC_ADDR)
+                .with_keep_on(desc::PMIC_KEEP_ON)
+                .set_switch(s, level)
+                .await
+                .is_ok(),
+            #[cfg(board_lines_on = "m5pm1")]
+            At::M5pm1Pin(pin) => m5pm1::M5pm1::new(i2c, desc::PMIC_ADDR)
+                .set_pin(pin, level)
+                .await
+                .is_ok(),
+            #[cfg(board_lines_on = "lp5562")]
+            At::Lp5562(addr, ch) => lp5562::Lp5562::new(i2c, addr)
+                .set_pwm(ch, if level { 0xff } else { 0 })
+                .await
+                .is_ok(),
         };
         if !ok {
             log::warn!("lines: a line on the I2C bus did not switch");
@@ -211,23 +307,35 @@ pub(super) async fn input(at: At) -> Option<bool> {
             .ok(),
         #[cfg(board_lines_on = "tca9555")]
         At::Tca9555(addr, pin) => tca9555::Tca9555::new(i2c, addr).pin(pin).await.ok(),
+        #[cfg(board_lines_on = "aw9523b")]
+        At::Aw9523b(addr, pin) => aw9523b::Aw9523b::new(i2c, addr).pin(pin).await.ok(),
+        #[cfg(board_lines_on = "pi4ioe5v6408")]
+        At::Pi4ioe(addr, pin) => pi4ioe5v6408::Pi4ioe5v6408::new(i2c, addr)
+            .pin(pin)
+            .await
+            .ok(),
+        #[cfg(board_lines_on = "m5ioe1")]
+        At::M5ioe1(addr, pin) => m5ioe1::M5ioe1::new(i2c, addr, embassy_time::Delay)
+            .pin(pin)
+            .await
+            .ok(),
         _ => None,
     }
 }
 
 /// A PMIC register write (`desc::PMIC_ADDR`), the bus held for it.
-#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
+#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1"))]
 pub(super) async fn pmic_write(reg: u8, v: u8) -> bool {
     pmic_write_on(Locked(&mut *bus().lock().await), reg, v).await
 }
 
 /// [`pmic_modify_on`] with the bus held for it.
-#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
+#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1"))]
 pub(super) async fn pmic_modify(reg: u8, clear: u8, set: u8) -> bool {
     pmic_modify_on(Locked(&mut *bus().lock().await), reg, clear, set).await
 }
 
-#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
+#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1"))]
 async fn pmic_write_on(mut i2c: Locked<'_>, reg: u8, v: u8) -> bool {
     use embedded_hal_async::i2c::I2c as _;
     match i2c.write(desc::PMIC_ADDR, &[reg, v]).await {
@@ -242,7 +350,7 @@ async fn pmic_write_on(mut i2c: Locked<'_>, reg: u8, v: u8) -> bool {
 /// Change bits of a PMIC register: the bus is held from the read to the write, and a failed
 /// read changes nothing (a zero taken for an output control would switch off the SoC's own
 /// supply; the driver keeps `PMIC_KEEP_ON` on whatever was read).
-#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
+#[cfg(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1"))]
 async fn pmic_modify_on(i2c: Locked<'_>, reg: u8, clear: u8, set: u8) -> bool {
     #[cfg(board_pmic = "axp192")]
     let ok = axp192::Axp192::new(i2c, desc::PMIC_ADDR)
@@ -256,16 +364,23 @@ async fn pmic_modify_on(i2c: Locked<'_>, reg: u8, clear: u8, set: u8) -> bool {
         .modify(reg, clear, set)
         .await
         .is_ok();
+    #[cfg(board_pmic = "m5pm1")]
+    let ok = m5pm1::M5pm1::new(i2c, desc::PMIC_ADDR)
+        .with_keep_on(desc::PMIC_KEEP_ON)
+        .modify(reg, clear, set)
+        .await
+        .is_ok();
     if !ok {
         log::warn!("pmic: {reg:#04x} not changed (a read or the write failed)");
     }
     ok
 }
 
-/// Set up an expander: its outputs at their "off" levels, the rest inputs.
+/// Set up an expander: its outputs at their "off" levels, the rest inputs (an M5PM1 woken
+/// first, an LED driver enabled with its channels dark).
 #[allow(dead_code, unused_variables, unreachable_code)]
 async fn expander_init(x: &Expander) {
-    let mut bus = bus().lock().await;
+    let mut bus = bus_of(x.bus).lock().await;
     let i2c = Locked(&mut *bus);
     let ok: bool = match x.chip {
         #[cfg(board_lines_on = "tca9554")]
@@ -285,6 +400,35 @@ async fn expander_init(x: &Expander) {
             CH32_REGS.lock(|r| r.set(c.regs()));
             ok
         }
+        #[cfg(board_lines_on = "aw9523b")]
+        ExpChip::Aw9523b => aw9523b::Aw9523b::new(i2c, x.addr)
+            .init(x.outputs, x.levels)
+            .await
+            .is_ok(),
+        #[cfg(board_lines_on = "pi4ioe5v6408")]
+        ExpChip::Pi4ioe => pi4ioe5v6408::Pi4ioe5v6408::new(i2c, x.addr)
+            .init(x.outputs as u8, x.levels as u8, pi4ioe5v6408::Pulls::default())
+            .await
+            .is_ok(),
+        #[cfg(board_lines_on = "m5ioe1")]
+        ExpChip::M5ioe1 => {
+            let mut c = m5ioe1::M5ioe1::new(i2c, x.addr, embassy_time::Delay);
+            c.begin().await.is_ok()
+                && c.init(x.outputs, x.levels, m5ioe1::Pulls::default())
+                    .await
+                    .is_ok()
+        }
+        #[cfg(board_lines_on = "m5pm1")]
+        ExpChip::M5pm1 => {
+            let mut c = m5pm1::M5pm1::new(i2c, x.addr).with_keep_on(desc::PMIC_KEEP_ON);
+            c.begin().await.is_ok()
+                && c.init_pins(x.outputs as u8, x.levels as u8).await.is_ok()
+        }
+        #[cfg(board_lines_on = "lp5562")]
+        ExpChip::Lp5562 => lp5562::Lp5562::new(i2c, x.addr)
+            .init(&mut embassy_time::Delay)
+            .await
+            .is_ok(),
     };
     if !ok {
         log::warn!("lines: the expander at {:#04x} did not answer", x.addr);
@@ -297,16 +441,16 @@ async fn expander_init(x: &Expander) {
 pub(super) async fn power_up(lines: &mut desc::PowerLines) {
     for op in desc::POWER_UP {
         match *op {
-            #[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
+            #[cfg(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1"))]
             PowerOp::Write(reg, v) => {
                 pmic_write(reg, v).await;
             }
-            #[cfg(any(board_pmic = "axp192", board_pmic = "axp2101"))]
+            #[cfg(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1"))]
             PowerOp::Modify(reg, clear, set) => {
                 pmic_modify(reg, clear, set).await;
             }
             // (register steps go to a PMIC: the descriptor's check)
-            #[cfg(not(any(board_pmic = "axp192", board_pmic = "axp2101")))]
+            #[cfg(not(any(board_pmic = "axp192", board_pmic = "axp2101", board_pmic = "m5pm1")))]
             PowerOp::Write(..) | PowerOp::Modify(..) => {}
             PowerOp::Line(mut r, on) => r.set(on).await,
             PowerOp::Soc(i, high) => lines.set(i, high),

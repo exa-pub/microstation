@@ -1,0 +1,171 @@
+# M5Stack AtomS3R on the Echo Pyramid. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `atoms3r-echo-pyramid` (`m5emu --wiring atoms3r-echo-pyramid`: xiaozhi-esp32
+# `m5stack/atoms3r-echo-pyramid`, the Echo Pyramid schematic). Emulator-verified only (m5emu's
+# codecs need no MCLK: the Si5351's clock is set up, not checked).
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack AtomS3R + Echo Pyramid"
+m5emu = "atoms3r-echo-pyramid"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import); the LCD reset named
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "sys", kind = "i2c", sda = 45, scl = 0 },
+  { id = "pyramid", kind = "i2c", sda = 38, scl = 39 },
+  { id = "spi", kind = "spi", sclk = 15, mosi = 21 },
+  { id = "i2s", kind = "i2s", bclk = 6, ws = 8, dout = 7, din = 5 },
+]
+key = [
+  { id = "screen", pin = 41 },
+  { id = "touch1", expander = "ctrl", input = 0 },
+  { id = "touch2", expander = "ctrl", input = 1 },
+  { id = "touch3", expander = "ctrl", input = 2 },
+  { id = "touch4", expander = "ctrl", input = 3 },
+]
+
+[wiring.lines]
+blue = "led.b"
+green = "led.g"
+ir = "gpio47"
+red = "led.r"
+lcd_reset = { from = "gpio48", active = "low" }
+speaker = "amp.on"
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "sys"
+address = 0x68
+
+[[wiring.part]]
+id = "led"
+chip = "lp5562"
+bus = "sys"
+address = 0x30
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "pyramid"
+address = 0x18
+i2s = "i2s"
+dout = 7
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "pyramid"
+address = 0x40
+i2s = "i2s"
+din = 5
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "clock"
+chip = "si5351"
+bus = "pyramid"
+address = 0x60
+
+[[wiring.part]]
+id = "ctrl"
+chip = "stm32g030"
+bus = "pyramid"
+address = 0x1a
+
+[[wiring.part]]
+id = "amp"
+chip = "aw87559"
+bus = "pyramid"
+address = 0x5b
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7735s"
+bus = "spi"
+cs = 14
+dc = 42
+reset = "lcd_reset"
+backlight = "led.w"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atoms3r-pyramid"
+name = "M5Stack AtomS3R + Echo Pyramid"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+# The Pyramid's bus is the board's (the codecs, the clock, the amplifier); the AtomS3R's own
+# carries the LP5562, whose W channel is the backlight.
+[station.bus]
+pyramid = { khz = 400 }
+sys = { port = 1, khz = 400 }
+spi = { port = 2, mhz = 40 }
+
+[station.power]
+up = [
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# 128 x 128 of the ST7735S's 132 x 132 RAM from (2, 1), IPS, BGR filters; the AtomS3R sits
+# half a turn from the Echo Base's mounting, so its axes are not mirrored here
+[station.screen]
+part = "lcd"
+pixels = [128, 128]
+color = "rgb565"
+refresh = "fast"
+offset = [2, 1]
+bgr = true
+invert = true
+
+# (the touch pads are the STM32's: not read)
+[station.input]
+keys = ["screen"]
+
+# The ES8311 plays into the AW87559, and its output reaches the ES7210's MIC3 (board loopback).
+# The Si5351's CLK1 is the codecs' MCLK (the AtomS3R's connector has none); its crystal as
+# xiaozhi's board code has it.
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+mclk = "clock.clk1"
+mclk_xtal_hz = 27000000
+
+# One I2S rate for both directions; the levels are the BOX-3's, the amplifier's gain xiaozhi's
+# (16.5 dB): not measured here.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+amp_gain_half_db = 33
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1]

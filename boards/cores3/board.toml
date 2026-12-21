@@ -1,0 +1,195 @@
+# M5Stack CoreS3. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `cores3` (`m5emu --wiring cores3`: M5Stack's CoreS3 schematic v1.0, M5Unified,
+# M5GFX), xiaozhi-esp32 `boards/m5stack/core-s3`. Emulator-verified only.
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack CoreS3"
+m5emu = "cores3"
+touch = [320, 240]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 12, scl = 11 },
+  # (MISO 35 is also the LCD's D/C while its CS is low: the firmware only writes, so the
+  # descriptor leaves MISO out)
+  { id = "spi", kind = "spi", sclk = 36, mosi = 37 },
+  { id = "i2s", kind = "i2s", mclk = 0, bclk = 34, ws = 33, dout = 13, din = 14 },
+]
+input = [
+  { to = "io.p10", from = "touch.int" },
+  { to = "gpio21", from = { from = "io.int", pull = "high" } },
+]
+
+[wiring.lines]
+backlight = "pmic.dldo1"
+speaker = { all = ["pmic.aldo1", { from = "io.p2", pull = "low" }] }
+
+[[wiring.part]]
+id = "pmic"
+chip = "axp2101"
+bus = "i2c"
+address = 0x34
+
+[[wiring.part]]
+id = "io"
+chip = "aw9523b"
+bus = "i2c"
+address = 0x58
+
+[[wiring.part]]
+id = "touch"
+chip = "ft6336u"
+bus = "i2c"
+address = 0x38
+reset = { from = "io.p0", active = "low" }
+
+[[wiring.part]]
+id = "rtc"
+chip = "bm8563"
+bus = "i2c"
+address = 0x51
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+supply = "pmic.aldo2"
+i2s = "i2s"
+din = 14
+echo_of = "amp"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "aw88298"
+bus = "i2c"
+address = 0x36
+reset = { from = "io.p2", active = "low", pull = "low" }
+supply = "pmic.aldo1"
+i2s = "i2s"
+dout = 13
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "i2c"
+address = 0x69
+
+[[wiring.part]]
+id = "camera"
+chip = "gc0308"
+bus = "i2c"
+address = 0x21
+
+[[wiring.part]]
+id = "light"
+chip = "ltr553"
+bus = "i2c"
+address = 0x23
+
+[[wiring.part]]
+id = "mag"
+chip = "bmm150"
+address = 0x10
+
+[[wiring.part]]
+id = "lcd"
+chip = "ili9342c"
+bus = "spi"
+cs = 3
+dc = 35
+reset = { from = "io.p9", active = "low" }
+backlight = "backlight"
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "spi"
+cs = 4
+supply = "pmic.aldo4"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "cores3"
+name = "M5Stack CoreS3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+spi = { port = 2, mhz = 40 }
+
+# DCDC1 is the 3.3 V of the SoC and the display. The battery's ADC, gauge and detection on;
+# ALDO1 1.8 V for the AW88298, ALDO2 3.3 V for the ES7210 (M5Unified); the amplifier, the LCD
+# and the touch panel out of reset.
+[station.power]
+pmic = "pmic"
+keep_on = ["dcdc1"]
+battery = "pmic"
+up = [
+  { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
+  { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
+  { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  { part = "pmic", reg = 0x92, write = 13 },                   # ALDO1 = 1.8 V
+  { part = "pmic", reg = 0x93, write = 28 },                   # ALDO2 = 3.3 V
+  { line = "amp_reset", on = true },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { line = "amp_supply", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { line = "amp_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+# IPS glass in the controller's own orientation, BGR filters (M5GFX, as the Core2's)
+bgr = true
+invert = true
+backlight_mv = [2500, 3300]
+
+[station.input]
+touch = "touch"
+
+# The AW88298 plays the I2S; the ES7210 hears its output on MIC3 (board loopback).
+[station.audio]
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; the amplifier's attenuation and the ADC's gains are the
+# BOX-3's (not measured on this board).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

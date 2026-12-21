@@ -1,0 +1,162 @@
+# M5Stack StopWatch. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `stopwatch` (`m5emu --wiring stopwatch`: xiaozhi-esp32 `m5stack/stopwatch`,
+# the C152 schematic VA), the QSPI data lines from xiaozhi's config.h. Emulator-verified only
+# (m5emu has a stub of the M5PM1).
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack StopWatch"
+m5emu = "stopwatch"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import); the amplifier's
+# supply and enable named (m5emu: speaker = all of them)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  # SIO0..3 from xiaozhi's config.h (m5emu names SIO0 only)
+  { id = "qspi", kind = "spi", sclk = 40, data = [41, 42, 46, 45] },
+  { id = "i2s", kind = "i2s", mclk = 18, bclk = 17, ws = 15, dout = 21, din = 16 },
+]
+key = [
+  { id = "a", pin = 2 },
+  { id = "b", pin = 1 },
+]
+input = [
+  { to = "pm.p2", from = "high" },
+]
+
+[wiring.lines]
+codec_power = "ioe.p2"
+lcd_power = "ioe.p7"
+amp_enable = "ioe.p9"
+speaker = { all = ["codec_power", "ioe.p9"] }
+vibration = "ioe.p8"
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+supply = "codec_power"
+i2s = "i2s"
+din = 16
+dout = 21
+
+[[wiring.part]]
+id = "touch"
+chip = "cst820"
+bus = "i2c"
+address = 0x15
+int = 13
+reset = { from = "ioe.p3", active = "low" }
+
+[[wiring.part]]
+id = "ioe"
+chip = "m5ioe1"
+bus = "i2c"
+address = 0x4f
+
+[[wiring.part]]
+id = "pm"
+chip = "m5pm1"
+bus = "i2c"
+address = 0x6e
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "i2c"
+address = 0x68
+
+[[wiring.part]]
+id = "rtc"
+chip = "rx8130ce"
+bus = "i2c"
+address = 0x32
+
+[[wiring.part]]
+id = "amp"
+chip = "aw8737a"
+supply = "codec_power"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "co5300"
+bus = "qspi"
+cs = 39
+reset = { from = "ioe.p4", active = "low" }
+supply = "lcd_power"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "stopwatch"
+name = "M5Stack StopWatch"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+# (the M5PM1 and the M5IOE1 run at 100 kHz)
+[station.bus]
+qspi = { port = 2, mhz = 40 }
+i2c = { khz = 100 }
+
+[station.power]
+pmic = "pm"
+keep_on = ["dcdc", "ldo"]
+battery = "pmic"
+up = [
+  { line = "amp_enable", on = false },
+  { line = "vibration", on = false },
+  { line = "lcd_power", on = true },
+  { line = "lcd_reset", on = true },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# The glass starts at column 6 of the CO5300's 480 (xiaozhi: a column gap of 6). No backlight:
+# the brightness is the panel's own (WRDISBV).
+[station.screen]
+part = "lcd"
+pixels = [466, 466]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 233
+table = "CO5300_175"
+offset = [6, 0]
+backlight = "panel"
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
