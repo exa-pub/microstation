@@ -8,7 +8,7 @@ use uikit::canvas::Canvas;
 use uikit::font::{BODY, BOLD, SMALL};
 use uikit::icons::{self, Icon};
 use uikit::text::{self, Align, Para};
-use uimodel::{CallEnd, CallPhase, Rect, TalkFail, TalkModel as Talk};
+use uimodel::{CallEnd, CallPhase, Key, Rect, TalkFail, TalkModel as Talk};
 
 use crate::kit::{self, Hint, Right, INK, M, PAPER};
 use crate::{Glass, Paper};
@@ -129,13 +129,8 @@ pub fn talk<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
     kit::status_bar::<G>(c, d, "Grok", Right::Time);
     match t {
         Talk::Recording => {
-            kit::state::<G>(
-                c,
-                G::CONTENT,
-                Some(Icon::Mic),
-                "Listening…",
-                "Speak, then let go of BOOT",
-            );
+            let text = format!("Speak, then let go of {}", p.keys.of(Key::A));
+            kit::state::<G>(c, G::CONTENT, Some(Icon::Mic), "Listening…", &text);
             kit::hint_bar::<G>(c, d, Hint::Plain("Let go: send"), Hint::Single("Cancel"));
         }
         Talk::Recognising => {

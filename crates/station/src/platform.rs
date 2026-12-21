@@ -25,7 +25,7 @@ use core::fmt;
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
 
-pub use uimodel::{Key, Rect, TouchPhase};
+pub use uimodel::{Key, KeyNames, Rect, TouchPhase};
 
 // ------------------------------------------------------------------------------------------
 // Board capabilities
@@ -90,6 +90,8 @@ pub struct InputCaps {
     pub touch: bool,
     /// Hardware keys.
     pub keys: KeyClass,
+    /// Their names, as printed on the board.
+    pub key_names: KeyNames,
 }
 
 /// Audio description.
@@ -191,6 +193,7 @@ impl BoardCaps {
                 KeyClass::Three => uimodel::Keys::Three,
                 KeyClass::Knob => uimodel::Keys::Knob,
             },
+            key_names: self.input.key_names,
             // (the call screen shows turns and the interrupt on boards whose calls take turns)
             full_duplex: self.duplex_calls(),
         }

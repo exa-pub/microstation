@@ -24,7 +24,7 @@ use uimodel::{
     ToastKind, TouchPhase, UpdateQuestion, UpdateState, WakeAction,
 };
 
-use crate::layout::{Lay, M};
+use crate::layout::{title_lines, Lay, M};
 use crate::screens::app::{AppScreen, Z_APP_MENU};
 use crate::screens::boot::Boot;
 use crate::screens::call::Call;
@@ -1720,7 +1720,7 @@ impl Ui {
                 x,
                 y,
                 w,
-                &Para::plain(q, &BOLD).lines(2),
+                &Para::plain(q, &BOLD).lines(title_lines(body.w)),
                 &Colors::on(th, th.text, card),
             );
             y += m.h + 8;

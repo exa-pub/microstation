@@ -229,6 +229,8 @@ pub fn boards() -> Vec<(&'static str, uimodel::ScreenDesc, Set)> {
         ("320x480", touch(320, 480, 0), Set::Named(CLASS_SET)),
         ("480x320", touch(480, 320, 0), Set::Named(CLASS_SET)),
         ("360x360", touch(360, 360, 0), Set::Named(CLASS_SET)),
+        // a bar: the 3.49" (AXS15231B)
+        ("172x640", touch(172, 640, 0), Set::Named(CLASS_SET)),
     ]
 }
 

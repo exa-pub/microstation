@@ -38,7 +38,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::Rgb565;
 use uikit::canvas::{Canvas, Surface, Target};
-use uimodel::{Caption, Key, Rect};
+use uimodel::{Caption, Key, KeyNames, Rect};
 
 pub use data::{Call, Chat, Data};
 pub use gesture::{Bind, Gesture, Recogniser, DOUBLE_MS, LONG_MS};
@@ -57,6 +57,8 @@ pub struct Paper<G: Glass = Square> {
     /// The button on top: BOOT (`Key::A`) unless the board says PWR is (`swap_keys`, §2.1).
     /// Up / down and back / select follow the position; the long press stays on BOOT.
     pub upper: Key,
+    /// The keys' names as printed on the board (the 1.54"'s BOOT and PWR by default).
+    pub keys: KeyNames,
     /// The screens under this one (Back returns to the last).
     stack: Vec<Screen>,
     rec: Recogniser,
@@ -141,6 +143,7 @@ impl<G: Glass> Paper<G> {
             screen: Screen::Boot,
             dialog_focus: 0,
             upper: gesture::BOOT,
+            keys: KeyNames::BOOT_PWR,
             stack: Vec::new(),
             rec: Recogniser::new(),
             out: VecDeque::new(),
@@ -177,6 +180,7 @@ impl<G: Glass> Paper<G> {
             screen: self.screen,
             dialog_focus: self.dialog_focus,
             upper: self.upper,
+            keys: self.keys,
             stack: self.stack,
             rec: self.rec,
             out: self.out,

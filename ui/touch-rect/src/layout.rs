@@ -9,6 +9,18 @@ pub const HINT_H: i32 = 22;
 pub const M: i32 = 8;
 /// Minimum touch target.
 pub const TOUCH: i32 = 44;
+/// Under this width (a bar's, 172 px) a row's value goes under its title and a title may
+/// take three lines.
+pub const BAR_W: i32 = 200;
+
+/// The lines a title may take in an area `w` wide.
+pub const fn title_lines(w: i32) -> u16 {
+    if w < BAR_W {
+        3
+    } else {
+        2
+    }
+}
 
 /// The layout breakpoints: how a screen composes, picked from its size alone. Text sizes do
 /// not change with the class: a bigger panel of this kind has fewer pixels per millimetre, so

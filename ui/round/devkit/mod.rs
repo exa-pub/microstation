@@ -144,6 +144,7 @@ pub const fn screen(d: u16, touch: bool, keys: Keys) -> ScreenDesc {
         refresh: uimodel::RefreshClass::Fast,
         touch,
         keys,
+        key_names: uimodel::KeyNames::NONE,
         full_duplex: true,
     }
 }

@@ -45,6 +45,34 @@ pub enum Keys {
     Knob,
 }
 
+/// The keys as printed on the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyNames {
+    /// The names of [`crate::Key::A`], [`crate::Key::B`] and [`crate::Key::C`] ("" for none).
+    pub names: [&'static str; 3],
+    /// The key whose hold switches the board off (drops its battery latch).
+    pub off: Option<crate::Key>,
+}
+
+impl KeyNames {
+    /// No names.
+    pub const NONE: KeyNames = KeyNames {
+        names: ["", "", ""],
+        off: None,
+    };
+
+    /// The Waveshare e-paper's: BOOT, and PWR, held to switch off.
+    pub const BOOT_PWR: KeyNames = KeyNames {
+        names: ["BOOT", "PWR", ""],
+        off: Some(crate::Key::B),
+    };
+
+    /// The name of `key`.
+    pub const fn of(&self, key: crate::Key) -> &'static str {
+        self.names[key as usize]
+    }
+}
+
 /// What a frontend needs to know about the board.
 ///
 /// A board without a screen describes its status light as one: a row of one pixel per LED
@@ -67,6 +95,8 @@ pub struct ScreenDesc {
     pub touch: bool,
     /// Hardware keys.
     pub keys: Keys,
+    /// Their names.
+    pub key_names: KeyNames,
     /// Microphone and speaker can run at the same time. Half-duplex boards
     /// get a turn-based call screen with tap-to-interrupt.
     pub full_duplex: bool,
@@ -82,6 +112,10 @@ impl ScreenDesc {
         refresh: RefreshClass::Fast,
         touch: true,
         keys: Keys::Abc,
+        key_names: KeyNames {
+            names: ["A", "B", "C"],
+            off: None,
+        },
         full_duplex: false,
     };
 
@@ -95,6 +129,7 @@ impl ScreenDesc {
         refresh: RefreshClass::Slow,
         touch: false,
         keys: Keys::Two,
+        key_names: KeyNames::BOOT_PWR,
         full_duplex: true,
     };
 
@@ -108,6 +143,7 @@ impl ScreenDesc {
             refresh: RefreshClass::Fast,
             touch: true,
             keys: Keys::None,
+            key_names: KeyNames::NONE,
             full_duplex: true,
         }
     }
