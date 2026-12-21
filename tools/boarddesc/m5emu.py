@@ -24,6 +24,7 @@ PART_KEYS = ["id", "chip", "part", "variant", "hook", "bus", "address", "address
              "channel", "size", "mount"]
 KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input", "ladder", "volts"]
 LADDER_KEYS = ["pin", "idle_v"]
+STRIP_KEYS = ["id", "pin", "leds"]
 LINE_KEYS = ["from", "active", "pull", "all"]
 PART_LINES = ["reset", "supply", "enable", "backlight", "bus_power"]
 CHIP_KEYS = ["soc", "package", "module", "flash_mb", "psram_mb", "psram"]
@@ -84,6 +85,7 @@ def subset(w):
            "lines": {n: line(l) for n, l in w.get("lines", {}).items()},
            "key": [volts(x, KEY_KEYS) for x in w.get("key", [])],
            "ladder": [volts(x, LADDER_KEYS) for x in w.get("ladder", [])],
+           "strip": [{k: x[k] for k in STRIP_KEYS if k in x} for x in w.get("strip", [])],
            "input": [{"to": i["to"], "from": line(i["from"])} for i in w.get("input", [])]}
     if w.get("battery"):
         out["battery"] = {"pin": w["battery"]["pin"], "ratio": w["battery"]["ratio"]}
@@ -122,7 +124,7 @@ def wiring_toml(w, notes=None):
         return f"  # {n}" if isinstance(n, str) else ""
 
     o = ["[wiring]\n"]
-    for table, key in (("bus", "id"), ("key", "id"), ("ladder", "pin"), ("input", "to")):
+    for table, key in (("bus", "id"), ("key", "id"), ("ladder", "pin"), ("input", "to"), ("strip", "id")):
         if w.get(table):
             o.append(f"{table} = [\n")
             for x in w[table]:
@@ -310,6 +312,9 @@ def compare(ours, dev):
     for id, a, b in by("key", "id", our_w, theirs_w):
         for k in KEY_KEYS[1:]:
             cmp(f"key.{id}.{k}", a.get(k), b.get(k))
+    for id, a, b in by("strip", "id", our_w, theirs_w):
+        for k in STRIP_KEYS[1:]:
+            cmp(f"strip.{id}.{k}", a.get(k), b.get(k))
     for pin, a, b in by("ladder", "pin", our_w, theirs_w):
         cmp(f"ladder.{pin}.idle_v", a.get("idle_v"), b.get("idle_v"))
     for to, a, b in by("input", "to", our_w, theirs_w):

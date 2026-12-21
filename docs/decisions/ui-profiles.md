@@ -11,8 +11,10 @@ A profile is the screens of one class of screen and input; the board's class pic
 | `epaper` | 1-bit, slow, two keys |
 | `compact` | small colour, 1–3 keys, no touch (128×128 to 280×240, bars like 160×80) |
 | `round` | round colour (240–466 across), touch, a knob or keys |
+| `oled` | 1-bit and fast, keys (128×64, 128×32) |
+| `headless` | no screen: a status light and a key |
 
-`compact` and `round` share `uifocus`: the screens as sets of items with one focused, the
+`compact`, `round` and `oled` share `uifocus`: the screens as sets of items with one focused, the
 navigation, the keys' gestures and the widgets. Every input becomes an intent (next,
 previous, select, back, hold, pick); the profiles only lay out, draw and map touches.
 
@@ -34,6 +36,15 @@ as bars around a disc; progress runs round the rim. Touch: a tap picks, a vertic
 a list or the chat's pages, a swipe to the right goes back. From 360 px across the faces are a
 step larger: round panels are dense (466 px on 1.43").
 
+OLED: rows of text lit on black, the focused row inverted; QR codes at a pixel a module
+beside their text. 128×32 has no room for a QR code.
+
+Headless: the status light is the board's screen, one pixel per LED (a plain LED one 1-bit
+pixel). Colour says the state (amber setup, blue listening, green speaking, red error), motion
+or rhythm says it is busy. The talk key: held talks, a press calls the main bot, hangs up,
+interrupts or stops. Questions that need a screen get their safe answer (deny, later, skip).
+Setup without a screen (the Wi‑Fi page's link, the sign-in link) is not there yet.
+
 ## Why
 
 - The same product on every board: one state machine means one behaviour, tested once; a
@@ -42,5 +53,7 @@ step larger: round panels are dense (466 px on 1.43").
   glass curves away; a dial and an arc are what a round screen does well.
 - Buttons in place of the e-paper's up/down where there are enough keys: select is one press,
   without the double-press wait.
+- A light as a screen keeps the UI task, its timing and the contract as they are; the frontend
+  stays a pure state machine, tested on the host like the others.
 - The e-paper keeps its own navigation for now: its pages, slow refresh and two-key model are
   measured on the board.

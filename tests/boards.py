@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
-drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it,
+drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it
+(without a screen: the status light moves, its LEDs take frames, and a key press changes it),
 an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker's
 samples reach the part that plays them (codec, DAC or amplifier), and where the speaker's signal
 is wired back to the ADC (board loopback) or the codec returns it (codec-internal), the reference
@@ -37,6 +38,8 @@ SHOT_A, SHOT_B, MIC_AT, DUPLEX_AT, TAP_AT, END = 7.0, 8.5, 9.0, 11.0, 15.0, 16.0
 # the keys' and the knob's branches: a press (or a detent) at KEY_AT, the screen at KEY_SHOT
 # (after the next screen's set-up), against a branch without either
 KEY_AT, KEY_SHOT = 8.6, 11.0
+# a headless board's light: the bring-up console's `shot` of its pixels this long after the key
+LIGHT_SHOTS = [0.3 + 0.25 * k for k in range(6)]
 
 
 def board(id):
@@ -139,6 +142,11 @@ def run(id, image):
     steps = []
     # (an e-paper's refresh takes 2.2 s)
     shot = KEY_SHOT + 2 if screen and screen.get("refresh") == "slow" else KEY_SHOT
+    # without a screen: the light, and its talk key pressed once
+    light = None if screen else st.get("light")
+    light_shots = [f"{KEY_AT + t:.2f} serial shot" for t in LIGHT_SHOTS] if light else []
+    if light and keys:
+        steps = tap(keys[0], KEY_AT, 150)
     if screen and (knob or not touch):
         if len(keys) == 1 and not knob:
             steps = tap(keys[0], KEY_AT, 80) + tap(keys[0], KEY_AT + 0.2, 80)
@@ -164,10 +172,17 @@ def run(id, image):
         if turn:
             branches.insert(2, branch("turn", turn))
         if steps:
-            branches.insert(2, branch("key", steps))
-        branches.append({"name": "idle", "seconds": shot, "screenshot": "idle.png", "stdout": "idle.out",
-                         "stderr": "idle.err"})
+            branches.insert(2, branch("key", steps + light_shots))
+        if light_shots:
+            # (its shots come before the trunk's microphone: before the main branch)
+            branches.insert(next(i for i, x in enumerate(branches) if x["name"] == "main"), branch("idle", light_shots))
+        else:
+            branches.append({"name": "idle", "seconds": shot, "screenshot": "idle.png", "stdout": "idle.out",
+                             "stderr": "idle.err"})
         press = ("the keys" if steps else "") + (" and " if steps and turn else "") + ("the knob" if turn else "")
+    if not screen:
+        for x in branches:
+            x.pop("screenshot", None)
     with open(os.path.join(d, "branches.jsonl"), "w") as f:
         f.write("".join(json.dumps(x) + "\n" for x in branches))
     t0 = time.time()
@@ -251,6 +266,8 @@ def run(id, image):
                 errs.append("the panel's brightness did not darken the screen")
     except LookupError:
         out.append("screen: none the firmware drives")
+        if light:
+            light_checks(d, b, light, report, press, out, errs)
     except (OSError, AssertionError, zlib.error) as e:
         errs.append(f"no screenshot: {e}")
     # ---- the microphone heard 1 kHz: ~2000 zero crossings in a second
@@ -292,6 +309,64 @@ def run(id, image):
     with open(os.path.join(d, "result.txt"), "w") as f:
         f.write("\n".join(out + [f"FAIL: {e}" for e in errs]) + "\n")
     return out, errs, wall
+
+
+def light_shots(path):
+    """-> the `shot` dumps in a console log: each a list of RGB565 pixels."""
+    shots, cur = [], []
+    for line in open(path, errors="replace").read().splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+        if not line.startswith("#S "):
+            continue
+        body = line[3:]
+        if body.startswith("end"):
+            data, px = bytes.fromhex("".join(cur)), []
+            for k in range(0, len(data) - 2, 3):
+                px += [data[k + 1] << 8 | data[k + 2]] * data[k]
+            shots.append(px)
+            cur = []
+        else:
+            cur.append(body)
+    return shots
+
+
+def hue(px):
+    """A pixel's colour in a word."""
+    r, g, b = (px >> 11) * 255 // 31, (px >> 5 & 63) * 255 // 63, (px & 31) * 255 // 31
+    if max(r, g, b) < 24:
+        return "off"
+    if r > 2 * g and r > 2 * b:
+        return "red"
+    if r > b and g > b and r >= g:
+        return "amber"
+    if b > r and b >= g:
+        return "blue"
+    if g > r and g > b:
+        return "green"
+    return "white"
+
+
+def light_checks(d, b, light, report, press, out, errs):
+    """A headless board: its light moves (setup waits for the user), a key press changes it, and
+    a strip's LEDs took the frames."""
+    idle = light_shots(os.path.join(d, "idle.out")) if os.path.exists(os.path.join(d, "idle.out")) else []
+    key = light_shots(os.path.join(d, "key.out")) if press and os.path.exists(os.path.join(d, "key.out")) else []
+    words = lambda shots: " ".join("/".join(sorted({hue(p) for p in s})) for s in shots)
+    out.append(f"light: idle {words(idle) or 'no shots'}")
+    if len(idle) < len(LIGHT_SHOTS):
+        errs.append(f"the light: {len(idle)} of {len(LIGHT_SHOTS)} shots")
+    elif len({tuple(s) for s in idle}) < 2:
+        errs.append("the light does not move while setup waits")
+    if press:
+        out.append(f"light: key  {words(key) or 'no shots'}")
+        if not key or key == idle:
+            errs.append("the light did not answer the key")
+    if "strip" in light:
+        m = re.search(rf"\[emu\] leds {re.escape(light['strip'])}: (\d+) refreshes", report)
+        n = int(m.group(1)) if m else 0
+        out.append(f"leds: {n} frames reached the {light['strip']}")
+        if n < 2:
+            errs.append(f"the {light['strip']}'s LEDs took no frames")
 
 
 def main():

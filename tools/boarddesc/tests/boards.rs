@@ -39,6 +39,8 @@ fn every_board_reads_and_writes_out() {
             "atk-s3-box0",
             "box-lite",
             "bread-s3-lcd",
+            "bread-s3-oled32",
+            "bread-s3-oled64",
             "bread-s3cam",
             "cam-lcd-1in83",
             "cam-lcd-2in0",
@@ -52,6 +54,7 @@ fn every_board_reads_and_writes_out() {
             "core2-v13",
             "cyber-vocat-v20",
             "cyber-vocat-v21",
+            "doit-aibox",
             "du-chatx",
             "eda-tv-pro",
             "electron-bot",
@@ -83,6 +86,7 @@ fn every_board_reads_and_writes_out() {
             "otto-robot",
             "p4-func-ev-v16",
             "rymcu-bigsmart",
+            "s3-audio-board",
             "s3-box-3-tt21100",
             "sensecap-watcher",
             "sp-box-1in28",
@@ -177,9 +181,9 @@ fn caps_and_choices_follow_the_wiring() {
 }
 
 #[test]
-fn a_board_without_a_screen_has_no_ui_profile() {
+fn a_board_without_a_screen_is_headless() {
     let p4 = board("p4-func-ev-v16");
-    assert_eq!(p4.ui_profile().unwrap(), "none");
+    assert_eq!(p4.ui_profile().unwrap(), "headless");
     let c = p4.caps("p");
     for want in [
         "chip: \"ESP32-P4\"",
@@ -640,4 +644,67 @@ fn audio_without_a_codec_and_the_es8388() {
     assert!(!k10.iter().any(|(k, _)| *k == "board_codec" || *k == "board_mic_port"));
     let left = text("yunliao-s3").replace("echo_inputs = [2]", "echo_inputs = [1]");
     assert!(Board::parse(&left).unwrap_err().contains("mic_slot and ref_slot"));
+}
+
+#[test]
+fn headless_pilots_show_their_state_on_a_light() {
+    // a ring of SK6812: a row of seven pixels, its data pin on the RMT
+    let ring = board("s3-audio-board");
+    assert_eq!(ring.ui_profile().unwrap(), "headless");
+    let cfgs = ring.cfgs().unwrap();
+    assert!(cfgs.contains(&("board_display", "light".into())));
+    assert!(cfgs.contains(&("board_light", "ws2812".into())));
+    let c = ring.caps("p");
+    assert!(
+        c.contains("width: 7,") && c.contains("height: 1,") && c.contains("Rgb565"),
+        "{c}"
+    );
+    let fw = ring.firmware().unwrap();
+    assert!(fw.contains("pub const LIGHT_CHIP: ws2812::Chip = ws2812::Chip::Sk6812;"));
+    assert!(fw.contains("($p:ident, light) => { $p.GPIO38 }"));
+    // a plain LED: one 1-bit pixel on its line, which the keys no longer blink
+    let led = board("doit-aibox");
+    assert!(led
+        .cfgs()
+        .unwrap()
+        .contains(&("board_light", "line".into())));
+    let c = led.caps("p");
+    assert!(
+        c.contains("width: 1,") && c.contains("Mono") && c.contains("KeyClass::One"),
+        "{c}"
+    );
+    let fw = led.firmware().unwrap();
+    assert!(fw.contains("($l:ident, light) => { $crate::assemble::desc::take_line!($l, led) }"));
+    assert!(fw.contains("($l:ident, led) => { $crate::assemble::desc::take_line!($l, none) }"));
+    // a light the board does not have: refused
+    let t = text("doit-aibox");
+    assert!(Board::parse(&t.replace("line = \"led\"", "line = \"lamp\"")).is_err());
+    assert!(Board::parse(&t.replace("line = \"led\"", "strip = \"led\"")).is_err());
+}
+
+#[test]
+fn oled_pilots() {
+    for (id, h) in [("bread-s3-oled64", 64), ("bread-s3-oled32", 32)] {
+        let b = board(id);
+        assert_eq!(b.ui_profile().unwrap(), "oled");
+        assert!(b
+            .cfgs()
+            .unwrap()
+            .contains(&("board_display", "ssd1306".into())));
+        let fw = b.firmware().unwrap();
+        assert!(
+            fw.contains(&format!(
+                "width: 128, height: {h}, x_offset: 0, mirror_x: true, mirror_y: true"
+            )),
+            "{fw}"
+        );
+    }
+    // an SH1106 is the same driver; an OLED off the board's I2C bus is refused
+    let t = text("bread-s3-oled64");
+    let sh = Board::parse(&t.replace("chip = \"ssd1306\"", "chip = \"sh1106\"")).unwrap();
+    assert!(sh
+        .cfgs()
+        .unwrap()
+        .contains(&("board_display", "ssd1306".into())));
+    assert!(sh.firmware().unwrap().contains("ssd1306::Chip::Sh1106"));
 }

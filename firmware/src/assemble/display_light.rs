@@ -1,0 +1,145 @@
+//! A headless board's status light as the station's `Display` (`ui-headless`): its LEDs are a
+//! row of pixels, one each, in the framebuffer. Addressable LEDs (WS2812, SK6812) on an RMT
+//! channel (`board_light = "ws2812"`), a plain LED on its line (`"line"`), or nothing.
+//!
+//! RMT: 80 MHz over 2, 40 MHz ticks; the whole frame in the channel's memory (blocks borrowed
+//! from the channels after it), so no refill interrupt has to keep up; the line stays low for
+//! the latch after each frame.
+use station::platform::{Display, Rect};
+
+use super::{H, W};
+use crate::fb::FrameBuf;
+
+pub type Panel = Light;
+
+/// (the Core2's count of SPI transfers whose completion was lost; none here)
+pub static LCD_LOST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// (the panel transfer counters; a light has none)
+#[cfg(feature = "bringup")]
+pub static LCD_XFERS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+#[cfg(feature = "bringup")]
+pub static LCD_FB_BYTES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// The LEDs' level: the picture's colours at this much of 255 (an LED at full is glaring).
+#[cfg(board_light = "ws2812")]
+const LEVEL: u32 = 64;
+/// The RMT's ticks.
+#[cfg(board_light = "ws2812")]
+const TICK_HZ: u32 = 40_000_000;
+#[cfg(board_light = "ws2812")]
+const ENCODER: ws2812::Encoder =
+    ws2812::Encoder::new(super::desc::LIGHT_CHIP, ws2812::Order::Grb, TICK_HZ);
+/// Pulse codes of a frame, and the channel memory blocks (48 codes each) that hold it.
+#[cfg(board_light = "ws2812")]
+const CODES: usize = ENCODER.symbols(W);
+#[cfg(board_light = "ws2812")]
+const BLOCKS: u8 = {
+    let b = CODES.div_ceil(48);
+    assert!(
+        b <= 8,
+        "a light of more LEDs than one RMT channel's memory holds"
+    );
+    b as u8
+};
+
+pub struct Light {
+    fb: FrameBuf,
+    #[cfg(board_light = "ws2812")]
+    tx: esp_hal::rmt::Channel<'static, esp_hal::Async, esp_hal::rmt::Tx>,
+    #[cfg(board_light = "ws2812")]
+    codes: alloc::boxed::Box<[esp_hal::rmt::PulseCode; CODES]>,
+    #[cfg(board_light = "line")]
+    line: super::desc::LightLine,
+}
+
+/// The LEDs on their data pin.
+#[cfg(board_light = "ws2812")]
+pub(super) fn init(
+    rmt: esp_hal::peripherals::RMT<'static>,
+    pin: impl esp_hal::gpio::interconnect::PeripheralOutput<'static>,
+) -> Light {
+    use esp_hal::rmt::{Rmt, TxChannelConfig, TxChannelCreator};
+    let rmt = Rmt::new(rmt, esp_hal::time::Rate::from_mhz(80))
+        .unwrap()
+        .into_async();
+    let tx = rmt
+        .channel0
+        .configure_tx(
+            &TxChannelConfig::default()
+                .with_clk_divider(2)
+                .with_idle_output(true)
+                .with_idle_output_level(esp_hal::gpio::Level::Low)
+                .with_memsize(BLOCKS),
+        )
+        .unwrap()
+        .with_pin(pin);
+    Light {
+        fb: FrameBuf::new(W, H),
+        tx,
+        codes: alloc::boxed::Box::new([esp_hal::rmt::PulseCode::end_marker(); CODES]),
+    }
+}
+
+/// The plain LED on its line.
+#[cfg(board_light = "line")]
+pub(super) fn init(line: super::desc::LightLine) -> Light {
+    Light {
+        fb: FrameBuf::new(W, H),
+        line,
+    }
+}
+
+/// No light: the frame goes nowhere.
+#[cfg(not(any(board_light = "ws2812", board_light = "line")))]
+pub(super) fn init() -> Light {
+    Light {
+        fb: FrameBuf::new(W, H),
+    }
+}
+
+impl Light {
+    /// (The ESP32's framebuffer moves to the APP core's PSRAM half; nothing to move here.)
+    pub fn renew_frame(&mut self) {}
+}
+
+impl Display for Light {
+    type Frame = FrameBuf;
+
+    fn frame(&mut self) -> &mut FrameBuf {
+        &mut self.fb
+    }
+
+    #[allow(unused_variables)]
+    async fn flush(&mut self, dirty: &[Rect]) {
+        if dirty.is_empty() {
+            return;
+        }
+        #[cfg(board_light = "ws2812")]
+        {
+            let mut leds = [ws2812::Color::OFF; W];
+            for (x, led) in leds.iter_mut().enumerate() {
+                let p = self.fb.pixel(x, 0);
+                let ch = |v: u16, bits: u32| (v as u32 * 255 / ((1 << bits) - 1)) * LEVEL / 255;
+                *led = ws2812::Color::rgb(
+                    ch(p >> 11, 5) as u8,
+                    ch((p >> 5) & 0x3F, 6) as u8,
+                    ch(p & 0x1F, 5) as u8,
+                );
+            }
+            if ENCODER.encode(&leds, &mut self.codes[..]).is_some() {
+                if let Err(e) = self.tx.transmit(&self.codes[..]).await {
+                    log::warn!("light: {e:?}");
+                }
+                embassy_time::Timer::after_micros(ws2812::RESET_US as u64).await;
+            }
+        }
+        #[cfg(board_light = "line")]
+        {
+            use super::lines::Switch;
+            self.line.set(self.fb.pixel(0, 0) != 0).await;
+        }
+    }
+}
+
+/// From the panic handler: nothing (the light keeps what it showed).
+pub fn crash_screen(_title: &str, _text: &str) {}
