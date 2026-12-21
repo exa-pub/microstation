@@ -1,0 +1,131 @@
+# RaspiAudio Muse Radio (ESP32-S3, 8 MB flash, ST7789V 320 × 240 on SPI, ES8388 on its second
+# output pair, two encoders, keys on an ADC ladder and on GPIO 45/48). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `muse-radio` (`m5emu --wiring`: from
+# RaspiAudio's ESPHome configuration `esphomeRadio/radio.yaml`). Emulator-verified only. The Tune
+# encoder is the knob, the ladder's Confirm its push; not read: the Volume encoder, Mute, Assist,
+# keys 1-3, the IR receiver, the battery. The glass's quarter turn is a guess (m5emu draws the
+# panel unmounted, portrait): X and Y exchanged, Y mirrored, as the Yunliao S3's.
+
+[board]
+vendor = "RaspiAudio"
+title = "RaspiAudio Muse Radio"
+m5emu = "muse-radio"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 18, scl = 11 },
+  { id = "spi", kind = "spi", sclk = 12, mosi = 8 },
+  { id = "i2s", kind = "i2s", mclk = 0, bclk = 5, ws = 16, dout = 17, din = 4 },
+]
+key = [
+  { id = "volume", encoder = [42, 3] },
+  { id = "tune", encoder = [7, 6] },
+  { id = "mute", pin = 48 },
+  { id = "assist", pin = 45 },
+  { id = "key3", ladder = 1, volts = 0.43 },
+  { id = "confirm", ladder = 1, volts = 0.82 },
+  { id = "key1", ladder = 1, volts = 1.55 },
+  { id = "key2", ladder = 1, volts = 2.0 },
+]
+ladder = [
+  { pin = 1, idle_v = 3.3 },
+]
+# on USB, nothing in the headphone jack
+input = [
+  { to = "gpio21", from = "high" },
+  { to = "gpio10", from = "high" },
+]
+
+[wiring.lines]
+speaker = { all = [46] }
+lcd_reset = { from = "gpio9", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8388"
+variant = "out2"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 4
+dout = 17
+
+# the DAC's amplifier, unmuted by GPIO 46 high
+[[wiring.part]]
+id = "amp"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 40
+dc = 39
+reset = "lcd_reset"
+backlight = 41
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "muse-radio"
+name = "RaspiAudio Muse Radio"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_y = true
+invert = true
+
+# Tune turns, Confirm pushes.
+[station.input]
+knob = "tune"
+keys = ["confirm"]
+
+# No reference: calls take turns.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions. The microphone's gain is the left PGA (at most 24 dB); the DAC
+# as on the e-paper board. The levels are yunliao-s3's (not measured).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 140

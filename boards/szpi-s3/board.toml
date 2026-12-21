@@ -1,0 +1,157 @@
+# LCKFB SZPI ESP32-S3: a 320 × 240 ST7789 (IPS) on SPI, an FT5x06, an ES8311 with an NS4150B, an
+# ES7210 with two microphones (ZTS6216), a QMI8658, a PCA9557 (the panel's chip select, the
+# amplifier). Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `szpi-esp32s3` (`m5emu --wiring szpi-esp32s3`), xiaozhi-esp32
+# `main/boards/lckfb/szpi-esp32s3` (config.h, the board file: RGB, inverted, X and Y exchanged,
+# X mirrored; the touch the same; `AUDIO_INPUT_REFERENCE`). The wiring is RYMCU BigSmart's.
+# Emulator-verified only. Not used: the camera (GC0308; PWDN on the PCA9557's P2), the WS2812
+# on GPIO48.
+
+[board]
+vendor = "LCKFB"
+title = "LCKFB SZPI ESP32-S3"
+m5emu = "szpi-esp32s3"
+verified = "emulator"
+touch = [320, 240]
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  { id = "spi", kind = "spi", sclk = 41, mosi = 40 },
+  { id = "i2s", kind = "i2s", mclk = 38, bclk = 14, ws = 13, dout = 45, din = 12 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+lcd_cs = { from = "io.p0", pull = "high" }
+speaker = "io.p1"
+backlight = { from = "gpio42", active = "low", pull = "high" }
+
+[[wiring.part]]
+id = "io"
+chip = "pca9557"
+bus = "i2c"
+address = 0x19
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+dout = 45
+
+# MIC3: the codec's output (the reference)
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x41
+i2s = "i2s"
+din = 12
+echo_of = "codec"
+echo_inputs = [3]
+
+# the chip's axes are the glass's portrait ones (xiaozhi: swapped, X mirrored)
+[[wiring.part]]
+id = "touch"
+chip = "ft5x06"
+bus = "i2c"
+address = 0x38
+size = [240, 320]
+mount = { swap_xy = true, mirror_x = true }
+
+[[wiring.part]]
+id = "imu"
+chip = "qmi8658"
+bus = "i2c"
+address = 0x6a
+
+[[wiring.part]]
+id = "camera"
+chip = "gc0308"
+bus = "i2c"
+address = 0x21
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# the chip select is the PCA9557's P0, held active (the panel is alone on its bus)
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+dc = 39
+backlight = "backlight"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "szpi-s3"
+name = "LCKFB SZPI ESP32-S3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "lcd_cs", on = false },
+]
+
+# the 240 × 320 glass mounted landscape (xiaozhi: X and Y exchanged, X mirrored)
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_x = true
+invert = true
+
+[station.input]
+touch = "touch"
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions; streams are resampled at the edge. Levels not measured on
+# a board yet (the ESP32-S3-BOX-3's).
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

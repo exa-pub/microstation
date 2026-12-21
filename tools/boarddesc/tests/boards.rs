@@ -84,6 +84,7 @@ fn every_board_reads_and_writes_out() {
             "esp32-s3-box",
             "esp32-s3-box-3",
             "esp32-s3-cam",
+            "freenove-1in14",
             "genjutech-1in54",
             "hu-087",
             "jc3636k718c",
@@ -108,8 +109,11 @@ fn every_board_reads_and_writes_out() {
             "movecall-cuican",
             "movecall-moji",
             "mpython-v3",
+            "muse-radio",
             "nulllab-vox-v3",
+            "onju-voice",
             "otto-robot",
+            "otto-robot-cam",
             "p4-func-ev-v16",
             "qebabe-xiaoche",
             "respeaker-lite",
@@ -121,17 +125,21 @@ fn every_board_reads_and_writes_out() {
             "satellite1",
             "sensecap-watcher",
             "sp-box-1in28",
+            "sp-muma-1in54",
             "spotpear-ball-v1",
             "spotpear-tv",
             "stackchan",
             "sticks3",
             "stopwatch",
+            "szpi-s3",
             "t-cameraplus-v12",
             "t-circle-s3-v10",
             "t-circle-s3-v11",
+            "t-deck",
             "taiji-pi-s3",
             "taiji-pi-s3-pdm",
             "touch-3in49-v2",
+            "touch-lcd-1in46",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
             "touch-lcd-1in85",
@@ -600,6 +608,24 @@ fn a_panel_s_own_touch_side() {
 }
 
 #[test]
+fn keys_of_a_keypad_and_the_knob_of_two_encoders() {
+    // the T-Deck's Enter and Space, read from its keyboard beside the touch panel
+    let b = board("t-deck");
+    let cfgs = b.cfgs().unwrap();
+    for want in [("board_keys", "gpio-keypad"), ("board_input", "both"), ("board_adc", "es7210"), ("board_mic_port", "own")] {
+        assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
+    }
+    assert!(b.caps("p").contains("keys: p::KeyClass::Two"));
+    let fw = b.firmware().unwrap();
+    assert!(fw.contains("pub const KEYPAD_CELLS: [(u8, u8); 2] = [(3, 3), (5, 0)];"), "{fw}");
+    // the Muse Radio's Tune encoder, Volume not read
+    let r = board("muse-radio");
+    assert!(r.firmware().unwrap().contains("($p:ident, knob_a) => { $p.GPIO7 }"));
+    let t = text("muse-radio").replace("knob = \"tune\"\n", "");
+    assert!(Board::parse(&t).unwrap_err().contains("name the knob"));
+}
+
+#[test]
 fn keys_on_a_resistor_ladder() {
     let b = board("box-lite");
     assert_eq!(b.ui_profile().unwrap(), "compact");
@@ -670,9 +696,9 @@ fn audio_without_a_codec_and_the_es8388() {
     // buses named as their roles (`mic`, `amp`)
     let ball = board("spotpear-ball-v1").firmware().unwrap();
     assert_eq!(ball.matches("pub type MicPeriph").count(), 1);
-    // ... not on the speaker's port
-    let shared = text("bread-s3-lcd").replace("i2s = \"i2s_mic\"", "i2s = \"i2s_spk\"");
-    assert!(Board::parse(&shared).unwrap_err().contains("speaker's port"));
+    // ... on the speaker's port: its slots 32 bits wide
+    let cam = board("otto-robot-cam").cfgs().unwrap();
+    assert!(cam.contains(&("board_mic_port", "speaker".into())));
     // the ES8388: its output pair, the speaker's signal on the right ADC
     let es = board("yunliao-s3");
     assert!(es.cfgs().unwrap().contains(&("board_codec", "es8388".into())));

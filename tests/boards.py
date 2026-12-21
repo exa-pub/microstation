@@ -128,7 +128,7 @@ def run(id, image):
         {"name": "main", "seconds": END, "script": "script.txt", "screenshot": "end.png",
          "stdout": "console.log", "stderr": "report.txt"},
     ]
-    # Select on the first screen where the UI reads keys (no touch, or a knob): one key pressed
+    # Select on the first screen where the UI reads keys (no touch, a knob, or a keypad): one key pressed
     # twice, else key B (a knob's push; on e-paper twice, its own model); a knob's detent (next)
     # in a branch of its own
     wkeys = b.get("wiring", {}).get("key", [])
@@ -149,7 +149,9 @@ def run(id, image):
     light_shots = [f"{KEY_AT + t:.2f} {ser} shot" for t in LIGHT_SHOTS] if light else []
     if light and keys:
         steps = tap(keys[0], KEY_AT, 150)
-    if screen and (knob or not touch):
+    # (a keypad's keys are read beside a touch panel)
+    keypad = any("keypad" in k for k in keys)
+    if screen and (knob or not touch or keypad):
         if len(keys) == 1 and not knob:
             steps = tap(keys[0], KEY_AT, 80) + tap(keys[0], KEY_AT + 0.2, 80)
         elif keys:
@@ -157,7 +159,17 @@ def run(id, image):
             steps = tap(b_key, KEY_AT, 150)
             if screen.get("refresh") == "slow":
                 steps = tap(b_key, KEY_AT, 80) + tap(b_key, KEY_AT + 0.2, 80)
-    turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
+    # (of two encoders the one `[station.input] knob` names: m5emu's `knob` turns the first, so
+    # its contacts' quadrature by hand, 2 ms a phase)
+    # A compact screen's first card has nothing to turn to: there the detent comes after the
+    # key's press, on the next screen, and is compared with the key's branch.
+    round_ = bool(screen) and screen.get("corner_radius", 0) * 2 >= min(screen.get("pixels", [1, 1]))
+    after = screen and knob and not round_ and steps
+    at = KEY_AT + 1.0 if after else KEY_AT
+    named = next((k["encoder"] for k in wkeys if k["id"] == st.get("input", {}).get("knob")), None)
+    detent = [f"{at + 0.002 * i:.3f} gpio {named[p]} {l}" for i, (p, l) in
+              enumerate([(0, 0), (1, 0), (0, 1), (1, 1)])] if named else [f"{at} knob cw 1"]
+    turn = ((steps if after else []) + detent) if screen and knob else []
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
     panel = bool(screen and screen.get("backlight") == "panel")
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
@@ -269,11 +281,19 @@ def run(id, image):
                 _, _, q = png_pixels(os.path.join(d, y))
                 return sum(1 for rp, rq in zip(p, q) for u, v in zip(rp, rq) if u != v)
             pairs = ([("idle.png", "key.png", "the keys")] if steps else []) + \
-                ([("idle.png", "turn.png", "the knob")] if turn else [])
+                ([("key.png" if after else "idle.png", "turn.png", "the knob")] if turn else [])
+            def logged(x):
+                with open(os.path.join(d, x), errors="replace") as f:
+                    return sum(1 for line in f if not line.startswith("[emu]"))
             for x, y, what in pairs:
                 moved = changed(x, y)
                 out.append(f"input: {what}: {moved} pixels changed")
-                if moved < 50:
+                # (a keypad's key beside touch may act without a new picture, as a rescan of
+                # the networks: what the station logged then)
+                more = logged("key.out") - logged("idle.out") if keypad and what == "the keys" else 0
+                if more > 0:
+                    out.append(f"input: {what}: the station logged {more} lines more")
+                if moved < 50 and more <= 0:
                     errs.append(f"the screen did not answer {what}")
         if levels:
             def light(x):

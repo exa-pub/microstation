@@ -522,11 +522,35 @@ def beeps_wav(lab, ms):
     return make_wav(os.path.join(lab.dir, f"beeps_{ms}.wav"), 24000, f"beeps:880:{ms}:160:90:9000")
 
 
-def playback(lab, label, reply_ms, whole=True):
-    """What the emulated speaker played since the last capture, measured: saved as LABEL.wav;
-    -> a dict (rate, sound_ms, hz, rms of the bursts, correlation of the reply's first second
-    and of the whole reply with the reference beeps, the breaks in the beep pattern)."""
-    pcm, rate = lab.rig.speaker_capture()
+def played_out(lab, quiet_ms=300, timeout=30):
+    """What the emulated speaker played since the last capture, up to the moment it has been
+    quiet for `quiet_ms` of emulated time (longer than the beeps' pauses): -> (samples, rate).
+    On a full-duplex board the call is back to listening once the station has handed the answer
+    to the audio task; its last few hundred milliseconds are then still in the codec's rings,
+    on their way to the speaker."""
+    rig, pcm, rate = lab.rig, [], 0
+    heard = None                                    # emulated time of the last sound seen
+    end = time.time() + timeout
+    while True:
+        now = rig.emu.emu_time()
+        chunk, r = rig.speaker_capture()
+        if chunk:
+            pcm += chunk
+            rate = r
+            if any(abs(v) >= 300 for v in chunk): heard = now
+        if heard is not None and now - heard >= quiet_ms / 1000:
+            return pcm, rate
+        if time.time() > end:
+            raise Failure(f"[{lab.name}] the emulated speaker did not fall quiet within {timeout} s")
+        rig.emu.sleep_emu(0.05)
+
+
+def playback(lab, label, reply_ms, whole=True, played=None):
+    """What the emulated speaker played since the last capture (or `played`: (samples, rate)),
+    measured: saved as LABEL.wav; -> a dict (rate, sound_ms, hz, rms of the bursts, correlation
+    of the reply's first second and of the whole reply with the reference beeps, the breaks in
+    the beep pattern)."""
+    pcm, rate = played or lab.rig.speaker_capture()
     expect(pcm and rate, f"[{lab.name}] the emulated speaker played nothing ({label})")
     path = write_wav(os.path.join(lab.dir, f"{label}.wav"), pcm, rate)
     info = wav_info(path)
@@ -968,7 +992,7 @@ def test_a3_call_duplex(port):
         rig.speaker_capture()
         mark, plays = ask_duplex(lab, question)
         lab.wait(r"call: Listening", mark, timeout=60)
-        first = playback(lab, "played_turn1", 3000)
+        first = playback(lab, "played_turn1", 3000, played=played_out(lab))
         lab.note("measurements.txt", f"turn 1: question played {plays} time(s); the speaker open at {play_rate} Hz")
         expect(first["rate"] == play_rate, f"the emulator's speaker ran at {first['rate']} Hz, the station opened it at {play_rate} Hz")
         expect(2850 <= first["sound_ms"] <= 3100, f"the speaker played {first['sound_ms']:.0f} ms of sound for a reply of 3000 ms")
@@ -977,7 +1001,7 @@ def test_a3_call_duplex(port):
         expect(not re.search(r"audio: recording at", rig.log_plain(mark)), "the microphone was opened again during the answer: the call took turns")
         # the answer's echo on the microphone started no turn: one speech start (the question)
         call = fake.get("voice/calls")[0]
-        starts = [e for e in call.get("server_events", []) if e.get("type") == "input_audio_buffer.speech_started"] if "server_events" in call else None
+        starts = [e for e in call.get("server_events", []) if e == "input_audio_buffer.speech_started"] if "server_events" in call else None
         cuts = len(call.get("truncations", []))
         expect(cuts == 0, f"the answer was cut {cuts} time(s) without the caller speaking: its echo reached the voice socket")
         lab.note("measurements.txt", f"turn 1: truncations {cuts}" + (f", speech starts {len(starts)}" if starts is not None else ""))

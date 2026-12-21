@@ -9,7 +9,9 @@
 //!   bus, only its enable), and the microphone is an ADC, an I2S MEMS microphone or a PDM
 //!   microphone (`board_mic`: `i2s`, `pdm`; no reference: calls take turns);
 //! * the microphone on an I2S port of its own (`board_mic_port = "own"`, its own clocks; a PDM
-//!   microphone on I2S0, the only port with the PDM filter), else on the transmitter's;
+//!   microphone on I2S0, the only port with the PDM filter), else on the transmitter's; an I2S
+//!   MEMS microphone there (`board_mic_port = "speaker"`) makes the port's slots 32 bits wide,
+//!   the amplifier's word in both;
 //! * an amplifier set up over I2C (`board_amp`): an AW88298 plays the I2S itself (the CoreS3:
 //!   no codec, an ES7210 hears its output), an AW87559 after the codec; the engine sets it up
 //!   with the codec, mutes it while nothing plays and powers it down with the codec;
@@ -119,8 +121,15 @@ const FRAME: usize = 4;
 const FRAME: usize = 2;
 #[cfg(board_codec = "dsp")]
 const FRAME: usize = 8;
-/// Bytes of a sample in the transmit ring: 16 bits, or a DSP's two 32-bit slots.
-const TX_BPS: usize = if cfg!(board_codec = "dsp") { 8 } else { 2 };
+/// Bytes of a sample in the transmit ring: 16 bits, a 32-bit word (a port shared with an I2S
+/// microphone: the word in both slots), or a DSP's two 32-bit slots.
+const TX_BPS: usize = if cfg!(board_codec = "dsp") {
+    8
+} else if cfg!(board_mic_port = "speaker") {
+    4
+} else {
+    2
+};
 /// The rate of the microphone's port (a DSP's own microphone link may differ).
 const MIC_PORT_RATE: u32 = desc::MIC_PORT_RATE;
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
@@ -401,19 +410,25 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
     // Philips, 16-bit samples in 16-bit slots, MCLK = 256 fs (what the codec is set up for),
     // WS at half the frame, the transmitter's one sample in every slot, the receiver's every
     // slot (stereo: microphone left, DAC reference right) on the transmitter's BCLK and WS
-    #[cfg(not(board_codec = "dsp"))]
+    #[cfg(not(any(board_codec = "dsp", board_mic_port = "speaker")))]
     let unit = TdmUnitConfig::new_tdm_philips()
         .with_sample_rate(Rate::from_hz(I2S_RATE))
         .with_data_format(DataFormat::Data16Channel16);
-    // (a DSP's link: 32-bit stereo, the speaker's sample in both slots)
-    #[cfg(board_codec = "dsp")]
+    // (a DSP's link, a port shared with an I2S microphone: 32-bit slots)
+    #[cfg(any(board_codec = "dsp", board_mic_port = "speaker"))]
     let unit = TdmUnitConfig::new_tdm_philips()
         .with_sample_rate(Rate::from_hz(I2S_RATE))
         .with_data_format(DataFormat::Data32Channel32);
-    #[cfg(not(any(board_adc = "es7210", board_codec = "dsp")))]
+    #[cfg(not(any(board_adc = "es7210", board_codec = "dsp", board_mic_port = "speaker")))]
     let (tx_ch, rx_ch) = (Channels::MONO, Channels::STEREO);
     #[cfg(board_codec = "dsp")]
     let (tx_ch, rx_ch) = (Channels::STEREO, Channels::STEREO);
+    // (the speaker's word in both slots, the microphone's in the slot its L/R strap picks)
+    #[cfg(board_mic_port = "speaker")]
+    let (tx_ch, rx_ch) = (
+        Channels::MONO,
+        Channels::new(2, 1 << desc::MIC_SLOT_RIGHT as u8, None),
+    );
     #[cfg(board_adc = "es7210")]
     let (tx_ch, rx_ch) = (
         Channels::new(SLOTS as u8, 0b1, None),
@@ -1161,6 +1176,9 @@ fn pump(run: &mut Run) {
                         let [lo, hi] = v.to_le_bytes();
                         if TX_BPS == 2 {
                             (o[0], o[1]) = (lo, hi);
+                        } else if TX_BPS == 4 {
+                            // (a 32-bit word, the sample in the top half)
+                            o.copy_from_slice(&[0, 0, lo, hi]);
                         } else {
                             // (both 32-bit slots, the sample in the top half)
                             o.copy_from_slice(&[0, 0, lo, hi, 0, 0, lo, hi]);
