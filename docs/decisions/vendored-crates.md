@@ -17,6 +17,8 @@
 - ESP32 `irom_seg` up to 0x40400000, as ESP-IDF maps it (3 MB left the bring-up image no room).
 - P4 `TrngSource` (the SAR ADC as entropy) from esp-hal 1.3.0, and the RNG read from v3's
   `LP_TRNG`: the P4 has no radio to make its numbers random ([esp-hosted.md](esp-hosted.md)).
+- A DMA receive stream read on in its last descriptor from where the last read stopped
+  (esp-hal#6590; a late read repeated data there and swapped microphone and reference slots).
 
 ## esp-radio 1.0.0-beta.1, esp-radio-rtos-driver 0.4.2
 
