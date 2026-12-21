@@ -8,7 +8,7 @@
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
 //! | lines, power-up | `lines` (`board_lines_on`: PMIC and expander lines; `board_pmic`) |
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
-//! | screen | `display_dcs`, `display_qspi`, `display_ssd1681`, `display_ssd1306`; a headless board's status light `display_light` (`board_display`, `board_light`) |
+//! | screen | `display_dcs`, `display_qspi`, `display_epd` (SSD16xx, SSD2683), `display_ssd1306`, `display_st7305`; a headless board's status light `display_light` (`board_display`, `board_light`) |
 //! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`); none: no input |
 //! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`) |
 //! | clock | `rtc` (`board_rtc`) |
@@ -68,8 +68,11 @@ mod display;
 #[cfg(board_display = "dcs-qspi")]
 #[path = "display_qspi.rs"]
 mod display;
-#[cfg(board_display = "ssd1681")]
-#[path = "display_ssd1681.rs"]
+#[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+#[path = "display_epd.rs"]
+mod display;
+#[cfg(board_display = "st7305")]
+#[path = "display_st7305.rs"]
 mod display;
 #[cfg(board_display = "ssd1306")]
 #[path = "display_ssd1306.rs"]
@@ -125,7 +128,7 @@ pub use rtc::Rtc;
 #[cfg(ui_profile = "touch-rect")]
 pub type Frontend = ui_touch_rect::Ui;
 #[cfg(ui_profile = "epaper")]
-pub type Frontend = ui_epaper::Paper;
+pub type Frontend = ui_epaper::Paper<ui_epaper::Size<{ W as i32 }, { H as i32 }>>;
 #[cfg(ui_profile = "compact")]
 pub type Frontend = ui_compact::Compact;
 #[cfg(ui_profile = "round")]
@@ -306,20 +309,50 @@ pub async fn init() -> Board {
         desc::pin!(p, screen_cs),
     )
     .await;
-    #[cfg(board_display = "ssd1681")]
+    #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
     let display = display::init(
-        desc::periph!(p, spi),
-        desc::pin!(p, spi_sclk),
-        desc::pin!(p, spi_mosi),
-        desc::pin!(p, epd_cs),
-        desc::pin!(p, epd_dc),
-        desc::pin!(p, epd_reset),
-        desc::pin!(p, epd_busy),
-        lines.epd_supply,
+        desc::periph!(p, screen),
+        desc::pin!(p, screen_sclk),
+        desc::pin!(p, screen_mosi),
+        desc::pin!(p, screen_cs),
+        desc::pin!(p, screen_dc),
+        desc::pin!(p, screen_reset),
+        desc::pin!(p, screen_busy),
+        desc::role_line!(lines, screen_supply),
     )
     .await;
-    #[cfg(board_display = "ssd1306")]
+    #[cfg(board_display = "st7305")]
+    let display = display::init(
+        desc::periph!(p, screen),
+        desc::pin!(p, screen_sclk),
+        desc::pin!(p, screen_mosi),
+        desc::pin!(p, screen_cs),
+        desc::pin!(p, screen_dc),
+        desc::pin!(p, screen_reset),
+    )
+    .await;
+    #[cfg(all(board_display = "ssd1306", not(board_screen_bus = "own")))]
     let display = display::init(I2cDev(bus)).await;
+    // (an OLED on an I2C bus of its own: alone on it)
+    #[cfg(board_screen_bus = "own")]
+    let display = display::init(I2cDev(mk_static!(
+        I2cBus,
+        Mutex::new(
+            I2c::new(
+                desc::periph!(p, screen),
+                esp_hal::i2c::master::Config::default()
+                    .with_frequency(Rate::from_khz(desc::SCREENBUS_KHZ))
+                    .with_software_timeout(esp_hal::i2c::master::SoftwareTimeout::Transaction(
+                        esp_hal::time::Duration::from_millis(50),
+                    )),
+            )
+            .unwrap()
+            .with_sda(desc::pin!(p, screen_sda))
+            .with_scl(desc::pin!(p, screen_scl))
+            .into_async()
+        )
+    )))
+    .await;
     #[cfg(all(board_display = "light", board_light = "ws2812"))]
     let display = display::init(p.RMT, desc::pin!(p, light));
     #[cfg(all(board_display = "light", board_light = "line"))]

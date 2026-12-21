@@ -16,8 +16,9 @@ SSD2683) and its supply. `[station.screen]` gives the rest:
 
 | Field | Config | Meaning |
 | --- | --- | --- |
-| `pixels = [w, h]` | `Spec::glass` / `ssd2683::Config::glass` | the glass in RAM order: sources (a multiple of 8) × gates |
+| `pixels = [w, h]` | `Spec::glass` / `ssd2683::Config::glass` | the picture; the glass in RAM order (sources, a multiple of 8, × gates) is it turned by `rotation` and times `scale` |
 | `rotation` | `rotation` | the picture on the glass: 0, 90, 180, 270 (the Maza AI's landscape: 270) |
+| `scale` | (the board runtime) | glass pixels per picture pixel along each side: 2 on the 3.97" (the UI's type at a readable size) |
 | `flip_y` | `Spec::flip_y` | the first gate line at the bottom (`Spec::ssd1677` sets it, as on the 3.97") |
 
 The SSD2683 compares old and new pixels itself only when sent both: its panel keeps a 1-bit copy

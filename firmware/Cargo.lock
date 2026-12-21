@@ -3452,6 +3452,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "st7305"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "st77922"
 version = "0.1.0"
 dependencies = [
@@ -3573,6 +3581,7 @@ dependencies = [
  "spd2010",
  "ssd1306",
  "ssd16xx",
+ "st7305",
  "st77922",
  "static_cell",
  "station",

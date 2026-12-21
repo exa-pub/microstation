@@ -1,6 +1,7 @@
 //! Boot, the buttons card, Wi-Fi setup, sign-in and the skill offer (§4.1–4.4).
 
 use alloc::format;
+use alloc::string::String;
 
 use uikit::canvas::Canvas;
 use uikit::font::{BODY, BOLD, CODE, LABEL, SMALL, TITLE};
@@ -9,8 +10,8 @@ use uikit::qr::Qr;
 use uikit::text::Align;
 use uimodel::{Rect, SignInFail, SignInModel, SkillState, SonicPhase, WifiFail, WifiModel};
 
-use crate::kit::{self, Hint, Right, CONTENT, INK, M, PAPER, ROW1, W};
-use crate::Paper;
+use crate::kit::{self, Hint, Right, INK, M, PAPER, ROW1};
+use crate::{Glass, Paper};
 
 /// The options of the Wi-Fi failure cards (none elsewhere).
 pub(crate) fn wifi_options(w: Option<&WifiModel>) -> &'static [&'static str] {
@@ -31,24 +32,34 @@ pub(crate) fn skill_offer_options(state: &SkillState) -> &'static [&'static str]
 }
 
 /// Starting: logo, name, one static line.
-pub fn boot(c: &mut Canvas<'_>, p: &Paper) {
-    let x = (W - icons::LOGO_PX) / 2;
-    icons::logo(c, x, 34);
-    kit::line(
-        c,
-        Rect::new(0, 114, W, 30),
-        "MicroStation",
-        &TITLE,
-        Align::Center,
-    );
+pub fn boot<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
     let s = if p.data.boot.is_empty() {
         "Starting…"
     } else {
         p.data.boot.as_str()
     };
+    if G::BAR {
+        // the logo beside the name
+        let x = M + 16;
+        icons::logo(c, x, (G::H - icons::LOGO_PX) / 2);
+        let tx = x + icons::LOGO_PX + 16;
+        let r = Rect::new(tx, G::H / 2 - 30, G::W - tx - M, 30);
+        kit::line(c, r, "MicroStation", &TITLE, Align::Left);
+        kit::line(c, Rect::new(tx, G::H / 2 + 4, r.w, 20), s, &SMALL, Align::Left);
+        return;
+    }
+    let x = (G::W - icons::LOGO_PX) / 2;
+    icons::logo(c, x, G::DY + 34);
     kit::line(
         c,
-        Rect::new(M, 150, W - 2 * M, 20),
+        Rect::new(0, G::DY + 114, G::W, 30),
+        "MicroStation",
+        &TITLE,
+        Align::Center,
+    );
+    kit::line(
+        c,
+        Rect::new(M, G::DY + 150, G::W - 2 * M, 20),
         s,
         &SMALL,
         Align::Center,
@@ -56,11 +67,14 @@ pub fn boot(c: &mut Canvas<'_>, p: &Paper) {
 }
 
 /// The buttons card: what each key does, drawn as the two keys at their places.
-pub fn buttons(c: &mut Canvas<'_>, p: &Paper) {
-    kit::status_bar(c, &p.data, "Buttons", Right::Time);
-    let key = |c: &mut Canvas<'_>, y: i32, up: bool, name: &str, lines: &[&str]| {
+pub fn buttons<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
+    kit::status_bar::<G>(c, &p.data, "Buttons", Right::Time);
+    // (the card centred; on a bar the keys side by side)
+    let (dx, dy) = if G::BAR { (0, -4) } else { (G::DX, G::DY) };
+    let col = if G::BAR { G::W / 2 } else { G::W };
+    let key = |c: &mut Canvas<'_>, x: i32, y: i32, up: bool, name: &str, lines: &[&str]| {
         // The key: a framed cap with its arrow and its silk-screen name.
-        let k = Rect::new(M, y, 46, 50);
+        let k = Rect::new(x + M, y, 46, 50);
         c.round_frame(k, 6, 2, INK, PAPER);
         kit::arrow(c, k.cx(), y + 10, 13, up);
         kit::line(
@@ -75,59 +89,63 @@ pub fn buttons(c: &mut Canvas<'_>, p: &Paper) {
             let font = if i == 0 { &BOLD } else { &SMALL };
             let h = if i == 0 { 20 } else { 16 };
             let ly = y + if i == 0 { 0 } else { 20 + (i as i32 - 1) * 16 };
-            kit::line(c, Rect::new(x, ly, W - x - 2, h), l, font, Align::Left);
+            kit::line(c, Rect::new(x, ly, k.x - M + col - x - 2, h), l, font, Align::Left);
         }
     };
     key(
         c,
-        26,
+        dx,
+        dy + 26,
         true,
         "BOOT",
         &["Up", "2×  Back", "Hold  Home · Talk"],
     );
+    let (x2, y2) = if G::BAR { (col, dy + 26) } else { (dx, dy + 86) };
     key(
         c,
-        86,
+        x2,
+        y2,
         false,
         "PWR",
         &["Down", "2×  Select", "Hold  power (battery)"],
     );
+    let y = if G::BAR { 80 - 146 } else { dy };
     kit::line(
         c,
-        Rect::new(M, 146, W - 2 * M, 30),
+        Rect::new(M, y + 146, G::W - 2 * M, 30),
         "Press ▼ twice to go on",
         &BODY,
         Align::Center,
     );
     // The ▼ glyph is not in the fonts: draw it over the placeholder.
     let tw = uikit::text::measure(&BODY, "Press ▼ twice to go on");
-    let x = (W - tw) / 2 + uikit::text::measure(&BODY, "Press ");
+    let x = (G::W - tw) / 2 + uikit::text::measure(&BODY, "Press ");
     c.fill(
-        Rect::new(x, 150, uikit::text::measure(&BODY, "▼"), 22),
+        Rect::new(x, y + 150, uikit::text::measure(&BODY, "▼"), 22),
         PAPER,
     );
-    kit::arrow(c, x + 5, 157, 11, false);
-    kit::hint_bar(c, &p.data, Hint::None, Hint::Double("Continue"));
+    kit::arrow(c, x + 5, y + 157, 11, false);
+    kit::hint_bar::<G>(c, &p.data, Hint::None, Hint::Double("Continue"));
 }
 
 /// Wi-Fi setup: by `Data::wifi`, or the password-by-sound page.
-pub fn wifi(c: &mut Canvas<'_>, p: &Paper, focus: usize, sonic: bool) {
+pub fn wifi<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize, sonic: bool) {
     let d = &p.data;
     if sonic {
         return sonic_page(c, p);
     }
     match d.wifi.as_ref().unwrap_or(&WifiModel::Scanning) {
         WifiModel::Scanning => {
-            kit::status_bar(c, d, "Wi‑Fi", Right::Time);
-            kit::state(c, CONTENT, Some(Icon::Wifi), "Looking for networks…", "");
-            kit::hint_bar(c, d, Hint::Double("Back"), Hint::None);
+            kit::status_bar::<G>(c, d, "Wi‑Fi", Right::Time);
+            kit::state::<G>(c, G::CONTENT, Some(Icon::Wifi), "Looking for networks…", "");
+            kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::None);
         }
         WifiModel::Networks(nets) => {
             let n = nets.len() + 1;
-            let (page, pages, first) = kit::paging(n, focus, 6);
-            kit::status_bar(c, d, "Wi‑Fi", Right::Page(page, pages));
-            for i in first..(first + 6).min(n) {
-                let r = kit::row_rect(i - first, ROW1);
+            let (page, pages, first) = kit::paging(n, focus, G::ROWS1);
+            kit::status_bar::<G>(c, d, "Wi‑Fi", Right::Page(page, pages));
+            for i in first..(first + G::ROWS1).min(n) {
+                let r = kit::row_rect::<G>(i - first, ROW1);
                 let focused = i == focus;
                 if focused {
                     kit::focus(c, r);
@@ -178,20 +196,20 @@ pub fn wifi(c: &mut Canvas<'_>, p: &Paper, focus: usize, sonic: bool) {
                 Some(n) if n.connected || n.saved || !n.secured => "Connect",
                 Some(_) => "Password",
             };
-            kit::hint_bar(c, d, Hint::Double("Back"), Hint::Double(sel));
+            kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double(sel));
         }
         WifiModel::Connecting { ssid } => {
-            kit::status_bar(c, d, "Wi‑Fi", Right::Time);
-            kit::state(c, CONTENT, Some(Icon::Wifi), "Connecting to", ssid);
-            kit::hint_bar(c, d, Hint::Double("Cancel"), Hint::None);
+            kit::status_bar::<G>(c, d, "Wi‑Fi", Right::Time);
+            kit::state::<G>(c, G::CONTENT, Some(Icon::Wifi), "Connecting to", ssid);
+            kit::hint_bar::<G>(c, d, Hint::Double("Cancel"), Hint::None);
         }
         WifiModel::Connected { ssid } => {
-            kit::status_bar(c, d, "Wi‑Fi", Right::Time);
-            kit::state(c, CONTENT, Some(Icon::CheckCircle), "Connected", ssid);
-            kit::hint_bar(c, d, Hint::None, Hint::None);
+            kit::status_bar::<G>(c, d, "Wi‑Fi", Right::Time);
+            kit::state::<G>(c, G::CONTENT, Some(Icon::CheckCircle), "Connected", ssid);
+            kit::hint_bar::<G>(c, d, Hint::None, Hint::None);
         }
         WifiModel::Failed { ssid, reason } | WifiModel::Retrying { ssid, reason } => {
-            kit::status_bar(c, d, "Wi‑Fi", Right::Time);
+            kit::status_bar::<G>(c, d, "Wi‑Fi", Right::Time);
             let why = match reason {
                 WifiFail::WrongPassword => "Wrong password",
                 WifiFail::NotFound => "Network not found",
@@ -200,7 +218,7 @@ pub fn wifi(c: &mut Canvas<'_>, p: &Paper, focus: usize, sonic: bool) {
                 WifiFail::Other => "Something went wrong",
             };
             let t = format!("{why}: {ssid}");
-            kit::dialog(
+            kit::dialog::<G>(
                 c,
                 "Could not connect",
                 &t,
@@ -208,12 +226,12 @@ pub fn wifi(c: &mut Canvas<'_>, p: &Paper, focus: usize, sonic: bool) {
                 wifi_options(d.wifi.as_ref()),
                 focus,
             );
-            kit::hint_bar(c, d, Hint::Double("Other"), Hint::Double("Choose"));
+            kit::hint_bar::<G>(c, d, Hint::Double("Other"), Hint::Double("Choose"));
         }
         WifiModel::Rejected { ssid } => {
-            kit::status_bar(c, d, "Wi‑Fi", Right::Time);
+            kit::status_bar::<G>(c, d, "Wi‑Fi", Right::Time);
             let t = format!("{ssid} refused the saved password.");
-            kit::dialog(
+            kit::dialog::<G>(
                 c,
                 "Password rejected",
                 &t,
@@ -221,19 +239,31 @@ pub fn wifi(c: &mut Canvas<'_>, p: &Paper, focus: usize, sonic: bool) {
                 wifi_options(d.wifi.as_ref()),
                 focus,
             );
-            kit::hint_bar(c, d, Hint::Double("Other"), Hint::Double("Choose"));
+            kit::hint_bar::<G>(c, d, Hint::Double("Other"), Hint::Double("Choose"));
         }
     }
 }
 
-/// Height of the password page's QR box.
-pub(crate) const SONIC_QR_PX: i32 = 140;
+/// Height of the password page's QR box: beside the receiver's phase on a bar.
+pub(crate) const fn sonic_qr_px<G: Glass>() -> i32 {
+    if G::BAR {
+        G::CONTENT.h - 2
+    } else {
+        140
+    }
+}
 
 /// Password by sound: the QR of the password page, the receiver's phase under it.
-fn sonic_page(c: &mut Canvas<'_>, p: &Paper) {
+fn sonic_page<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
     let d = &p.data;
-    kit::status_bar(c, d, "Scan with phone", Right::Icons);
-    let qr_box = Rect::new(0, CONTENT.y + 1, W, SONIC_QR_PX);
+    kit::status_bar::<G>(c, d, "Scan with phone", Right::Icons);
+    // (on a bar the phase beside the code)
+    let px = sonic_qr_px::<G>();
+    let (qr_box, dy, x0) = if G::BAR {
+        (Rect::new(M, G::CONTENT.y + 1, px, px), G::CONTENT.cy() - 169, M + px)
+    } else {
+        (Rect::new(0, G::DY + G::CONTENT.y + 1, G::W, px), G::DY, 0)
+    };
     if let Some(qr) = &d.sonic_qr {
         qr.draw(c, qr_box);
     }
@@ -244,21 +274,21 @@ fn sonic_page(c: &mut Canvas<'_>, p: &Paper) {
         SonicPhase::Failed => (Icon::Warning, "Not clear: hold it closer".into()),
         SonicPhase::Done => (Icon::Check, "Received".into()),
     };
-    let tw = uikit::text::measure(&BOLD, &s);
-    let x = (W - tw - 22) / 2;
-    icons::icon(c, x, 161, 16, ic, INK, PAPER);
+    let tw = uikit::text::measure(&BOLD, &s).min(G::W - x0 - 22 - M);
+    let x = x0 + (G::W - x0 - tw - 22) / 2;
+    icons::icon(c, x, dy + 161, 16, ic, INK, PAPER);
     kit::line(
         c,
-        Rect::new(x + 22, 159, tw + 1, 20),
+        Rect::new(x + 22, dy + 159, tw + 1, 20),
         &s,
         &BOLD,
         Align::Left,
     );
-    kit::hint_bar(c, d, Hint::Double("Cancel"), Hint::None);
+    kit::hint_bar::<G>(c, d, Hint::Double("Cancel"), Hint::None);
 }
 
 /// Sign-in: the QR page (the whole glass but a caption, for 3 px modules) or the code page.
-pub fn signin(c: &mut Canvas<'_>, p: &Paper, code_page: bool) {
+pub fn signin<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, code_page: bool) {
     let d = &p.data;
     match d.signin.as_ref() {
         Some(SignInModel::Code {
@@ -268,7 +298,12 @@ pub fn signin(c: &mut Canvas<'_>, p: &Paper, code_page: bool) {
             ..
         }) => {
             if !code_page {
-                let qr_box = Rect::new(0, 0, W, 184);
+                // (on a bar the whole height, the caption beside it)
+                let qr_box = if G::BAR {
+                    Rect::new(0, 0, G::H, G::H)
+                } else {
+                    Rect::new(0, 0, G::W, G::H - 16)
+                };
                 if let Some(qr) = Qr::encode(url, qr_box.h) {
                     qr.draw(c, qr_box);
                 }
@@ -281,85 +316,105 @@ pub fn signin(c: &mut Canvas<'_>, p: &Paper, code_page: bool) {
                     format!("Code {code} ›"),
                     format!("Code {code}"),
                 ];
+                if G::BAR {
+                    let r = Rect::new(G::H, 0, G::W - G::H - M, G::H);
+                    let (t, more) = if code.is_empty() {
+                        (String::from("Sign in"), "Press for the code")
+                    } else {
+                        (format!("Code {code}"), "Press for more ›")
+                    };
+                    let lh = LABEL.line_height();
+                    kit::line(c, Rect::new(r.x, r.cy() - lh, r.w, lh), &t, &LABEL, Align::Left);
+                    kit::line(c, Rect::new(r.x, r.cy(), r.w, lh), more, &SMALL, Align::Left);
+                    return;
+                }
                 let caption = captions
                     .iter()
                     .filter(|_| !code.is_empty())
-                    .find(|s| uikit::text::measure(&LABEL, s) <= W - 4)
+                    .find(|s| uikit::text::measure(&LABEL, s) <= G::W - 4)
                     .map_or("Sign in · press for the code", |s| s.as_str());
-                kit::line(c, Rect::new(0, 182, W, 18), caption, &LABEL, Align::Center);
+                kit::line(c, Rect::new(0, G::H - 18, G::W, 18), caption, &LABEL, Align::Center);
                 return;
             }
-            kit::status_bar(c, d, "Sign in", Right::Time);
-            kit::line(c, Rect::new(0, 24, W, 18), "Code", &SMALL, Align::Center);
-            kit::line(c, Rect::new(0, 40, W, 42), code, &CODE, Align::Center);
+            kit::status_bar::<G>(c, d, "Sign in", Right::Time);
+            // (on a bar the text and the expiry beside the code)
+            let (cw, tx, ty, dy) = if G::BAR {
+                (G::W / 2, G::W / 2, 28 - 86, 2)
+            } else {
+                (G::W, 0, G::DY, G::DY)
+            };
+            let tw_all = G::W - tx;
+            kit::line(c, Rect::new(0, dy + 24, cw, 18), "Code", &SMALL, Align::Center);
+            kit::line(c, Rect::new(0, dy + 40, cw, 42), code, &CODE, Align::Center);
             kit::para(
                 c,
-                Rect::new(M, 86, W - 2 * M, 48),
+                Rect::new(tx + M, ty + 86, tw_all - 2 * M, 48),
                 "Open the link on your phone and check the code",
                 &SMALL,
                 3,
                 Align::Center,
             );
             if *expires_in_s > 0 {
+                let ey = if G::BAR { 82 - 146 } else { G::DY };
                 let s = format!("Expires in {} min", expires_in_s.div_ceil(60));
                 let tw = uikit::text::measure(&SMALL, &s);
-                let x = (W - tw - 20) / 2;
-                icons::icon(c, x, 146, 16, Icon::Hourglass, INK, PAPER);
+                let x = tx + (tw_all - tw - 20) / 2;
+                icons::icon(c, x, ey + 146, 16, Icon::Hourglass, INK, PAPER);
                 kit::line(
                     c,
-                    Rect::new(x + 20, 144, tw + 1, 20),
+                    Rect::new(x + 20, ey + 144, tw + 1, 20),
                     &s,
                     &SMALL,
                     Align::Left,
                 );
             }
-            kit::hint_bar(c, d, Hint::Double("Wi‑Fi"), Hint::Double("New code"));
+            kit::hint_bar::<G>(c, d, Hint::Double("Wi‑Fi"), Hint::Double("New code"));
         }
         Some(SignInModel::Failed(why)) => {
-            kit::status_bar(c, d, "Sign in", Right::Time);
+            kit::status_bar::<G>(c, d, "Sign in", Right::Time);
             let (q, t) = match why {
                 SignInFail::Expired => ("Code expired", "Get a new one and try again."),
                 SignInFail::Network => ("No connection", "Check the Wi‑Fi and try again."),
                 SignInFail::Denied => ("Sign-in refused", "The account did not allow it."),
                 SignInFail::Other => ("Sign-in failed", "Try again with a new code."),
             };
-            kit::dialog(c, q, t, &SMALL, &["New code"], 0);
-            kit::hint_bar(c, d, Hint::Double("Wi‑Fi"), Hint::Double("New code"));
+            kit::dialog::<G>(c, q, t, &SMALL, &["New code"], 0);
+            kit::hint_bar::<G>(c, d, Hint::Double("Wi‑Fi"), Hint::Double("New code"));
         }
         Some(SignInModel::Done { account }) => {
-            kit::status_bar(c, d, "Sign in", Right::Time);
-            kit::state(c, CONTENT, Some(Icon::CheckCircle), "Signed in", account);
-            kit::hint_bar(c, d, Hint::None, Hint::None);
+            kit::status_bar::<G>(c, d, "Sign in", Right::Time);
+            kit::state::<G>(c, G::CONTENT, Some(Icon::CheckCircle), "Signed in", account);
+            kit::hint_bar::<G>(c, d, Hint::None, Hint::None);
         }
         Some(SignInModel::Preparing) | None => {
-            kit::status_bar(c, d, "Sign in", Right::Time);
-            kit::state(c, CONTENT, Some(Icon::Sync), "Getting a code…", "");
-            kit::hint_bar(c, d, Hint::Double("Wi‑Fi"), Hint::None);
+            kit::status_bar::<G>(c, d, "Sign in", Right::Time);
+            kit::state::<G>(c, G::CONTENT, Some(Icon::Sync), "Getting a code…", "");
+            kit::hint_bar::<G>(c, d, Hint::Double("Wi‑Fi"), Hint::None);
         }
     }
 }
 
 /// The skill offer during setup.
-pub fn skill(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+pub fn skill<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
     let d = &p.data;
-    kit::status_bar(c, d, "Bot skill", Right::Time);
+    kit::status_bar::<G>(c, d, "Bot skill", Right::Time);
     match d.skill {
         SkillState::Installing | SkillState::Removing => {
-            kit::state(c, CONTENT, Some(Icon::Sync), "Adding the skill…", "");
-            kit::hint_bar(c, d, Hint::None, Hint::None);
+            kit::state::<G>(c, G::CONTENT, Some(Icon::Sync), "Adding the skill…", "");
+            kit::hint_bar::<G>(c, d, Hint::None, Hint::None);
         }
         SkillState::Installed { .. } => {
-            kit::state(
+            kit::state::<G>(
                 c,
-                CONTENT,
+                G::CONTENT,
                 Some(Icon::CheckCircle),
                 "Skill added",
                 "Your bots know what this station can do.",
             );
-            kit::hint_bar(c, d, Hint::None, Hint::None);
+            kit::hint_bar::<G>(c, d, Hint::None, Hint::None);
         }
         SkillState::Failed(_) => {
-            kit::dialog(
+            kit::dialog::<G>(
                 c,
                 "Could not add the skill",
                 "The server is not responding.",
@@ -367,10 +422,10 @@ pub fn skill(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
                 skill_offer_options(&d.skill),
                 focus,
             );
-            kit::hint_bar(c, d, Hint::Double("Skip"), Hint::Double("Choose"));
+            kit::hint_bar::<G>(c, d, Hint::Double("Skip"), Hint::Double("Choose"));
         }
         SkillState::NotInstalled => {
-            kit::dialog(
+            kit::dialog::<G>(
                 c,
                 "Add a skill for this station?",
                 "It tells your bots what this device can do and what its limits are.",
@@ -378,7 +433,7 @@ pub fn skill(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
                 skill_offer_options(&d.skill),
                 focus,
             );
-            kit::hint_bar(c, d, Hint::Double("Not now"), Hint::Double("Choose"));
+            kit::hint_bar::<G>(c, d, Hint::Double("Not now"), Hint::Double("Choose"));
         }
     }
 }

@@ -16,37 +16,43 @@ use uikit::canvas::Surface;
 use uikit::Color;
 use uimodel::{AppOwner, AppSurface, Dirty, Rect};
 
-use crate::{Paper, Screen, SIZE};
+use crate::{Glass, Paper, Screen};
 
-const N: usize = (SIZE * SIZE) as usize;
-
-/// A 200x200 picture, one bit a pixel (1 = ink).
-struct Bits(Vec<u8>);
+/// The picture, one bit a pixel (1 = ink), rows of `w` pixels.
+struct Bits {
+    bits: Vec<u8>,
+    w: i32,
+    h: i32,
+}
 
 impl Bits {
-    fn new() -> Self {
-        Self(vec![0; N / 8])
+    fn new(w: i32, h: i32) -> Self {
+        Self {
+            bits: vec![0; (w * h) as usize / 8],
+            w,
+            h,
+        }
     }
 
     fn get(&self, i: usize) -> bool {
-        self.0[i / 8] & (1 << (i % 8)) != 0
+        self.bits[i / 8] & (1 << (i % 8)) != 0
     }
 
     fn set(&mut self, i: usize, ink: bool) {
         if ink {
-            self.0[i / 8] |= 1 << (i % 8);
+            self.bits[i / 8] |= 1 << (i % 8);
         } else {
-            self.0[i / 8] &= !(1 << (i % 8));
+            self.bits[i / 8] &= !(1 << (i % 8));
         }
     }
 
     fn span(&mut self, x: i32, y: i32, w: i32, ink: bool) {
-        if !(0..SIZE).contains(&y) {
+        if !(0..self.h).contains(&y) {
             return;
         }
-        let (x0, x1) = (x.max(0), (x + w).min(SIZE));
+        let (x0, x1) = (x.max(0), (x + w).min(self.w));
         for x in x0..x1 {
-            self.set((y * SIZE + x) as usize, ink);
+            self.set((y * self.w + x) as usize, ink);
         }
     }
 }
@@ -94,19 +100,19 @@ pub(crate) struct Frame {
     generation: u32,
 }
 
-impl Paper {
+impl<G: Glass> Paper<G> {
     /// Something may have changed on the glass since the last [`Paper::frame`].
     pub fn needs_render(&self) -> bool {
         self.f.dirty || self.f.shown.is_none()
     }
 
-    /// Draw what changed into the board's framebuffer (200x200); the rectangle to flush, or
-    /// none when the picture is what it was.
+    /// Draw what changed into the board's framebuffer (the glass's size); the rectangle to
+    /// flush, or none when the picture is what it was.
     pub fn frame<D: DrawTarget<Color = Rgb565>>(&mut self, fb: &mut D) -> Dirty {
-        let bounds = Rect::new(0, 0, SIZE, SIZE);
+        let bounds = Rect::new(0, 0, G::W, G::H);
         let mut dirty = Dirty::new(bounds);
         self.f.dirty = false;
-        let mut bits = Bits::new();
+        let mut bits = Bits::new(G::W, G::H);
         self.draw(&mut bits);
         let app = self.app_area();
         let app_moved = app != self.f.app;
@@ -117,7 +123,7 @@ impl Paper {
         // What changed (the whole picture where the app's area moved: what the app left there
         // is in the framebuffer, not in the last picture).
         let changed = match &self.f.shown {
-            Some(old) if !app_moved => changed_box(old, &bits.0),
+            Some(old) if !app_moved => changed_box(old, &bits.bits, G::W, G::H),
             _ => Some(bounds),
         };
         let Some(r) = changed else {
@@ -133,7 +139,7 @@ impl Paper {
             && !matches!(self.screen, Screen::Call | Screen::Talk);
         self.f.kind = Some(kind);
         blit(fb, &bits, r, app);
-        self.f.shown = Some(bits.0);
+        self.f.shown = Some(bits.bits);
         dirty.add(r);
         dirty
     }
@@ -160,8 +166,8 @@ impl Paper {
 }
 
 /// The rectangle around the pixels that differ.
-fn changed_box(old: &[u8], new: &[u8]) -> Option<Rect> {
-    let (mut x0, mut y0, mut x1, mut y1) = (SIZE, SIZE, -1, -1);
+fn changed_box(old: &[u8], new: &[u8], w: i32, h: i32) -> Option<Rect> {
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1, -1);
     for (byte, (a, b)) in old.iter().zip(new).enumerate() {
         let diff = a ^ b;
         if diff == 0 {
@@ -170,7 +176,7 @@ fn changed_box(old: &[u8], new: &[u8]) -> Option<Rect> {
         for bit in 0..8 {
             if diff & (1 << bit) != 0 {
                 let i = (byte * 8 + bit) as i32;
-                let (x, y) = (i % SIZE, i / SIZE);
+                let (x, y) = (i % w, i / w);
                 (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
             }
         }
@@ -191,7 +197,7 @@ fn blit<D: DrawTarget<Color = Rgb565>>(fb: &mut D, bits: &Bits, r: Rect, app: Op
             }
             let area = Rectangle::new(Point::new(x0, y), Size::new((x1 - x0) as u32, 1));
             let px = (x0..x1).map(|x| {
-                if bits.get((y * SIZE + x) as usize) {
+                if bits.get((y * bits.w + x) as usize) {
                     Rgb565::BLACK
                 } else {
                     Rgb565::WHITE
