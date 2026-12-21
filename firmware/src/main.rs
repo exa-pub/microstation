@@ -13,11 +13,14 @@
 //! taps and frames. The tasks talk through `station::Shared` (critical-section channels).
 #![no_std]
 #![no_main]
-#![feature(asm_experimental_arch)]
+#![cfg_attr(target_arch = "xtensa", feature(asm_experimental_arch))]
 
 extern crate alloc;
 // MbedTLS's ChaCha20-Poly1305 functions (only C calls them)
 use chachapoly as _;
+// (RISC-V links no newlib: the C library functions MbedTLS takes that nothing else provides)
+#[cfg(target_arch = "riscv32")]
+use tinyrlibc as _;
 
 // (`bench` and `probe`: the bench tooling and its instruments, only in a `bringup` image)
 #[cfg(feature = "bringup")]
@@ -27,6 +30,8 @@ mod chip;
 mod config;
 mod console;
 mod fb;
+#[cfg(feature = "console-join")]
+mod join;
 mod mem;
 mod net;
 mod panic;
@@ -37,11 +42,15 @@ mod probe;
 mod prof;
 mod report;
 mod stack;
+// (the bring-up console's measurements of TLS on a RISC-V chip: `crypto`, `tls`)
+#[cfg(all(feature = "console-probe", target_arch = "riscv32"))]
+mod tlsprobe;
 mod watchdog;
 
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
-use esp_radio::wifi::{ControllerConfig, Interface, WifiController};
+#[cfg(feature = "wifi-radio")]
+use esp_radio::wifi::{ControllerConfig, WifiController};
 use mbedtls_rs::Tls;
 use station::{
     AppParts, Config, Shared,
@@ -116,10 +125,13 @@ pub(crate) const CORE1_STACK: usize = 28 * 1024;
 ///
 /// Six frames to send instead of three: an upload is told to wait a third as often, and the
 /// peer's acknowledgements no longer overflow the receive queue.
+#[cfg(feature = "wifi-radio")]
 pub(crate) const RADIO_RX_QUEUE: usize = 22;
 /// `rxpace`: the radio is held while fewer places than this are left in the queue of frames
 /// that wait for the stack.
+#[cfg(feature = "wifi-radio")]
 const RADIO_HOLD_MARGIN: usize = 8;
+#[cfg(feature = "wifi-radio")]
 const RADIO_TX_QUEUE: usize = 6;
 /// The radio's receive descriptors (1600 B of internal RAM each). With the WiFi library's
 /// receive path (feature `blob-rx`) its default of 10: frames are copied out of them at once
@@ -131,7 +143,7 @@ const RADIO_TX_QUEUE: usize = 6;
 /// fifth of the frames in a download, and costs 9.6 kB of idle heap more than the library's
 /// ring of 10 — 24 cost 22 kB more and left the call imitation's low-water mark lower
 /// (bring-up: `STATION_RX_RING` at build time).
-#[cfg(not(feature = "blob-rx"))]
+#[cfg(all(feature = "wifi-radio", not(feature = "blob-rx")))]
 pub(crate) const RADIO_RX_RING: u8 = match option_env!("STATION_RX_RING") {
     Some(v) => match u8::from_str_radix(v, 10) {
         Ok(v) => v,
@@ -143,7 +155,7 @@ pub(crate) const RADIO_RX_RING: u8 = match option_env!("STATION_RX_RING") {
 /// `RADIO_RX_QUEUE` at run time, so that other lengths can be tried (`netq N`).
 #[cfg(feature = "bringup")]
 pub(crate) const RADIO_RX_QUEUE_MADE: usize = 192;
-#[cfg(not(feature = "bringup"))]
+#[cfg(all(feature = "wifi-radio", not(feature = "bringup")))]
 const RADIO_RX_QUEUE_MADE: usize = RADIO_RX_QUEUE;
 
 /// The platform as one bundle of types for `station`.
@@ -305,37 +317,52 @@ async fn main(spawner: Spawner) -> ! {
 
     // ---- radio and network stack
     let rng = esp_hal::rng::Rng::new();
-    let t0 = Instant::now();
-    // The radio's queues, and with them the TCP receive window (`RADIO_RX_QUEUE`).
-    let radio = ControllerConfig::default()
-        .with_rx_queue_size(RADIO_RX_QUEUE_MADE)
-        .with_tx_queue_size(RADIO_TX_QUEUE);
-    // (the WiFi library's own check of `static_rx_buf_num` allows at most 25: the ring's size
-    // is handed to our receive path directly)
-    #[cfg(not(feature = "blob-rx"))]
-    esp_radio::wifi::ownrx::RING_WANT.store(
-        u32::from(RADIO_RX_RING),
-        core::sync::atomic::Ordering::Relaxed,
-    );
-    #[cfg(feature = "bringup")]
-    esp_radio::wifi::RX_QUEUE_LIMIT.store(RADIO_RX_QUEUE, core::sync::atomic::Ordering::Relaxed);
-    esp_radio::wifi::rxpace::HOLD_MARGIN
-        .store(RADIO_HOLD_MARGIN, core::sync::atomic::Ordering::Relaxed);
-    let mut controller = WifiController::new(b.wifi, radio).unwrap();
-    // the default is 5 dBm; handshakes time out at that level on real access points
-    controller.set_max_tx_power(80).unwrap();
-    log::info!("boot: radio up in {} ms", t0.elapsed().as_millis());
-    // (every received frame: `netrun::ip`; TCP segments go on to our TCP, `netrun::tcp`)
-    spawner.spawn(watchdog::watchdog_task(b.wdt).unwrap());
-    spawner.spawn(net_task(Interface::station()).unwrap());
-    spawner.spawn(tcp_task().unwrap());
-    spawner.spawn(wifi_task(controller).unwrap());
+    #[cfg(feature = "wifi-radio")]
+    {
+        let t0 = Instant::now();
+        // The radio's queues, and with them the TCP receive window (`RADIO_RX_QUEUE`).
+        let radio = ControllerConfig::default()
+            .with_rx_queue_size(RADIO_RX_QUEUE_MADE)
+            .with_tx_queue_size(RADIO_TX_QUEUE);
+        // (the WiFi library's own check of `static_rx_buf_num` allows at most 25: the ring's size
+        // is handed to our receive path directly)
+        #[cfg(not(feature = "blob-rx"))]
+        esp_radio::wifi::ownrx::RING_WANT.store(
+            u32::from(RADIO_RX_RING),
+            core::sync::atomic::Ordering::Relaxed,
+        );
+        #[cfg(feature = "bringup")]
+        esp_radio::wifi::RX_QUEUE_LIMIT
+            .store(RADIO_RX_QUEUE, core::sync::atomic::Ordering::Relaxed);
+        esp_radio::wifi::rxpace::HOLD_MARGIN
+            .store(RADIO_HOLD_MARGIN, core::sync::atomic::Ordering::Relaxed);
+        let mut controller = WifiController::new(b.wifi, radio).unwrap();
+        // the default is 5 dBm; handshakes time out at that level on real access points
+        controller.set_max_tx_power(80).unwrap();
+        log::info!("boot: radio up in {} ms", t0.elapsed().as_millis());
+        // (every received frame: `netrun::ip`; TCP segments go on to our TCP, `netrun::tcp`)
+        spawner.spawn(watchdog::watchdog_task(b.wdt).unwrap());
+        spawner.spawn(net_task(esp_radio::wifi::Interface::station()).unwrap());
+        spawner.spawn(tcp_task().unwrap());
+        spawner.spawn(wifi_task(controller).unwrap());
+    }
+    // (the ESP32-C6: its link, then its WiFi brought up; the network once its MAC is known)
+    #[cfg(feature = "wifi-hosted")]
+    {
+        spawner.spawn(watchdog::watchdog_task(b.wdt).unwrap());
+        spawner.spawn(link_task(b.wifi).unwrap());
+        spawner.spawn(wifi_task(spawner).unwrap());
+        spawner.spawn(tcp_task().unwrap());
+    }
     mem::report("radio");
 
-    // ---- TLS: one MbedTLS instance; with the radio on, `Trng` needs no `TrngSource`
+    // ---- TLS: one MbedTLS instance; `Trng` is true random with the radio on (on the P4: the
+    // SAR ADC, `TrngSource`, from `assemble`)
     let trng = mk_static!(esp_hal::rng::Trng, esp_hal::rng::Trng::try_new().unwrap());
     net::tlsclock::install();
     let tls = mk_static!(Tls<'static>, Tls::new(trng).unwrap());
+    #[cfg(all(feature = "console-probe", target_arch = "riscv32"))]
+    tlsprobe::set_tls(tls);
     let net = EspNet::new(tls.reference());
     spawner.spawn(console_task(b.console, net.clone()).unwrap());
 
@@ -380,7 +407,7 @@ async fn main(spawner: Spawner) -> ! {
 
 /// The station's network: every received frame, ARP, DHCP (`netrun::ip`).
 #[embassy_executor::task]
-async fn net_task(iface: Interface) {
+async fn net_task(iface: netrun::radio::Interface) {
     netrun::run(iface).await
 }
 
@@ -390,9 +417,29 @@ async fn tcp_task() {
     net::tcp::timers().await
 }
 
+#[cfg(feature = "wifi-radio")]
 #[embassy_executor::task]
 async fn wifi_task(controller: WifiController<'static>) {
     net::wifi::run(controller).await
+}
+
+/// The ESP32-C6's SDIO link: its frames both ways, its RPC (`esphost`).
+#[cfg(feature = "wifi-hosted")]
+#[embassy_executor::task]
+async fn link_task(c: assemble::Coprocessor) {
+    esphost::run(c.slot, c.enable).await
+}
+
+/// The C6's WiFi brought up as a station, the network started on its MAC address, then the
+/// WiFi driver (`net::wifi`). A C6 that does not come up leaves the station without WiFi.
+#[cfg(feature = "wifi-hosted")]
+#[embassy_executor::task]
+async fn wifi_task(spawner: Spawner) {
+    let Some(radio) = net::wifi::hosted::Hosted::start().await else {
+        net::wifi::run(net::wifi::hosted::Absent).await
+    };
+    spawner.spawn(net_task(esphost::Interface).unwrap());
+    net::wifi::run(radio).await
 }
 
 #[embassy_executor::task]
@@ -401,7 +448,18 @@ async fn console_task(rx: assemble::ConsoleRx, net: EspNet) {
     #[cfg(feature = "bringup")]
     let more = async |line: &str, net: &net::tls::EspNet| bench::exec(line, net).await;
     #[cfg(not(feature = "bringup"))]
-    let more = async |_: &str, _: &net::tls::EspNet| false;
+    let more = async |line: &str, _: &net::tls::EspNet| {
+        let _ = line;
+        #[cfg(feature = "console-join")]
+        if join::exec(line) {
+            return true;
+        }
+        #[cfg(all(feature = "console-probe", target_arch = "riscv32"))]
+        if tlsprobe::exec(line).await {
+            return true;
+        }
+        false
+    };
     console::run(rx, net, more).await
 }
 

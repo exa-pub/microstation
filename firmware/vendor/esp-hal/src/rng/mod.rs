@@ -73,10 +73,11 @@
 
 mod ll;
 
-#[cfg(rng_trng_supported)]
+// (the P4's: backported from esp-hal 1.3.0, whose metadata has it)
+#[cfg(any(rng_trng_supported, esp32p4))]
 mod trng;
 
-#[cfg(rng_trng_supported)]
+#[cfg(any(rng_trng_supported, esp32p4))]
 #[instability::unstable]
 pub use trng::*;
 

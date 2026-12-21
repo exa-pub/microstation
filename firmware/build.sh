@@ -6,7 +6,7 @@
 #   ./build.sh                      # M5Stack Core2 v1.3 -> target/core2-v13.bin (16 MB)
 #   ./build.sh core2-v13 --features …   # the same, with extra cargo arguments
 #   ./build.sh epaper-1in54-v2      # Waveshare ESP32-S3-ePaper-1.54 V2 -> target/epaper-1in54-v2.bin (8 MB)
-#   ./build.sh p4-func-ev-v16   # ESP32-P4X-Function-EV-Board: the bring-up image (src/bare/)
+#   ./build.sh p4-func-ev-v16       # ESP32-P4X-Function-EV-Board (RISC-V)
 #   ./build.sh epaper-1in54-v2 --features bringup   # the same with the bench console, on the
 #                                   # development table (partitions-8mb-dev.csv: one 7 MB slot)
 #   STATION_TIME_HOST=172.17.0.1 STATION_TIME_PORT=18180 ./build.sh    # test build (see README.md)
@@ -46,13 +46,13 @@ case $SOC in
     esp32p4) FREQ=40mhz ;;
     *) echo "build.sh: $BOARD: chip $SOC" >&2; exit 2 ;;
 esac
-# The Xtensa chips build the station (`station-fw`). The P4 builds the bring-up image
-# (`station-bare`, src/bare/): RISC-V, linked by rust-lld with the target's own rustflags in
-# .cargo/config.toml, so the path remapping goes there.
+# The P4 is RISC-V, linked by rust-lld with the target's own rustflags in .cargo/config.toml,
+# so the path remapping goes there.
+BIN=station-fw
 case $SOC in
-    esp32p4) TARGET=riscv32imafc-unknown-none-elf BIN=station-bare
+    esp32p4) TARGET=riscv32imafc-unknown-none-elf
         REMAP=$(echo "$REMAP" | sed "s/^build\./target.$TARGET./") ;;
-    *) TARGET=xtensa-$SOC-none-elf BIN=station-fw ;;
+    *) TARGET=xtensa-$SOC-none-elf ;;
 esac
 # (a bring-up image does not fit a slot of the 8 MB production table)
 case $FLASH_MB in

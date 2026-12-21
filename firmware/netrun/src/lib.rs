@@ -11,10 +11,11 @@
 extern crate alloc;
 
 pub mod ip;
+pub mod radio;
 pub mod reader;
 pub mod tcp;
 
 /// Runs the station's network for good (`ip::run`).
-pub async fn run(iface: esp_radio::wifi::Interface) -> ! {
+pub async fn run(iface: radio::Interface) -> ! {
     ip::run(iface).await
 }

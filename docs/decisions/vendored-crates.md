@@ -15,6 +15,8 @@
 - PSRAM size read from the chip's ID (the probe stopped at 2 MiB).
 - S3 GDMA `black_box` around `INFO`: works around an Xtensa back-end crash of rustc 1.97.
 - ESP32 `irom_seg` up to 0x40400000, as ESP-IDF maps it (3 MB left the bring-up image no room).
+- P4 `TrngSource` (the SAR ADC as entropy) from esp-hal 1.3.0, and the RNG read from v3's
+  `LP_TRNG`: the P4 has no radio to make its numbers random ([esp-hosted.md](esp-hosted.md)).
 - A DMA receive stream read on in its last descriptor from where the last read stopped
   (esp-hal#6590; a late read repeated data there and swapped microphone and reference slots).
 

@@ -13,7 +13,7 @@
 //! goes back to the radio at once. Only these exceptions are copied; the in-order path is not.
 //! The design and the measurements: `docs/decisions/receive-window.md`, `docs/decisions/receive-window.md`.
 //!
-//! Frames go out through esp-radio's `sta_send` (the library copies them). The next hop's MAC
+//! Frames go out through the radio's `sta_send` (it copies them). The next hop's MAC
 //! address comes from `crate::ip` (learnt from the ARP packets that pass, or asked for).
 //!
 //! All state is in one static behind a critical section, taken briefly and never across an
@@ -36,7 +36,7 @@ use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal, waitqueue::WakerRegistration,
 };
 use embassy_time::{Duration, Instant, Timer};
-use esp_radio::wifi::{self as radio, RxFrame};
+use crate::radio::{self, RxFrame};
 use nettcp::{
     Armed, Config, Conn, Frame, IoError, State,
     wire::{self, Segment},

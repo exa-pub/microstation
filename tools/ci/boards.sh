@@ -19,9 +19,9 @@ cd "$(dirname "$0")/../.."
 ROOT=$PWD
 OLD=946684800  # 2000-01-01: older than any build
 
-# the boards' own crate (station-fw: station-fw and station-bare), which every board rebuilds
+# the boards' own crate (station-fw), which every board rebuilds
 prune() {
-    rm -rf "$1"/{,*/}release/{deps/station_fw-*,deps/station_bare-*,.fingerprint/station-fw-*,build/station-fw-*,station-fw,station-fw.d,station-bare,station-bare.d,incremental}
+    rm -rf "$1"/{,*/}release/{deps/station_fw-*,.fingerprint/station-fw-*,build/station-fw-*,station-fw,station-fw.d,incremental}
 }
 
 sources() {
@@ -67,7 +67,8 @@ image() {
         fi
     else
         local extra=(--features bringup)
-        [ "$SOC" = esp32p4 ] && extra=()  # (the P4's image is the bare bring-up image)
+        # (the P4's: the console's probes; the bench is the other chips' radio's)
+        [ "$SOC" = esp32p4 ] && extra=(--features console-probe)
         CARGO_TARGET_DIR=$dir OUT=$OUT/$id.bin firmware/build.sh "$id" "${extra[@]}" >"$log" 2>&1 || ok=FAIL
         [ $ok = ok ] && size=$(stat -c %s "$OUT/$id.app.bin")
     fi

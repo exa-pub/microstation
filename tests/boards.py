@@ -5,7 +5,8 @@ drawn and stays (on a round glass inside its circle), a key press or a knob's tu
 an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker
 plays (what its codec, DAC or amplifier puts out reaches the host), and where the speaker's signal
 is wired back to the ADC (board loopback) or the codec returns it (codec-internal), the reference
-carries what the speaker plays.
+carries what the speaker plays. A WiFi co-processor (the ESP32-P4's C6) comes up when its firmware
+is there: $COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
 
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
     python3 tests/boards.py --no-build BOARD... # the images built last time
@@ -52,8 +53,8 @@ def build(id, soc):
     env = dict(os.environ, OUT=os.path.join(OUT, f"{id}.bin"))
     env.setdefault("CARGO_TARGET_DIR", os.path.join(OUT, f"fw-{soc}"))
     t0 = time.time()
-    # (the P4's image is the bare bring-up image already: firmware/README.md)
-    extra = [] if soc == "esp32p4" else ["--features", "bringup"]
+    # (the P4's bring-up image: the console's probes; the bench is the other chips' radio's)
+    extra = ["--features", "console-probe" if soc == "esp32p4" else "bringup"]
     subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id] + extra,
                    env=env, check=True, stdout=subprocess.DEVNULL)
     return time.time() - t0
@@ -199,9 +200,15 @@ def run(id, image):
             x.pop("screenshot", None)
     with open(os.path.join(d, "branches.jsonl"), "w") as f:
         f.write("".join(json.dumps(x) + "\n" for x in branches))
+    # a WiFi co-processor runs its own firmware: the C6's ESP-Hosted slave, if there is one
+    coproc = b.get("wiring", {}).get("coprocessor")
+    cp_image = coproc and os.environ.get("COPROCESSOR_IMAGE",
+                                         os.path.join(ROOT, ".target", "coprocessor", f"{coproc['soc']}.bin"))
+    extra = ["--coprocessor", cp_image] if cp_image and os.path.exists(cp_image) else []
     t0 = time.time()
     p = subprocess.run([M5EMU, "--device", dev, "--no-web", "--fast", "--no-internet", "--seed", "1",
-                        "--epoch", "1766000000", "--debug", "i2c", "--branches", "branches.jsonl", os.path.abspath(image)],
+                        "--epoch", "1766000000", "--debug", "i2c", *extra, "--branches", "branches.jsonl",
+                        os.path.abspath(image)],
                        cwd=d, capture_output=True, text=True)
     wall = time.time() - t0
     if p.returncode != 0:
@@ -217,8 +224,17 @@ def run(id, image):
         out.append(f"boot: {m.group(1)} up at {m.group(2)} ms")
     else:
         errs.append("no boot line")
-    # ---- I2C: every part with an address on an I2C bus answered (the bare image of a chip
-    # without the station's radio drives none)
+    # ---- the co-processor: its start-up event and its WiFi as a station
+    if coproc:
+        m = re.search(r"wifi: co-processor up, MAC ([0-9a-f:]+)", plain)
+        if extra:
+            out.append(f"co-processor: {'up, MAC ' + m.group(1) if m else 'not up'}")
+            if not m:
+                errs.append("the co-processor did not come up")
+        else:
+            out.append(f"co-processor: no image ({cp_image}): not run")
+    # ---- I2C: every part with an address on an I2C bus answered (the P4's station drives none
+    # of its parts yet)
     bare = soc == "esp32p4"
     i2c = {bus["id"] for bus in b.get("wiring", {}).get("bus", []) if bus.get("kind") == "i2c"}
     want = {v["address"] for v in parts.values() if v.get("bus") in i2c and "address" in v and not bare}

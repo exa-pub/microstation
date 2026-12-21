@@ -75,6 +75,19 @@ pub struct Wiring {
     /// Addressable LEDs (WS2812, SK6812) on one data pin.
     #[serde(default)]
     pub strip: Vec<WStrip>,
+    /// A second chip that is the board's WiFi (an ESP32-C6 on SDIO, ESP-Hosted).
+    pub coprocessor: Option<WCoprocessor>,
+}
+
+/// m5emu's `coprocessor`: its SoC, the SoC pin on its enable (reset) input, the SD host slot
+/// its SDIO slave is on, its flash. Its SDIO lines are a `sdmmc` bus named `wifi`.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct WCoprocessor {
+    pub soc: String,
+    pub enable: u8,
+    pub sdio_slot: u8,
+    pub flash_mb: u32,
 }
 
 /// An expander's pin (`from`) written as pin number `line` (100 and up).

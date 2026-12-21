@@ -96,6 +96,9 @@ def subset(w):
         out["battery"] = {"pin": w["battery"]["pin"], "ratio": w["battery"]["ratio"]}
     if w.get("expander_line"):
         out["expander_line"] = [{"line": e["line"], "from": e["from"]} for e in w["expander_line"]]
+    if w.get("coprocessor"):
+        out["coprocessor"] = {k: w["coprocessor"][k] for k in ("soc", "enable", "sdio_slot", "flash_mb")
+                              if k in w["coprocessor"]}
     return out
 
 
@@ -140,6 +143,8 @@ def wiring_toml(w, notes=None):
             o.append("]\n")
     if w.get("battery"):
         o.append(f"battery = {value(w['battery'])}{after('battery')}\n")
+    if w.get("coprocessor"):
+        o.append(f"coprocessor = {value(w['coprocessor'])}\n")
     if w.get("lines"):
         o.append("\n[wiring.lines]\n")
         for n, l in w["lines"].items():
@@ -329,6 +334,7 @@ def compare(ours, dev):
     for n, a, b in by("expander_line", "line", our_w, theirs_w):
         cmp(f"expander_line.{n}", a["from"], b["from"])
     cmp("battery", our_w.get("battery"), theirs_w.get("battery"))
+    cmp("coprocessor", our_w.get("coprocessor"), theirs_w.get("coprocessor"))
     # a line only one side names is a note unless the other side has it in place or in a
     # line of its own (`amp_enable` = the GPIO46 term of m5emu's `speaker`)
     def meanings(w, lines):

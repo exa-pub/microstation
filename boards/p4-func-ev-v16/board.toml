@@ -2,9 +2,9 @@
 # docs/decisions/board-descriptor.md. Sources: Espressif's P4X user guide and m5emu's
 # `devices/espressif/src/esp32_p4_function_ev_board`.
 #
-# A bring-up board: the firmware has no MIPI-DSI screen, no GT911, no ES8311 path on the P4 and
-# no WiFi through the ESP32-C6 yet, so `[station]` uses none of the parts. It builds the
-# bring-up image (firmware/README.md), not a station that ships.
+# The station without its screen, touch and audio: the firmware has no MIPI-DSI screen, no GT911
+# and no ES8311 path on the P4 yet, so `[station]` uses none of those parts. Its WiFi is the
+# ESP32-C6 on SDIO slot 1 (ESP-Hosted). Emulator-verified only.
 
 [board]
 vendor = "Espressif"
@@ -28,7 +28,11 @@ bus = [
   { id = "i2s", kind = "i2s", dout = 9, din = 11 },
   { id = "dsi", kind = "dsi" },
   { id = "sd", kind = "sdmmc", clk = 43, cmd = 44, data = [39, 40, 41, 42] },
+  # the ESP32-C6's SDIO (P4X user guide: CLK 18, CMD 19, D0-D3 14-17; m5emu wires the slot,
+  # not its pins)
+  { id = "wifi", kind = "sdmmc", clk = 18, cmd = 19, data = [14, 15, 16, 17] },
 ]
+coprocessor = { soc = "esp32c6", enable = 54, sdio_slot = 1, flash_mb = 4 }
 
 [[wiring.part]]
 id = "lcd"
@@ -65,3 +69,6 @@ name = "ESP32-P4X-Function-EV-Board"
 mic_rates = []
 speaker_rates = []
 console = "uart"
+
+[station.bus]
+i2c = { khz = 400 }
