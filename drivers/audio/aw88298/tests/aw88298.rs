@@ -1,4 +1,4 @@
-use aw88298::{rate_code, volume_code, Aw88298, Error, CHIP_ID};
+use aw88298::{rate_code, volume_code, Aw88298, Bck, Error, CHIP_ID};
 use testkit::{block_on, BusFault, I2cOp, ScriptI2c};
 
 const ADDR: u8 = 0x36;
@@ -35,6 +35,13 @@ fn init_resets_configures_then_powers_up() {
             .iter()
             .all(|op| matches!(op, I2cOp::Write(ADDR, _))));
     }
+}
+
+#[test]
+fn a_tdm_frame_takes_64_bit_clocks() {
+    let bus = ScriptI2c::default();
+    block_on(Aw88298::new(bus.clone(), ADDR).init_with(24_000, Bck::Fs64)).unwrap();
+    assert!(writes(&bus).contains(&(0x06, 0x14C0 | 0x20 | 5)));
 }
 
 #[test]

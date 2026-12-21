@@ -19,8 +19,8 @@
   e-paper, BOX-3, Touch-LCD-1.83, MagiClick 2.5 (compact), Touch-LCD-1.85C (round, QSPI),
   SenseCAP Watcher (knob), Bread Compact S3 LCD (I2S microphone and amplifier), T-Circle-S3
   V1.1 (PDM microphone), Yunliao S3 (ES8388), Bread Compact S3 OLED 128×64 (oled), S3 Audio
-  Board (headless, an SK6812 ring), DOIT AIBox (headless, a plain LED). A new UI profile, audio topology or SoC adds its
-  pilot.
+  Board (headless, an SK6812 ring), DOIT AIBox (headless, a plain LED), CoreS3 (AW88298 and
+  ES7210). A new UI profile, audio topology or SoC adds its pilot.
 - **Per board:** a production link (with the OTA slot check) and a bring-up link; the P4 only
   its bare bring-up image.
 

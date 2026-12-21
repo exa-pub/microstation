@@ -7,8 +7,8 @@
 //!   amplifier is to stay down until the set-up is done).
 //! * 0x05 SYSCTRL2: bit 4 HMUTE, bits 3..0 the boost's peak current (8: 3.5 A).
 //! * 0x06 I2SCTRL: bit 12 I2SRXEN, bits 11..10 CHSEL (01 left), 9..8 I2SMD (00 Philips), 7..6
-//!   I2SFS (data width, used in right-justified mode only), 5..4 I2SBCK (00 = 32 fs, 16-bit
-//!   slots), 3..0 I2SSR ([`rate_code`]).
+//!   I2SFS (data width, used in right-justified mode only), 5..4 I2SBCK (the bit clocks a
+//!   frame, [`Bck`]), 3..0 I2SSR ([`rate_code`]).
 //! * 0x0C HAGCCFG4: the volume in bits 15..8, bits 7..4 in −6 dB steps and bits 3..0 in −0.5 dB
 //!   steps ([`volume_code`]); bits 7..0 the AGC hold time (64h).
 //! * 0x61 BSTCTRL2: bits 14..12 the boost mode; 0673h is transparent (boost off), as both
@@ -73,6 +73,15 @@ pub const fn volume_code(half_db: u8) -> u8 {
     (six << 4) | (h - 12 * six)
 }
 
+/// I2SBCK: bit clocks a frame (00 = 32 fs, 16-bit slots; 10 = 64 fs, 32 bits a side, as a
+/// four-slot TDM frame of 16-bit slots runs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bck {
+    Fs32 = 0,
+    Fs48 = 1,
+    Fs64 = 2,
+}
+
 /// A rate the chip has no code for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error<E> {
@@ -123,12 +132,19 @@ impl<I: I2c> Aw88298<I> {
         self.read(reg::ID).await
     }
 
-    /// Reset the registers, set the chip up for `rate_hz` at 0 dB, unmuted, then power it up.
+    /// Reset the registers, set the chip up for `rate_hz` at 0 dB, unmuted, then power it up
+    /// (a 32 fs bit clock).
     pub async fn init(&mut self, rate_hz: u32) -> Result<(), Error<I::Error>> {
+        self.init_with(rate_hz, Bck::Fs32).await
+    }
+
+    /// [`Self::init`] with another bit clock a frame.
+    pub async fn init_with(&mut self, rate_hz: u32, bck: Bck) -> Result<(), Error<I::Error>> {
         let sr = rate_code(rate_hz).ok_or(Error::Rate(rate_hz))?;
         self.write(reg::ID, SOFT_RESET).await?;
         self.write(reg::BSTCTRL2, BOOST_OFF).await?;
-        self.write(reg::I2SCTRL, I2SCTRL_BASE | sr).await?;
+        self.write(reg::I2SCTRL, I2SCTRL_BASE | (bck as u16) << 4 | sr)
+            .await?;
         self.write(reg::HAGCCFG4, HOLD_TIME).await?;
         self.write(reg::SYSCTRL2, SYSCTRL2_DEFAULT).await?;
         self.write(reg::SYSCTRL, SYSCTRL_ON).await?;

@@ -1,0 +1,110 @@
+# M5Stack AtomS3R-CAM + Atomic Echo Base. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `atoms3r-cam-echo-base` (`m5emu --wiring atoms3r-cam-echo-base`: the AtomS3R-CAM/M12 schematics,
+# xiaozhi-esp32 `m5stack/atoms3r-cam-m12-echo-base`). Emulator-verified only.
+
+[board]
+vendor = "M5Stack"
+title = "M5Stack AtomS3R-CAM + Atomic Echo Base"
+m5emu = "atoms3r-cam-echo-base"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "base", kind = "i2c", sda = 38, scl = 39 },
+  { id = "sccb", kind = "i2c", sda = 12, scl = 9 },
+  { id = "i2s", kind = "i2s", bclk = 8, ws = 6, dout = 5, din = 7 },
+]
+key = [
+  { id = "key", pin = 41 },
+]
+
+[wiring.lines]
+camera = { from = "gpio18", active = "low" }
+ir = "gpio47"
+speaker = { from = "io.p0", pull = "high" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "base"
+address = 0x18
+i2s = "i2s"
+din = 7
+dout = 5
+
+[[wiring.part]]
+id = "io"
+chip = "pi4ioe5v6408"
+bus = "base"
+address = 0x43
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+[[wiring.part]]
+id = "camera"
+chip = "gc0308"
+bus = "sccb"
+address = 0x21
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "sccb"
+address = 0x68
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atoms3r-cam-echo"
+name = "M5Stack AtomS3R-CAM + Echo Base"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+# The Echo Base's bus is the board's; the GC0308's SCCB (and the IMU's) are not driven.
+[station.bus]
+base = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+  { line = "camera", on = false },
+]
+
+# No screen and no LED the firmware lights (the one by the camera is its enable): the key
+# talks, voice does the rest.
+[station.input]
+keys = ["key"]
+
+# The ES8311 without MCLK (the Echo Base has none): its clock from BCLK.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140
