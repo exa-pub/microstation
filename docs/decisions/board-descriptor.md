@@ -57,6 +57,8 @@ The runtime:
   are read every 20 ms: each is held while the pad is within halfway of its neighbours' volts. One `encoder` key is a knob (of two,
   `[station.input] knob` names it): its detents are clicks of A and C, its push (the one key) B. `[station.power] off_key` drops the latch.
   `pmic` as the last key is an M5PM1's power key: a click is that key, two switch the board off.
+  Keys of a keypad (a T-Keyboard on I2C: `keypad`, `cell`) are polled in its raw mode, a bit
+  per key held; they are read also beside a touch panel.
 - A quad SPI panel's bus lists SIO0..3 as `data`; `[station.screen] table` and `rddid` pick
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
   down to the lowest dirty one. A touch chip may have an I2C bus of its own; no other part shares it.

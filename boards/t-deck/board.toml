@@ -116,11 +116,16 @@ up = [
   { delay_ms = 120 },
 ]
 
+# the 240 × 320 glass turned a quarter (LILYGO's examples: rotation 1, X and Y exchanged, X
+# mirrored); IPS
 [station.screen]
 part = "lcd"
 pixels = [320, 240]
 color = "rgb565"
 refresh = "fast"
+swap_xy = true
+mirror_x = true
+invert = true
 
 # Enter is key A, Space key B (held in a chat: dictation)
 [station.input]
