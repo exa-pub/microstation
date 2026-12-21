@@ -260,6 +260,8 @@ pub struct Key {
     pub pin: Option<u8>,
     pub at: Option<String>,
     pub ladder: Option<(u8, f32)>,
+    /// The PMIC's power key (`"pmic"` in `[station.input] keys`): its clicks, read by polling.
+    pub pmic: bool,
     /// Driven high while held (else: to ground, with the SoC's pull-up).
     pub high: bool,
 }
@@ -279,6 +281,9 @@ pub struct Audio {
     /// speaker's signal.
     pub mic_slot: Option<u8>,
     pub ref_slot: Option<u8>,
+    /// The codecs' MCLK from a clock generator's output (`"clock.clk1"`), and its crystal.
+    pub mclk: Option<String>,
+    pub mclk_xtal_hz: Option<u32>,
 }
 
 #[derive(Debug, Default)]
@@ -315,6 +320,8 @@ pub struct CodecTuning {
     pub mic_adc_db: Option<u8>,
     pub mic_adc_loud_db: Option<u8>,
     pub mic_settle_ms: u32,
+    /// An analog amplifier's gain set over I2C (an AW87559), half decibels.
+    pub amp_gain_half_db: Option<u8>,
 }
 
 /// A microphone ADC's gains (dB): the microphone's, for a loud source (the sound modem), and
@@ -338,16 +345,18 @@ fn chip_kind(chip: &str) -> Option<&'static str> {
         return Some("touch");
     }
     Some(match chip {
-        "axp192" | "axp2101" | "tg28" => "pmic",
+        "axp192" | "axp2101" | "tg28" | "m5pm1" => "pmic",
         "tca9554" | "pca9554" | "pca9557" | "tca9555" | "tca9535" | "xl9555" | "xl9535"
-        | "ch32v003" | "ch32v006" => "expander",
+        | "ch32v003" | "ch32v006" | "aw9523b" | "pi4ioe5v6408" | "m5ioe1" => "expander",
+        "lp5562" => "led",
+        "si5351" => "clock",
         "ssd1681" | "ssd1306" | "sh1106" => "display",
         "bm8563" | "pcf8563" | "pcf85063a" => "rtc",
         "bmi270" | "mpu6886" | "icm_42607_p" | "qmi8658" => "imu",
         "es8311" | "es8388" | "es8389" | "es8156" => "codec",
         "es7210" | "es7243e" => "adc",
         "ns4168" | "ns4150b" | "sc8002b" | "max98357a" | "i2s_amp" | "pcm5100a" | "pcm5101a"
-        | "pcm5102a" => "amp",
+        | "pcm5102a" | "aw8737a" | "aw88298" | "aw87559" => "amp",
         "inmp441" | "ics_43434" | "msm261s4030h0r" | "sph0645lm4h_b" | "i2s_mic" => "i2s-mic",
         "microphone" | "pdm_mic" | "mp34dt05_a" | "msm261d4030h1cpm" | "msm261dhp006"
         | "spm1423" => "pdm-mic",
@@ -364,7 +373,7 @@ fn dcs_table(chip: &str) -> Option<&'static str> {
     Some(match chip {
         "ili9341" => "ILI9341",
         "ili9342c" => "ILI9342C",
-        "st7789" => "ST7789",
+        "st7789" | "st7789v2" | "st7789p3" => "ST7789",
         "st7796" => "ST7796",
         "st7735s" => "ST7735S",
         "gc9107" => "GC9107",
@@ -433,8 +442,18 @@ fn line_host(chip: &str) -> Option<&'static str> {
         "tca9554" | "pca9554" | "pca9557" => "tca9554",
         "tca9555" | "tca9535" | "xl9555" | "xl9535" => "tca9555",
         "ch32v003" | "ch32v006" => "ch32v003",
+        "aw9523b" => "aw9523b",
+        "pi4ioe5v6408" => "pi4ioe5v6408",
+        "m5ioe1" => "m5ioe1",
+        "m5pm1" => "m5pm1",
+        "lp5562" => "lp5562",
         _ => return None,
     })
+}
+
+/// An amplifier set up over I2C (`board_amp`): the engine switches it, not a line.
+fn i2c_amp(chip: &str) -> bool {
+    matches!(chip, "aw88298" | "aw87559")
 }
 
 /// The SoC's GPIOs: (highest, reserved for flash and PSRAM, input only).
@@ -476,8 +495,18 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     // the input device: a touch panel, keys (and a knob), or both
     ("board_input", &["touch", "keys", "both"]),
     ("board_knob", &["gpio"]),
-    ("board_pmic", &["axp192", "axp2101"]),
-    ("board_lines_on", &["axp192", "axp2101", "tca9554", "tca9555", "ch32v003"]),
+    ("board_pmic", &["axp192", "axp2101", "m5pm1"]),
+    // the power key on the PMIC is a key the UI reads
+    ("board_pmic_key", &["m5pm1"]),
+    (
+        "board_lines_on",
+        &[
+            "axp192", "axp2101", "m5pm1", "tca9554", "tca9555", "ch32v003", "aw9523b",
+            "pi4ioe5v6408", "m5ioe1", "lp5562",
+        ],
+    ),
+    // a second I2C bus with parts lines sit on (the AtomS3R's own, beside its base's)
+    ("board_i2c_aux", &["lines"]),
     ("board_rtc", &["bm8563", "pcf85063a"]),
     // the ESP32's PDM microphone and I2S amplifier, or the S3's I2S engine (codec or not)
     ("board_audio", &["pdm-i2s", "codec"]),
@@ -485,6 +514,10 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     // the codec's clock from BCLK: its I2S has no MCLK
     ("board_codec_clock", &["bclk"]),
     ("board_adc", &["es7210", "es7243e"]),
+    // an amplifier set up over I2C: on I2S (AW88298), or after the codec (AW87559)
+    ("board_amp", &["aw88298", "aw87559"]),
+    // the codecs' MCLK from a clock generator on the I2C bus
+    ("board_mclk", &["si5351"]),
     // a microphone without a control bus on the engine: I2S MEMS or PDM
     ("board_mic", &["i2s", "pdm"]),
     // the microphone on an I2S port of its own
@@ -769,6 +802,9 @@ impl Board {
         if self.input.knob.is_some() && self.input.keys.len() > 1 {
             return Err("station.input.keys: with a knob, one key (its push)".into());
         }
+        if self.input.keys.iter().rev().skip(1).any(|k| k.pmic) {
+            return Err("station.input.keys: \"pmic\" (the PMIC's power key) last".into());
+        }
         if self.input.keys.windows(2).any(|w| w[0].pin.is_none() && w[1].pin.is_some()) {
             return Err("station.input.keys: the keys on SoC pins first, then an expander's or a ladder's".into());
         }
@@ -795,21 +831,48 @@ impl Board {
         {
             return Err(format!("station.id {id:?}: at most 16 of a-z, 0-9, - and _"));
         }
-        // ---- the firmware finds the I2C bus by its name; a second one only for the touch chip
-        let touch_bus = self.touch_bus();
+        // ---- I2C buses: the board's (named `i2c`, else the one its audio parts are on), the
+        // touch chip's own, one more for parts with lines (an LED driver); others hold only parts
+        // the firmware leaves alone (a camera's SCCB)
+        let (main, touch_bus) = (self.main_i2c(), self.touch_bus());
         for (name, bus) in &self.bus {
-            if bus.kind == "i2c" && name != "i2c" && Some(name) != touch_bus {
-                return Err(format!(
-                    "bus.{name}: the I2C bus is named `i2c` (a second only for the touch chip)"
-                ));
+            if bus.kind != "i2c" || Some(name) == main || Some(name) == touch_bus {
+                continue;
             }
-            if bus.kind == "i2c" && name != "i2c" && self.part.values().filter(|p| p.bus.as_ref() == Some(name)).count() > 1 {
-                return Err(format!("bus.{name}: the touch chip's own bus holds only it"));
+            let roles = [
+                &self.power.pmic,
+                &self.input.touch,
+                &self.audio.codec,
+                &self.audio.mic,
+                &self.audio.speaker,
+            ];
+            for (pname, p) in self.part.iter().filter(|(_, p)| p.bus.as_ref() == Some(name)) {
+                let role = roles.iter().any(|r| r.as_ref() == Some(pname));
+                if role || matches!(chip_kind(&p.chip), Some("rtc" | "display" | "touch" | "clock")) {
+                    return Err(format!(
+                        "part.{pname}: bus.{name} is for parts with lines (an LED driver, an expander): the touch chip's own bus holds only it"
+                    ));
+                }
+            }
+            let lines = self.part.values().any(|p| p.bus.as_ref() == Some(name) && line_host(&p.chip).is_some());
+            if lines && Some(name) != self.aux_i2c() {
+                return Err(format!("bus.{name}: a third I2C bus with parts with lines"));
+            }
+            for k in &self.input.keys {
+                let on = k.at.as_ref().and_then(|a| self.part.get(a.split_once('.')?.0));
+                if on.is_some_and(|p| p.bus.as_ref() == Some(name)) {
+                    return Err(format!("key {}: on an expander of bus.{name} (keys are read on the board's I2C bus)", k.id));
+                }
             }
         }
         // ---- one bus per peripheral
         let mut ports: BTreeMap<(&str, u8), &String> = BTreeMap::new();
+        // (an I2C bus the firmware does not run takes no port)
+        let runs = |n: &String| [self.main_i2c(), self.touch_bus(), self.aux_i2c()].contains(&Some(n));
         for (name, bus) in &self.bus {
+            if bus.kind == "i2c" && !runs(name) {
+                continue;
+            }
             if matches!(bus.kind.as_str(), "i2c" | "spi" | "i2s") {
                 let port = bus.port.unwrap_or(0);
                 if let Some(other) = ports.insert((bus.kind.as_str(), port), name) {
@@ -1117,6 +1180,13 @@ impl Board {
                 out.push(("board_knob", "gpio".into()));
             }
         }
+        if self.input.keys.iter().any(|k| k.pmic) && out.iter().any(|(k, _)| *k == "board_keys") {
+            let pmic = self.power.pmic.as_ref().ok_or("station.input.keys: \"pmic\" without a power.pmic")?;
+            if chip_of(pmic) != "m5pm1" {
+                return Err(format!("station.input.keys: \"pmic\": the power key of an m5pm1, not a {:?}", chip_of(pmic)));
+            }
+            out.push(("board_pmic_key", "m5pm1".into()));
+        }
         let keys = out.iter().any(|(k, _)| *k == "board_keys");
         match (self.input.touch.is_some(), keys) {
             (true, false) => out.push(("board_input", "touch".into())),
@@ -1128,7 +1198,7 @@ impl Board {
             out.push((
                 "board_pmic",
                 line_host(&chip_of(p))
-                    .filter(|h| h.starts_with("axp"))
+                    .filter(|h| chip_kind(h) == Some("pmic"))
                     .ok_or_else(|| format!("power.pmic: {:?} is not a PMIC", chip_of(p)))?
                     .into(),
             ));
@@ -1170,9 +1240,11 @@ impl Board {
                         out.push(("board_codec", chip_of(c)));
                         // without MCLK the codec clocks itself from BCLK: an ES8311 alone (32
                         // bit clocks a frame, 256 fs after its pre-multiplier)
-                        let mclk = self.audio_bus().is_some_and(|b| {
-                            self.bus[b].pins.iter().any(|(n, _, _)| *n == "mclk")
-                        });
+                        // (or from a clock generator: `[station.audio] mclk`)
+                        let mclk = self.audio.mclk.is_some()
+                            || self.audio_bus().is_some_and(|b| {
+                                self.bus[b].pins.iter().any(|(n, _, _)| *n == "mclk")
+                            });
                         if !mclk {
                             if chip_of(c) != "es8311" || self.audio.mic.as_ref() != Some(c) {
                                 return Err("audio: a codec without MCLK is an ES8311 that also takes the microphone".into());
@@ -1213,6 +1285,15 @@ impl Board {
                 if own {
                     out.push(("board_mic_port", "own".into()));
                 }
+                if let Some(sp) = self.audio.speaker.as_ref().map(chip_of).filter(|c| i2c_amp(c)) {
+                    if self.part[self.audio.speaker.as_ref().unwrap()].bus.as_ref() != self.main_i2c() {
+                        return Err("audio.speaker: an amplifier set up over I2C sits on the board's I2C bus".into());
+                    }
+                    out.push(("board_amp", sp));
+                }
+                if self.audio.mclk.is_some() {
+                    out.push(("board_mclk", "si5351".into()));
+                }
             }
             (None, Some(m)) if chip_kind(&self.part[m].chip) == Some("pdm-mic") => {
                 out.push(("board_audio", "pdm-i2s".into()));
@@ -1220,8 +1301,11 @@ impl Board {
             (None, None) => {}
             _ => return Err("audio: a codec, or a microphone and an I2S amplifier".into()),
         }
-        if !self.bus.contains_key("i2c") {
+        if self.main_i2c().is_none() {
             out.push(("board_i2c", "none".into()));
+        }
+        if self.aux_i2c().is_some() {
+            out.push(("board_i2c_aux", "lines".into()));
         }
         match &self.power.battery {
             Some(Battery::Part(_)) => out.push(("board_battery", "pmic".into())),
@@ -1248,10 +1332,57 @@ impl Board {
         Ok(out)
     }
 
-    /// The touch chip's I2C bus where it is not the board's `i2c`.
+    /// The touch chip's I2C bus where it is alone on one not named `i2c`.
     fn touch_bus(&self) -> Option<&String> {
         let t = self.input.touch.as_ref()?;
-        self.part[t].bus.as_ref().filter(|b| *b != "i2c" && self.bus.get(*b).is_some_and(|b| b.kind == "i2c"))
+        self.part[t].bus.as_ref().filter(|b| {
+            *b != "i2c"
+                && self.bus.get(*b).is_some_and(|b| b.kind == "i2c")
+                && self.part.values().filter(|p| p.bus.as_ref() == Some(*b)).count() == 1
+        })
+    }
+
+    /// The board's I2C bus: the one named `i2c`, else the one its audio parts are on, else the
+    /// only one (the touch chip's own aside).
+    fn main_i2c(&self) -> Option<&String> {
+        if let Some((k, _)) = self.bus.get_key_value("i2c") {
+            return Some(k);
+        }
+        let touch = self.touch_bus();
+        let i2c: Vec<&String> = self
+            .bus
+            .iter()
+            .filter(|(n, b)| b.kind == "i2c" && Some(*n) != touch)
+            .map(|(n, _)| n)
+            .collect();
+        let audio = [&self.audio.codec, &self.audio.mic, &self.audio.speaker]
+            .into_iter()
+            .flatten()
+            .find_map(|p| self.part[p].bus.as_ref().filter(|b| i2c.contains(b)));
+        audio.or(if i2c.len() == 1 { Some(i2c[0]) } else { None })
+    }
+
+    /// A second I2C bus for parts with lines (the AtomS3R's own, beside its base's).
+    fn aux_i2c(&self) -> Option<&String> {
+        let main = self.main_i2c()?;
+        let touch = self.touch_bus();
+        self.bus
+            .iter()
+            .find(|(n, b)| {
+                b.kind == "i2c"
+                    && *n != main
+                    && Some(*n) != touch
+                    && self
+                        .part
+                        .values()
+                        .any(|p| p.bus.as_ref() == Some(n) && line_host(&p.chip).is_some())
+            })
+            .map(|(n, _)| n)
+    }
+
+    /// The bus a part's lines go through: 0 the board's I2C bus, 1 the second one.
+    fn line_bus(&self, part: &Part) -> u8 {
+        u8::from(part.bus.is_some() && part.bus.as_ref() == self.aux_i2c())
     }
 
     /// A SoC pin a part's line reference resolves to.
@@ -1281,7 +1412,8 @@ impl Board {
         }
         let (part, pin) = self.line_at(line).unwrap();
         Ok(Some(match (line_host(&part.chip), pin, line.mv) {
-            (Some("ch32v003"), "pwm", _) => "expander-pwm",
+            (Some("ch32v003"), "pwm", _) | (Some("lp5562"), _, _) => "expander-pwm",
+            (Some("m5ioe1"), p, _) if p.starts_with("pwm") => "expander-pwm",
             (Some("axp192" | "axp2101"), _, Some(_)) => "pmic-mv",
             _ => "line",
         }))
@@ -1326,6 +1458,27 @@ impl Board {
             "tca9555" => format!("At::Tca9555({:#04x}, {})", addr()?, numbered(16)?),
             "ch32v003" if pin == "pwm" => format!("At::Ch32v003Pwm({:#04x})", addr()?),
             "ch32v003" => format!("At::Ch32v003({:#04x}, {})", addr()?, numbered(8)?),
+            "aw9523b" => format!("At::Aw9523b({:#04x}, {})", addr()?, numbered(16)?),
+            "pi4ioe5v6408" => format!("At::Pi4ioe({:#04x}, {})", addr()?, numbered(8)?),
+            "m5ioe1" => match pin.strip_prefix("pwm").and_then(|n| n.parse::<u8>().ok()) {
+                Some(ch @ 1..=4) => format!("At::M5ioe1Pwm({:#04x}, {ch})", addr()?),
+                Some(_) => return Err(format!("line.{name}: {pin:?}: pwm1..pwm4 on an m5ioe1")),
+                None => format!("At::M5ioe1({:#04x}, {})", addr()?, numbered(14)?),
+            },
+            "m5pm1" => match pin {
+                "dcdc" | "ldo" | "boost" | "charge" | "led" => {
+                    format!("At::M5pm1Switch(m5pm1::Switch::{})", rail(pin))
+                }
+                _ => format!("At::M5pm1Pin({})", numbered(5)?),
+            },
+            "lp5562" => match pin {
+                "r" | "g" | "b" | "w" => format!(
+                    "At::Lp5562({:#04x}, lp5562::Channel::{})",
+                    addr()?,
+                    pin.to_uppercase()
+                ),
+                _ => return Err(format!("line.{name}: {pin:?} is not r, g, b or w of an lp5562")),
+            },
             _ => unreachable!(),
         })
     }
@@ -1359,11 +1512,12 @@ impl Board {
         out
     }
 
-    /// The expanders lines sit on: (part name, part).
+    /// The parts set up before their first line (expanders, an LED driver, an M5PM1's pins):
+    /// (part name, part).
     fn expanders(&self) -> Vec<(&String, &Part)> {
         self.part
             .iter()
-            .filter(|(_, p)| chip_kind(&p.chip) == Some("expander"))
+            .filter(|(_, p)| line_host(&p.chip).is_some_and(|h| !h.starts_with("axp")))
             .collect()
     }
 
@@ -1585,6 +1739,12 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         if let Some(b) = self.touch_bus() {
             let _ = writeln!(w, "/// The touch chip's own I2C bus.\npub const TOUCHBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
         }
+        if let Some(b) = self.main_i2c().filter(|b| *b != "i2c") {
+            let _ = writeln!(w, "/// The board's I2C bus.\npub const I2C_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
+        }
+        if let Some(b) = self.aux_i2c() {
+            let _ = writeln!(w, "/// The second I2C bus (parts with lines).\npub const I2CAUX_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
+        }
         // ---- parts, and the addresses of the parts by their role
         for (name, part) in &self.part {
             if let Some(a) = part.addr {
@@ -1635,6 +1795,12 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
                     .iter()
                     .map(|r| format!("axp2101::Rail::{}.enable().1", rail(r)))
                     .collect(),
+                Some("m5pm1") => self
+                    .power
+                    .keep_on
+                    .iter()
+                    .map(|r| format!("m5pm1::Switch::{}.bit()", rail(r)))
+                    .collect(),
                 _ => return Err(format!("power.pmic: {:?} is not a PMIC", pmic.chip)),
             };
             let _ = writeln!(
@@ -1652,10 +1818,11 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             if line.pin.is_none() {
                 let _ = writeln!(
                     w,
-                    "/// `{name}`.\npub const LINE_{}: Remote = Remote {{ at: {}, high: {} }};",
+                    "/// `{name}`.\npub const LINE_{}: Remote = Remote {{ at: {}, high: {}, bus: {} }};",
                     name.to_uppercase(),
                     self.remote_at(name, line)?,
-                    line.active_high()
+                    line.active_high(),
+                    self.line_bus(self.line_at(line).unwrap().0)
                 );
             } else {
                 let _ = writeln!(
@@ -1686,14 +1853,20 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             let addr = part
                 .addr
                 .ok_or_else(|| format!("part.{ename}: an expander needs its address"))?;
-            let chip = match part.chip.as_str() {
-                "pca9557" => "ExpChip::Tca9554(tca9554::Variant::Pca9557)",
-                "tca9554" | "pca9554" => "ExpChip::Tca9554(tca9554::Variant::Tca9554)",
-                c if line_host(c) == Some("tca9555") => "ExpChip::Tca9555",
+            let chip = match (part.chip.as_str(), line_host(&part.chip)) {
+                ("pca9557", _) => "ExpChip::Tca9554(tca9554::Variant::Pca9557)",
+                ("tca9554" | "pca9554", _) => "ExpChip::Tca9554(tca9554::Variant::Tca9554)",
+                (_, Some("tca9555")) => "ExpChip::Tca9555",
+                (_, Some("aw9523b")) => "ExpChip::Aw9523b",
+                (_, Some("pi4ioe5v6408")) => "ExpChip::Pi4ioe",
+                (_, Some("m5ioe1")) => "ExpChip::M5ioe1",
+                (_, Some("m5pm1")) => "ExpChip::M5pm1",
+                (_, Some("lp5562")) => "ExpChip::Lp5562",
                 _ => "ExpChip::Ch32v003",
             };
             exp_items.push(format!(
-                "Expander {{ chip: {chip}, addr: {addr:#04x}, outputs: {outputs:#06x}, levels: {levels:#06x} }}"
+                "Expander {{ chip: {chip}, addr: {addr:#04x}, outputs: {outputs:#06x}, levels: {levels:#06x}, bus: {} }}",
+                self.line_bus(part)
             ));
         }
         let _ = writeln!(w, "/// The IO expanders.\npub const EXPANDERS: &[Expander] = &[{}];", exp_items.join(", "));
@@ -1703,6 +1876,11 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         let mut ops = Vec::new();
         let mut first_seen: Vec<&str> = Vec::new();
         let mut exp_done = vec![false; exps.len()];
+        // (an M5PM1 first: its set-up wakes it from its idle sleep before the register steps)
+        if let Some(k) = exps.iter().position(|(n, p)| Some(*n) == self.power.pmic.as_ref() && p.chip == "m5pm1") {
+            exp_done[k] = true;
+            ops.push(format!("PowerOp::Expander({k})"));
+        }
         for step in &self.power.up {
             match step {
                 PowerStep::Write { reg, write, .. } => {
@@ -1823,8 +2001,9 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
                 let line = Line { pin: None, at: Some(at.clone()), high: k.high, mv: None };
                 on_parts.push(self.remote_at(&format!("key {}", k.id), &line)?);
             }
-            let _ = writeln!(w, "/// The keys on SoC pins (the first), and those on an expander's inputs after them (polled).\npub const SOC_KEYS: usize = {};\npub const EXP_KEYS: [At; {}] = [{}];",
-                keys.iter().filter(|k| k.pin.is_some()).count(), on_parts.len(), on_parts.join(", "));
+            let _ = writeln!(w, "/// The keys on SoC pins (the first), and those on an expander's inputs after them (polled).\npub const SOC_KEYS: usize = {};\npub const EXP_KEYS: [At; {}] = [{}];\n/// The PMIC's power key (its clicks, polled), the last.\npub const PMIC_KEY: Option<usize> = {:?};",
+                keys.iter().filter(|k| k.pin.is_some()).count(), on_parts.len(), on_parts.join(", "),
+                keys.iter().position(|k| k.pmic));
             let windows = self.ladder_windows()?;
             if !windows.is_empty() {
                 let _ = writeln!(w, "/// The keys on the resistor ladder after them (polled): the pad's millivolts while each is held, from and below.\npub const LADDER_KEYS: [(u16, u16); {}] = [{}];",
@@ -1840,6 +2019,30 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             if self.station.codec.is_none() {
                 return Err("station.codec: the I2S rate and the microphone's levels".into());
             }
+        }
+        if let Some(sp) = self.audio.speaker.as_ref().filter(|s| i2c_amp(&self.part[*s].chip)) {
+            let p = &self.part[sp];
+            let addr = p.addr.ok_or("audio.speaker: an amplifier on I2C needs its address")?;
+            let _ = writeln!(w, "/// The amplifier set up over I2C.\npub const AMP_ADDR: u8 = {addr:#04x};");
+            if p.chip == "aw87559" {
+                let g = self.station.codec.as_ref().and_then(|c| c.amp_gain_half_db).ok_or("station.codec.amp_gain_half_db: an AW87559's gain")?;
+                let _ = writeln!(w, "pub const AMP_GAIN_HALF_DB: u8 = {g};");
+            }
+        } else if self.station.codec.as_ref().is_some_and(|c| c.amp_gain_half_db.is_some()) {
+            return Err("station.codec.amp_gain_half_db: an AW87559's".into());
+        }
+        if let Some(m) = &self.audio.mclk {
+            let (part, out) = m.split_once('.').ok_or("station.audio.mclk: \"<part>.clk<n>\"")?;
+            let p = self.part.get(part).filter(|p| p.chip == "si5351").ok_or("station.audio.mclk: an si5351's output")?;
+            let n: u8 = out.strip_prefix("clk").and_then(|n| n.parse().ok()).filter(|n| *n < 3).ok_or("station.audio.mclk: clk0..clk2")?;
+            if p.bus.as_ref() != self.main_i2c() {
+                return Err("station.audio.mclk: the clock generator on the board's I2C bus".into());
+            }
+            if self.audio_bus().is_some_and(|b| self.bus[b].pins.iter().any(|(n, _, _)| *n == "mclk")) {
+                return Err("station.audio.mclk: the I2S bus has an MCLK pin already".into());
+            }
+            let xtal = self.audio.mclk_xtal_hz.ok_or("station.audio.mclk_xtal_hz: the clock generator's crystal")?;
+            let _ = writeln!(w, "/// The codecs' MCLK: the clock generator's address, output and crystal.\npub const MCLK_CLOCK: (u8, u8, u32) = ({:#04x}, {n}, {xtal});", p.addr.ok_or("station.audio.mclk: the clock's address")?);
         }
         if let Some(c) = self.audio.codec.as_ref().map(|c| &self.part[c]).filter(|c| c.chip == "es8388") {
             let out = match c.variant.as_deref() {
@@ -1959,6 +2162,13 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
                 pins.push((format!("touchbus_{pin}"), gpio));
             }
         }
+        for (role, b) in [("i2c", self.main_i2c()), ("i2caux", self.aux_i2c())] {
+            if let Some(b) = b.filter(|b| *b != role) {
+                for (pin, gpio, _) in self.bus[b].pins() {
+                    pins.push((format!("{role}_{pin}"), gpio));
+                }
+            }
+        }
         if let Some(g) = self
             .screen
             .as_ref()
@@ -2003,6 +2213,8 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             ("audio", audio_bus),
             ("mic", mic_bus),
             ("touchbus", self.touch_bus()),
+            ("i2c", self.main_i2c()),
+            ("i2caux", self.aux_i2c()),
         ] {
             let Some(b) = b else { continue };
             // (a bus named as its role is already there)
@@ -2132,14 +2344,27 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         let mut out = Vec::new();
         // the codec's supply; without a codec, the microphone's: on while the audio runs
         let supplied = self.audio.codec.as_ref().or(self.audio.mic.as_ref());
-        let supply = supplied.and_then(|p| self.part[p].supply.as_ref());
+        let audio_parts = [&self.audio.codec, &self.audio.mic, &self.audio.speaker];
+        // (a supply the screen or another part shares stays on: the power-up switches it)
+        let shared = |l: &LineRef| {
+            self.part.iter().any(|(n, p)| {
+                !audio_parts.iter().any(|a| a.as_ref() == Some(n))
+                    && matches!((&p.supply, l), (Some(LineRef::Named(a)), LineRef::Named(b)) if a == b)
+            })
+        };
+        let supply = supplied
+            .and_then(|p| self.part[p].supply.as_ref())
+            .filter(|l| !shared(l));
         let is_supply = |l: &LineRef| {
             matches!((l, supply), (LineRef::Named(a), Some(LineRef::Named(b))) if a == b)
         };
         // (an amplifier without an enable is switched by its supply, unless that is the audio's
-        // supply: then it is on with the audio)
+        // supply: then it is on with the audio; one set up over I2C switches itself)
         let amp = self.audio.speaker.as_ref().map(|p| &self.part[p]).and_then(|p| {
-            p.enable.as_ref().or(p.supply.as_ref().filter(|s| !is_supply(s)))
+            p.enable.as_ref().or(p
+                .supply
+                .as_ref()
+                .filter(|s| !is_supply(s) && !shared(s) && !i2c_amp(&p.chip)))
         });
         for (role, r) in [("amp", amp), ("audio_supply", supply)] {
             match r {

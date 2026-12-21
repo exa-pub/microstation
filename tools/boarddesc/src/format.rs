@@ -381,6 +381,9 @@ pub struct AudioFile {
     pub tdm: Option<u8>,
     pub mic_slot: Option<u8>,
     pub ref_slot: Option<u8>,
+    /// The codecs' MCLK from a clock generator: `"<part>.clk<n>"`, and the part's crystal.
+    pub mclk: Option<String>,
+    pub mclk_xtal_hz: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1040,9 +1043,12 @@ impl File {
         }
         // the keys the UI reads: those named (on a SoC pin or an expander's input), else every
         // key on a SoC pin; the knob
+        // (`pmic`: the PMIC's power key, the last)
+        let pmic_key = st.input.keys.as_ref().is_some_and(|k| k.last().is_some_and(|k| k == "pmic"));
         let keys: Vec<&WKey> = match &st.input.keys {
             Some(ids) => ids
                 .iter()
+                .filter(|id| !(pmic_key && *id == "pmic"))
                 .map(|id| {
                     wiring
                         .key
@@ -1073,7 +1079,18 @@ impl File {
                 pin: k.pin,
                 at,
                 ladder,
+                pmic: false,
                 high: k.active == Some(Level::High),
+            });
+        }
+        if pmic_key {
+            input.keys.push(Key {
+                id: "pmic".into(),
+                pin: None,
+                at: None,
+                ladder: None,
+                pmic: true,
+                high: true,
             });
         }
         let mut knobs = wiring.key.iter().filter_map(|k| Some((k.id.clone(), k.encoder?)));
@@ -1121,6 +1138,8 @@ impl File {
             tdm: a.tdm,
             mic_slot: a.mic_slot,
             ref_slot: a.ref_slot,
+            mclk: a.mclk.clone(),
+            mclk_xtal_hz: a.mclk_xtal_hz,
         };
         let driven: Vec<(u8, String)> = wiring
             .input

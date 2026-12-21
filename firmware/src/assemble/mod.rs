@@ -6,11 +6,11 @@
 //! | Function | Modules (by cfg) |
 //! | --- | --- |
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
-//! | lines, power-up | `lines` (`board_lines_on`: PMIC and expander lines; `board_pmic`) |
+//! | lines, power-up | `lines` (`board_lines_on`: PMIC, expander and LED driver lines; `board_pmic`; `board_i2c_aux`) |
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
 //! | screen | `display_dcs` (SPI, i80), `display_qspi`, `display_rgb`, `display_ssd1681`, `display_ssd1306`; a headless board's status light `display_light` (`board_display`, `board_light`) |
 //! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`); none: no input |
-//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`) |
+//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`, `board_amp`, `board_mclk`) |
 //! | clock | `rtc` (`board_rtc`) |
 //! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round`, `ui-oled`, `ui-headless` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
 //!
@@ -275,7 +275,31 @@ pub async fn init() -> Board {
         .with_scl(desc::pin!(p, i2c_scl));
     let i2c = i2c.into_async();
     let bus: &'static I2cBus = mk_static!(I2cBus, Mutex::new(i2c));
-    lines::set_bus(bus);
+    lines::set_bus(0, bus);
+    // ---- a second I2C bus, for parts with lines (an LED driver)
+    #[cfg(board_i2c_aux = "lines")]
+    lines::set_bus(
+        1,
+        mk_static!(
+            I2cBus,
+            Mutex::new(
+                I2c::new(
+                    desc::periph!(p, i2caux),
+                    esp_hal::i2c::master::Config::default()
+                        .with_frequency(Rate::from_khz(desc::I2CAUX_KHZ))
+                        .with_software_timeout(
+                            esp_hal::i2c::master::SoftwareTimeout::Transaction(
+                                esp_hal::time::Duration::from_millis(50),
+                            ),
+                        ),
+                )
+                .unwrap()
+                .with_sda(desc::pin!(p, i2caux_sda))
+                .with_scl(desc::pin!(p, i2caux_scl))
+                .into_async()
+            )
+        ),
+    );
 
     // ---- the power-up sequence: PMIC rails, lines, resets (a GT911's INT picks its address
     // while its reset ends)

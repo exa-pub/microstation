@@ -213,6 +213,28 @@ board-atk-s3-box0 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-bread-s3cam = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 board-du-chatx = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 board-zhengchen-1in54 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
+# Alientek ATK-DNESP32S3-BOX3 (ESP32-S3): compact, ES8311 + ES7210, AW9523B. Emulator-verified only.
+board-atk-s3-box3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack AtomS3R + Atomic Echo Base (ESP32-S3): compact, one key, LP5562 backlight. Emulator-verified only.
+board-atoms3r-echo = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack AtomS3R + Echo Pyramid (ESP32-S3): compact, ES8311 + AW87559, ES7210, Si5351 MCLK. Emulator-verified only.
+board-atoms3r-pyramid = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack Chain Captain (ESP32-S3): compact, M5PM1, M5IOE1. Emulator-verified only.
+board-chain-captain = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack CoreS3 (ESP32-S3): AW88298 + ES7210, AXP2101, AW9523B. Emulator-verified only.
+board-cores3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack CoreS3 SE (ESP32-S3): the CoreS3 without camera and sensors. Emulator-verified only.
+board-cores3-se = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack StackChan (ESP32-S3): the CoreS3 head on the servo base. Emulator-verified only.
+board-stackchan = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack AtomS3R-CAM and AtomS3R-M12 + Atomic Echo Base (ESP32-S3): headless, one key.
+# Emulator-verified only.
+board-atoms3r-cam-echo = ["chip-esp32s3", "audiokit/ram-hot"]
+board-atoms3r-m12-echo = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack StickS3 (ESP32-S3): compact, M5PM1 (its power key: back, twice: off). Emulator-verified only.
+board-sticks3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# M5Stack StopWatch (ESP32-S3): round AMOLED, M5PM1, M5IOE1. Emulator-verified only.
+board-stopwatch = ["chip-esp32s3", "audiokit/ram-hot"]
 # RGB panels on LCD_CAM (ESP32-S3): Espressif ESP32-S3-LCD-EV-Board (v1.5, v1.4) and -2,
 # Waveshare ESP32-S3-Touch-LCD-4B, -4.3C, -7C, Kevin YuYing 3.13" (its log on UART0).
 # Emulator-verified only.
@@ -415,6 +437,14 @@ axp2101 = { path = "../drivers/power/axp2101" }
 tca9554 = { path = "../drivers/misc/tca9554" }
 tca9555 = { path = "../drivers/misc/tca9555" }
 ch32v003-io = { path = "../drivers/misc/ch32v003-io" }
+aw9523b = { path = "../drivers/misc/aw9523b" }
+pi4ioe5v6408 = { path = "../drivers/misc/pi4ioe5v6408" }
+m5ioe1 = { path = "../drivers/misc/m5ioe1" }
+si5351 = { path = "../drivers/misc/si5351" }
+m5pm1 = { path = "../drivers/power/m5pm1" }
+lp5562 = { path = "../drivers/led/lp5562" }
+aw88298 = { path = "../drivers/audio/aw88298" }
+aw87559 = { path = "../drivers/audio/aw87559" }
 es7210 = { path = "../drivers/audio/es7210" }
 es7243e = { path = "../drivers/audio/es7243e" }
 bm8563 = { path = "../drivers/misc/bm8563" }
