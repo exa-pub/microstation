@@ -27,6 +27,7 @@ fn every_board_reads_and_writes_out() {
             "aipi-lite",
             "assistcore-1in83",
             "assistcore-2in0",
+            "atk-dnesp32s3m",
             "bread-s3-lcd",
             "cam-lcd-1in83",
             "cam-lcd-2in0",
@@ -48,6 +49,7 @@ fn every_board_reads_and_writes_out() {
             "esp32-s3-box",
             "esp32-s3-box-3",
             "genjutech-1in54",
+            "jc3636k718c",
             "jiuchuan-s3",
             "kevin-sp-v4",
             "lc-s3-1in54",
@@ -59,6 +61,7 @@ fn every_board_reads_and_writes_out() {
             "minsi-k08-dual",
             "movecall-cuican",
             "movecall-moji",
+            "mpython-v3",
             "nulllab-vox-v3",
             "otto-robot",
             "p4-func-ev-v16",
@@ -68,9 +71,11 @@ fn every_board_reads_and_writes_out() {
             "sp-box-1in28",
             "spotpear-ball-v1",
             "spotpear-tv",
+            "t-cameraplus-v12",
             "t-circle-s3-v10",
             "t-circle-s3-v11",
             "taiji-pi-s3",
+            "taiji-pi-s3-pdm",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
             "touch-lcd-1in85",
@@ -483,6 +488,10 @@ fn audio_without_a_codec_and_the_es8388() {
     let pdm = board("t-circle-s3-v11");
     assert!(pdm.cfgs().unwrap().contains(&("board_mic", "pdm".into())));
     assert!(pdm.firmware().unwrap().contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) }"));
+    // one supply for the microphone and the amplifier: on with the audio, not with the speaker
+    let fw = board("t-cameraplus-v12").firmware().unwrap();
+    assert!(fw.contains("($l:ident, audio_supply) => { $crate::assemble::desc::take_line!($l, audio) }"), "{fw}");
+    assert!(fw.contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, none) }"));
     let t = text("t-circle-s3-v11");
     let port1 = t.replace("pdm = { port = 0 }", "pdm = { port = 2 }");
     assert!(Board::parse(&port1).unwrap_err().contains("I2S0"));

@@ -1757,18 +1757,18 @@ pub const PANEL_SOFT_RESET: bool = {};",
     /// The lines with a role: (role, the named line).
     fn role_lines(&self) -> Result<Vec<(&'static str, Option<&String>)>, String> {
         let mut out = Vec::new();
-        for (role, part, field) in [
-            ("amp", &self.audio.speaker, "enable"),
-            ("audio_supply", &self.audio.codec, "supply"),
-        ] {
-            // (an amplifier without an enable is switched by its supply)
-            let r = part.as_ref().map(|p| &self.part[p]).and_then(|p| {
-                if field == "enable" {
-                    p.enable.as_ref().or(p.supply.as_ref())
-                } else {
-                    p.supply.as_ref()
-                }
-            });
+        // the codec's supply; without a codec, the microphone's: on while the audio runs
+        let supplied = self.audio.codec.as_ref().or(self.audio.mic.as_ref());
+        let supply = supplied.and_then(|p| self.part[p].supply.as_ref());
+        let is_supply = |l: &LineRef| {
+            matches!((l, supply), (LineRef::Named(a), Some(LineRef::Named(b))) if a == b)
+        };
+        // (an amplifier without an enable is switched by its supply, unless that is the audio's
+        // supply: then it is on with the audio)
+        let amp = self.audio.speaker.as_ref().map(|p| &self.part[p]).and_then(|p| {
+            p.enable.as_ref().or(p.supply.as_ref().filter(|s| !is_supply(s)))
+        });
+        for (role, r) in [("amp", amp), ("audio_supply", supply)] {
             match r {
                 Some(LineRef::Named(n)) => out.push((role, Some(n))),
                 Some(LineRef::Unusable(e)) => return Err(format!("audio: the {role} line: {e}")),

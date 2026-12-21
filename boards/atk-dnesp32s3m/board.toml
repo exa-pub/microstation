@@ -1,0 +1,120 @@
+# Alientek ESP32 AI Chat Robot (ATK-MWS3S N16R8 on the DNESP32S3M, ST7735S 160 x 80, ES8388 on
+# the carrier, BOOT and volume keys). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `atk-dnesp32s3m` (`m5emu --wiring`; from xiaozhi-esp32 `main/boards/alientek/atk-dnesp32s3m-wifi`:
+# BGR, inverted, X and Y swapped, Y mirrored, offset (1, 26); GPIO 42 switches the amplifier).
+# Emulator-verified only. Not driven: the headphone detect (GPIO 3).
+
+[board]
+vendor = "Alientek"
+title = "Alientek ESP32 AI Chat Robot (DNESP32S3M)"
+m5emu = "atk-dnesp32s3m"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ATK-MWS3S"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 4, scl = 5 },
+  { id = "i2s", kind = "i2s", mclk = 6, bclk = 7, ws = 16, dout = 15, din = 17 },
+  { id = "spi", kind = "spi", sclk = 12, mosi = 11 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 48 },
+  { id = "vol-", pin = 47 },
+]
+
+[wiring.lines]
+amp_on = { all = ["gpio42"] }
+led = { all = ["gpio1"] }
+lcd_reset = { from = "gpio38", active = "low" }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8388"
+variant = "out1"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 17
+dout = 15
+
+[[wiring.part]]
+id = "amp"
+supply = "amp_on"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7735s"
+bus = "spi"
+cs = 39
+dc = 40
+reset = "lcd_reset"
+backlight = "gpio41"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "atk-dnesp32s3m"
+name = "Alientek DNESP32S3M"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_on", on = false },
+  { line = "led", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# the 80 x 160 glass mounted landscape
+[station.screen]
+part = "lcd"
+pixels = [160, 80]
+color = "rgb565"
+refresh = "fast"
+offset = [1, 26]
+swap_xy = true
+mirror_y = true
+bgr = true
+invert = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions. The microphone's gain is the left PGA (at most 24 dB); the DAC
+# as on the e-paper board. The levels are yunliao-s3's (not measured).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 140
