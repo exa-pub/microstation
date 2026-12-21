@@ -58,6 +58,8 @@ pub struct Core {
     pub transcript: Transcript,
     /// The sign-in's QR code and its code are two pages (a screen too small for both).
     pub signin_pages: bool,
+    /// How many pages the buttons card takes (a screen too small for every key at once).
+    pub buttons_pages: usize,
     /// What changed since the last render.
     pub redraw: Redraw,
     /// The screens under this one (Back returns to the last).
@@ -103,6 +105,7 @@ impl Core {
                 ..Transcript::default()
             },
             signin_pages: false,
+            buttons_pages: 1,
             redraw: Redraw::All,
             stack: Vec::new(),
             rec: Recogniser::new(),

@@ -18,7 +18,7 @@ use uikit::text::{self, Align, Colors, Para};
 use uikit::util::utc_offset;
 use uikit::{Color, Rect};
 use uimodel::{
-    BotActivity, CallPhase, Listing, RowKind, SignInModel, SkillState, SonicPhase, TalkFail,
+    BotActivity, CallPhase, Keys, Listing, RowKind, SignInModel, SkillState, SonicPhase, TalkFail,
     TalkModel, WakeAction, WifiModel,
 };
 
@@ -38,7 +38,7 @@ pub(crate) fn draw(c: &mut Canvas<'_>, p: &Compact) {
     } else {
         match &p.core.screen {
             Screen::Boot => boot(c, p),
-            Screen::Buttons => buttons_card(c, p),
+            Screen::Buttons { page } => buttons_card(c, p, *page),
             Screen::Wifi { focus, sonic } => wifi(c, p, *focus, *sonic),
             Screen::SignIn { code_page } => signin(c, p, *code_page),
             Screen::Skill { focus } => {
@@ -74,7 +74,38 @@ pub(crate) fn draw(c: &mut Canvas<'_>, p: &Compact) {
     if d.wake_call.is_some() {
         wake_card(c, p);
     }
-    kit::toast(c, lay.full(), &lay.m, d);
+    toast(c, lay, d);
+}
+
+/// The toast: `kit::toast`'s pill; two lines in a rounded box where one does not fit.
+fn toast(c: &mut Canvas<'_>, lay: &Lay, d: &uifocus::Data) {
+    let m = &lay.m;
+    let r = lay.full();
+    let Some((kind, s)) = &d.toast else { return };
+    if text::measure(m.font, s) + 24 <= r.w - 2 * m.m {
+        return kit::toast(c, r, m, d);
+    }
+    let th = c.th;
+    let col = match kind {
+        uimodel::ToastKind::Info => th.surface_press,
+        uimodel::ToastKind::Ok => th.ok,
+        uimodel::ToastKind::Error => th.danger_fill,
+    };
+    let w = r.w - 2 * m.m;
+    let th_h = kit::para_h(s, m.font, w - 20, 2);
+    let h = th_h + 8;
+    let t = Rect::new(m.m, r.bottom() - h - m.m, w, h);
+    c.round_rect(t, m.btn_h / 2, col, th.bg);
+    kit::para(
+        c,
+        Rect::new(t.x + 10, t.y + 4, t.w - 20, th_h),
+        s,
+        m.font,
+        2,
+        Align::Center,
+        th.text,
+        col,
+    );
 }
 
 fn bar(c: &mut Canvas<'_>, p: &Compact, title: &str) {
@@ -129,9 +160,17 @@ fn dialog(
     let m = &lay.m;
     let btns: Vec<Btn<'_>> = opts.iter().map(|o| (None, *o, Tone::Plain)).collect();
     let inner = Rect::new(area.x + m.m, area.y, area.w - 2 * m.m, area.h - m.m);
+    let tf: &'static Font = if lay.class == Class::Normal {
+        &BOLD
+    } else {
+        &uikit::font::LABEL
+    };
     let mut rects = kit::button_rects(inner, m, &btns);
-    if lay.class == Class::Strip && rects.len() > 1 && rects[0].y != rects[1].y {
-        // too many to stack on a strip: the focused one only
+    let stacked = rects.len() > 1 && rects[0].y != rects[1].y;
+    let text_r = |top: i32| Rect::new(inner.x, inner.y, inner.w, top - inner.y - 2);
+    let top = rects.iter().map(|r| r.y).min().unwrap_or(inner.bottom());
+    if stacked && (lay.class == Class::Strip || !placard_fits(text_r(top), m, title, body, tf)) {
+        // too many to stack on a strip, or above what they say: the focused one only
         let r = Rect::new(inner.x, inner.bottom() - m.btn_h, inner.w, m.btn_h);
         let f = focus.min(opts.len() - 1);
         let label = format!("{} ({}/{})", opts[f], f + 1, opts.len());
@@ -141,13 +180,27 @@ fn dialog(
         kit::buttons(c, &rects, m, &btns, Some(focus));
     }
     let top = rects.iter().map(|r| r.y).min().unwrap_or(inner.bottom());
-    let text_r = Rect::new(inner.x, inner.y, inner.w, top - inner.y - 2);
-    let tf: &'static Font = if lay.class == Class::Normal {
-        &BOLD
-    } else {
-        &uikit::font::LABEL
-    };
-    kit::placard(c, text_r, m, None, title, body, tf);
+    let r = text_r(top);
+    // a long question in small type, to the margins, where that shows it all
+    let wide = Rect::new(r.x - m.m, r.y, r.w + 2 * m.m, r.h);
+    let (r, tf) =
+        if !placard_fits(r, m, title, body, tf) && placard_fits(wide, m, title, body, &SMALL) {
+            (wide, &SMALL)
+        } else {
+            (r, tf)
+        };
+    kit::placard(c, r, m, None, title, body, tf);
+}
+
+/// `kit::placard` (without an icon) shows all of `title` and `body` in `r`.
+fn placard_fits(r: Rect, m: &kit::Metrics, title: &str, body: &str, tf: &'static Font) -> bool {
+    let tw = r.w - 2 * m.m;
+    let th_h = kit::para_h(title, tf, tw, 2);
+    let lines = ((r.h - th_h) / m.small.line_height()).clamp(0, 4) as u16;
+    (title.is_empty() || th_h == kit::para_h(title, tf, tw, 0))
+        && (body.is_empty()
+            || lines > 0
+                && kit::para_h(body, m.small, tw, lines) == kit::para_h(body, m.small, tw, 0))
 }
 
 // --------------------------------------------------------------------------------- setup
@@ -211,50 +264,164 @@ fn boot(c: &mut Canvas<'_>, p: &Compact) {
     }
 }
 
-fn buttons_card(c: &mut Canvas<'_>, p: &Compact) {
+/// What each key does, in words: (key, what).
+fn legend(keys: Keys) -> Vec<(&'static str, String)> {
+    uifocus::input::legend(keys)
+        .iter()
+        .map(|(key, press, twice, held)| {
+            let mut what = String::from(*press);
+            if !twice.is_empty() {
+                what.push_str(" · 2×: ");
+                what.push_str(twice);
+            }
+            if !held.is_empty() {
+                what.push_str(" · hold: ");
+                what.push_str(held);
+            }
+            (*key, what)
+        })
+        .collect()
+}
+
+/// How the buttons card is set: the regular rows; where they do not fit, tight rows; where
+/// those do not fit either, as many pages of tight rows as it takes (`ranges` of the legend).
+pub(crate) struct KeysCard {
+    tight: bool,
+    pub(crate) pages: Vec<core::ops::Range<usize>>,
+}
+
+/// The gap between tight rows.
+const TIGHT_GAP: i32 = 3;
+
+pub(crate) fn keys_card(lay: &Lay, keys: Keys) -> KeysCard {
+    let m = &lay.m;
+    let i = lay.inner();
+    let a = lay.actions();
+    let rows = legend(keys);
+    // regular: rows of `row_h`, at most three lines each
+    let mut y = i.y + 2;
+    let mut fits = true;
+    for (key, what) in &rows {
+        let kw = text::measure(m.font, key) + 8;
+        let tw = i.w - kw;
+        let h = kit::para_h(what, m.small, tw, 3);
+        fits &= h == kit::para_h(what, m.small, tw, 0)
+            && y + (m.row_h - m.small.line_height()) / 2 + h <= a.y;
+        y += (h + 6).max(m.row_h);
+    }
+    if fits || rows.is_empty() {
+        return KeysCard {
+            tight: false,
+            pages: alloc::vec![0..rows.len()],
+        };
+    }
+    // tight: line by line, packed into pages
+    let (top, bottom) = (i.y + 1, a.y - 1);
+    let mut pages = Vec::new();
+    let mut first = 0;
+    let mut y = top;
+    for (n, h) in tight_heights(lay, &rows).into_iter().enumerate() {
+        if y + h > bottom && n > first {
+            pages.push(first..n);
+            first = n;
+            y = top;
+        }
+        y += h + TIGHT_GAP;
+    }
+    pages.push(first..rows.len());
+    KeysCard { tight: true, pages }
+}
+
+/// The key names' column of the tight rows.
+fn tight_kw(lay: &Lay, rows: &[(&str, String)]) -> i32 {
+    rows.iter()
+        .map(|(k, _)| text::measure(lay.m.font, k) + 6)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The heights of the tight rows.
+fn tight_heights(lay: &Lay, rows: &[(&str, String)]) -> Vec<i32> {
+    let m = &lay.m;
+    let tw = lay.inner().w - tight_kw(lay, rows);
+    let off = (m.font.line_height() - m.small.line_height()) / 2;
+    rows.iter()
+        .map(|(_, what)| (off + kit::para_h(what, m.small, tw, 0)).max(m.font.line_height()))
+        .collect()
+}
+
+fn buttons_card(c: &mut Canvas<'_>, p: &Compact, page: usize) {
     let th = c.th;
     let lay = &p.lay;
     let m = &lay.m;
-    bar(c, p, "Buttons");
+    let card = keys_card(lay, p.core.keys);
+    let rows = legend(p.core.keys);
     let i = lay.inner();
     let a = lay.actions();
-    let mut y = i.y + 2;
-    for (key, press, twice, held) in uifocus::input::legend(p.core.keys) {
-        let mut what = String::from(*press);
-        if !twice.is_empty() {
-            what.push_str(" · 2×: ");
-            what.push_str(twice);
+    if card.pages.len() > 1 {
+        let page = page.min(card.pages.len() - 1);
+        bar(c, p, &format!("Buttons {}/{}", page + 1, card.pages.len()));
+    } else {
+        bar(c, p, "Buttons");
+    }
+    if card.tight {
+        let kw = tight_kw(lay, &rows);
+        let heights = tight_heights(lay, &rows);
+        let off = (m.font.line_height() - m.small.line_height()) / 2;
+        let mut y = i.y + 1;
+        for n in card.pages[page.min(card.pages.len() - 1)].clone() {
+            let (key, what) = &rows[n];
+            kit::line(
+                c,
+                Rect::new(i.x, y, kw, m.font.line_height()),
+                key,
+                m.font,
+                th.accent,
+                th.bg,
+                Align::Left,
+            );
+            kit::para(
+                c,
+                Rect::new(i.x + kw, y + off, i.w - kw, heights[n] - off),
+                what,
+                m.small,
+                0,
+                Align::Left,
+                th.text,
+                th.bg,
+            );
+            y += heights[n] + TIGHT_GAP;
         }
-        if !held.is_empty() {
-            what.push_str(" · hold: ");
-            what.push_str(held);
+    } else {
+        let mut y = i.y + 2;
+        for (key, what) in &rows {
+            let kw = text::measure(m.font, key) + 8;
+            kit::line(
+                c,
+                Rect::new(i.x, y, kw, m.row_h),
+                key,
+                m.font,
+                th.accent,
+                th.bg,
+                Align::Left,
+            );
+            let h = kit::para(
+                c,
+                Rect::new(
+                    i.x + kw,
+                    y + (m.row_h - m.small.line_height()) / 2,
+                    i.w - kw,
+                    a.y - y,
+                ),
+                what,
+                m.small,
+                3,
+                Align::Left,
+                th.text,
+                th.bg,
+            );
+            y += (h + 6).max(m.row_h);
         }
-        let kw = text::measure(m.font, key) + 8;
-        kit::line(
-            c,
-            Rect::new(i.x, y, kw, m.row_h),
-            key,
-            m.font,
-            th.accent,
-            th.bg,
-            Align::Left,
-        );
-        let h = kit::para(
-            c,
-            Rect::new(
-                i.x + kw,
-                y + (m.row_h - m.small.line_height()) / 2,
-                i.w - kw,
-                a.y - y,
-            ),
-            &what,
-            m.small,
-            3,
-            Align::Left,
-            th.text,
-            th.bg,
-        );
-        y += (h + 6).max(m.row_h);
     }
     let btn: Btn<'_> = (None, "Continue", Tone::Plain);
     kit::button(c, a, m, &btn, true);
@@ -1260,21 +1427,28 @@ fn call(c: &mut Canvas<'_>, p: &Compact, focus: usize) {
     } else {
         Align::Center
     };
-    kit::line(c, parts.name, &cl.name, m.font, th.text, th.bg, a);
+    let state = if live {
+        format!("{state} · {clock}")
+    } else {
+        String::from(state)
+    };
+    let (mut name_r, mut state_r) = (parts.name, parts.state);
+    if lay.class == Class::Strip {
+        // one line: the state whole, the name in the rest
+        let w = (text::measure(&SMALL, &state) + 1).min(state_r.right() - name_r.x - 40);
+        state_r = Rect::new(state_r.right() - w, state_r.y, w, state_r.h);
+        name_r.w = state_r.x - 6 - name_r.x;
+    }
+    kit::line(c, name_r, &cl.name, m.font, th.text, th.bg, a);
     let speaking = cl.model.phase == CallPhase::Speaking;
     let scol = match cl.model.phase {
         CallPhase::Speaking | CallPhase::Thinking => th.accent,
         _ if cl.model.muted => th.warn,
         _ => th.text_dim,
     };
-    let state = if live {
-        format!("{state} · {clock}")
-    } else {
-        String::from(state)
-    };
     kit::line(
         c,
-        parts.state,
+        state_r,
         &state,
         &SMALL,
         scol,
@@ -1683,13 +1857,30 @@ fn backend_dialog(c: &mut Canvas<'_>, p: &Compact) {
         // the command as it will run, in a box above the answers
         let body = lay.inner();
         let btns: Vec<Btn<'_>> = opts.iter().map(|o| (None, *o, Tone::Plain)).collect();
-        let rects = if lay.class == Class::Strip {
-            alloc::vec![Rect::new(body.x, body.bottom() - m.btn_h, body.w, m.btn_h)]
-        } else {
-            kit::button_rects(body, m, &btns)
+        let one = alloc::vec![Rect::new(body.x, body.bottom() - m.btn_h, body.w, m.btn_h)];
+        let code_box = |rects: &[Rect]| {
+            let top = rects.iter().map(|r| r.y).min().unwrap_or(body.bottom());
+            if lay.class == Class::Strip {
+                // two lines of it
+                Rect::new(body.x, body.y + 1, body.w, top - body.y - 3)
+            } else {
+                Rect::new(body.x, body.y + 2, body.w, top - body.y - 6)
+            }
         };
-        let top = rects.iter().map(|r| r.y).min().unwrap_or(body.bottom());
-        let bx = Rect::new(body.x, body.y + 2, body.w, top - body.y - 6);
+        let rects = if lay.class == Class::Strip {
+            one
+        } else {
+            // all the answers where the command shows whole beside them, else the focused one
+            let all = kit::button_rects(body, m, &btns);
+            let bx = code_box(&all);
+            let need = kit::para_h(&text_s, &MONO, bx.w - 10, 0) + 6;
+            if need <= bx.h {
+                all
+            } else {
+                one
+            }
+        };
+        let bx = code_box(&rects);
         if bx.h > 12 {
             c.round_rect(bx, 6, th.code_bg, th.bg);
             let lines = ((bx.h - 6) / MONO.line_height()).max(1) as u16;
@@ -1732,7 +1923,14 @@ fn wake_card(c: &mut Canvas<'_>, p: &Compact) {
     let (title, sub) = match w.kind {
         WakeAction::Call => (
             format!("Calling {}…", w.name),
-            String::from("Press a key to cancel"),
+            // the same, shorter where the long one does not fit
+            String::from(
+                if text::measure(&SMALL, "Press a key to cancel") <= lay.w - 2 * m.m {
+                    "Press a key to cancel"
+                } else {
+                    "Any key cancels"
+                },
+            ),
         ),
         WakeAction::Message => (
             String::from("Listening…"),
