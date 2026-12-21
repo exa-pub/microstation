@@ -962,7 +962,7 @@ pub async fn exec(line: &str) -> bool {
         // Waveshare: `micgain PGA ADC [LOUD]`: the microphone's gains from the codec's next
         // start (LOUD: the digital gain for a loud source, the sound receiver's)
         #[cfg(all(
-            board_audio = "codec",
+            board_codec = "es8311",
             not(any(board_adc = "es7210", board_adc = "es7243e"))
         ))]
         "micgain" => {
@@ -2099,6 +2099,14 @@ fn aecbench(blocks: u32, psram: bool) {
     );
 }
 
+/// The ESP32's I2S1 clock divider register (the speaker's); 0 on the other chips.
+fn i2s1_clkm() -> u32 {
+    #[cfg(board_soc = "esp32")]
+    return unsafe { (0x3FF6_D0AC as *const u32).read_volatile() };
+    #[cfg(not(board_soc = "esp32"))]
+    0
+}
+
 async fn tone(hz: u32, ms: u32) {
     let sh = &SHARED;
     sh.audio_done.reset();
@@ -2124,7 +2132,7 @@ async fn tone(hz: u32, ms: u32) {
         "bringup: tone {hz} Hz {ms} ms: {ok:?} after {} ms; AXP192 GPIO state while playing {:#04x} (bit 2 = SPK_EN), I2S1 clkm {:#010x}",
         t0.elapsed().as_millis(),
         en[0],
-        unsafe { (0x3FF6_D0AC as *const u32).read_volatile() },
+        i2s1_clkm(),
     );
 }
 
@@ -2165,7 +2173,7 @@ pub(crate) async fn play_iter(rate: u32, mut pcm: impl Iterator<Item = i16>) {
         "bringup: play at {rate} Hz: {i} samples fed in {} ms, played out {ok:?} after {} ms; I2S1 clkm {:#010x}",
         fed.as_millis(),
         t0.elapsed().as_millis(),
-        unsafe { (0x3FF6_D0AC as *const u32).read_volatile() },
+        i2s1_clkm(),
     );
 }
 

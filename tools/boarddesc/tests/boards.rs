@@ -29,6 +29,7 @@ fn every_board_reads_and_writes_out() {
             "assistcore-1in83",
             "assistcore-2in0",
             "box-lite",
+            "bread-s3-lcd",
             "cam-lcd-1in83",
             "cam-lcd-2in0",
             "cam-lcd-3in5",
@@ -64,15 +65,18 @@ fn every_board_reads_and_writes_out() {
             "sensecap-watcher",
             "sp-box-1in28",
             "spotpear-tv",
+            "t-circle-s3-v11",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
             "touch-lcd-1in85b",
             "touch-lcd-1in85c",
             "touch-lcd-3in5",
             "touch-lcd-3in5b",
+            "unihiker-k10",
             "xingzhi-abs-2in0",
             "xingzhi-metal",
             "xzvn-2in4-ml307",
+            "yunliao-s3",
             "zhengchen-cam",
         ]
     );
@@ -504,4 +508,51 @@ fn keys_on_a_resistor_ladder() {
         .replace("[station.adc]\nmic_inputs = [1]\nmic_db = 30\nmic_loud_db = 12\nref_db = 0\n", "");
     let e = Board::parse(&t).unwrap_err();
     assert!(e.contains("DAC only"), "{e}");
+}
+
+#[test]
+fn audio_without_a_codec_and_the_es8388() {
+    // an I2S MEMS microphone and an I2S amplifier on ports of their own, no I2C bus
+    let bread = board("bread-s3-lcd");
+    let cfgs = bread.cfgs().unwrap();
+    for want in [
+        ("board_audio", "codec"),
+        ("board_mic", "i2s"),
+        ("board_mic_port", "own"),
+        ("board_i2c", "none"),
+    ] {
+        assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
+    }
+    assert!(!cfgs.iter().any(|(k, _)| *k == "board_codec"));
+    let fw = bread.firmware().unwrap();
+    assert!(fw.contains("($p:ident, mic) => { $p.I2S0 }"), "{fw}");
+    assert!(fw.contains("($p:ident, audio) => { $p.I2S1 }"));
+    assert!(fw.contains("($p:ident, mic_bclk) => { Some(esp_hal::gpio::AnyPin::from($p.GPIO5)) }"));
+    assert!(fw.contains("pub const MIC_ADC_DB: u8 = 24;"));
+    assert!(!fw.contains("MIC_PGA_DB"));
+    // a PDM microphone; the amplifier switched by its supply
+    let pdm = board("t-circle-s3-v11");
+    assert!(pdm.cfgs().unwrap().contains(&("board_mic", "pdm".into())));
+    assert!(pdm.firmware().unwrap().contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) }"));
+    let t = text("t-circle-s3-v11");
+    let port1 = t.replace("pdm = { port = 0 }", "pdm = { port = 2 }");
+    assert!(Board::parse(&port1).unwrap_err().contains("I2S0"));
+    let twice = t.replace("pdm = { port = 0 }", "pdm = { port = 1 }");
+    assert!(Board::parse(&twice).unwrap_err().contains("port 1 runs"));
+    // ... not on the speaker's port
+    let shared = text("bread-s3-lcd").replace("i2s = \"i2s_mic\"", "i2s = \"i2s_spk\"");
+    assert!(Board::parse(&shared).unwrap_err().contains("speaker's port"));
+    // the ES8388: its output pair, the speaker's signal on the right ADC
+    let es = board("yunliao-s3");
+    assert!(es.cfgs().unwrap().contains(&("board_codec", "es8388".into())));
+    assert!(es.caps("p").contains("echo_ref: true"));
+    let fw = es.firmware().unwrap();
+    assert!(fw.contains("CODEC_OUTPUT: es8388::Output = es8388::Output::Out1;"));
+    assert!(fw.contains("ECHO_SLOTS: (u8, u8, u8) = (2, 0, 1);"));
+    // an ES7243E without a codec: the NS4168 plays on its port
+    let k10 = board("unihiker-k10").cfgs().unwrap();
+    assert!(k10.contains(&("board_adc", "es7243e".into())));
+    assert!(!k10.iter().any(|(k, _)| *k == "board_codec" || *k == "board_mic_port"));
+    let left = text("yunliao-s3").replace("echo_inputs = [2]", "echo_inputs = [1]");
+    assert!(Board::parse(&left).unwrap_err().contains("mic_slot and ref_slot"));
 }

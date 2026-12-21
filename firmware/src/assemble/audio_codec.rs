@@ -1,17 +1,25 @@
-//! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate; with an
-//! ES7210 or an ES7243E (`board_adc`) the ES8311 is the speaker's DAC and the ADC takes the
-//! microphones (the ES7243E a stereo pair, the microphone left, no reference wired). An ES8156
-//! (`board_codec`) is a DAC only, always with an ADC; it takes the ES8311's place.
+//! Audio on the S3: the I2S engine, both directions at once, at one fixed rate, for every way a
+//! board wires its sound:
 //!
-//! The microphone and the speaker share one LRCK, so the board runs the I2S at
+//! * a codec (`board_codec`: ES8311, ES8388, ES8389) takes both directions on one I2S; an
+//!   ES8156 is a DAC only, always beside an ADC;
+//! * with an ES7210 or an ES7243E (`board_adc`) the codec is the speaker's DAC and the ADC takes
+//!   the microphones (the ES7243E a stereo pair, the microphone left, no reference wired);
+//! * without a codec an I2S amplifier or DAC plays (MAX98357A, NS4168, PCM510x: no control
+//!   bus, only its enable), and the microphone is an ADC, an I2S MEMS microphone or a PDM
+//!   microphone (`board_mic`: `i2s`, `pdm`; no reference: calls take turns);
+//! * the microphone on an I2S port of its own (`board_mic_port = "own"`, its own clocks; a PDM
+//!   microphone on I2S0, the only port with the PDM filter), else on the transmitter's.
+//!
+//! Where the microphone and the speaker share one LRCK the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
 //! the microphone 24 → 16 kHz, the speaker 16 → 24 kHz
 //! when something plays at 16 kHz (24 kHz plays as it is). The backend sees the Core2's rates.
 //!
 //! **The engine** ([`engine_task`], on the APP core) owns the hardware. While a stream is
 //! open it keeps both DMA rings going: the transmitter is the clock master and the receiver
-//! runs on its clocks (signal loopback), so the transmit ring must never run dry, also while
-//! only the microphone is open. Every [`TICK_MS`] it moves what the speaker stream queued into
+//! runs on its clocks (signal loopback; a microphone's own port runs at the same rate on its
+//! own), so the transmit ring must never run dry, also while only the microphone is open. Every [`TICK_MS`] it moves what the speaker stream queued into
 //! the transmit ring (silence when nothing is queued, so that [`SILENCE_LEAD`] stays ahead of
 //! the DMA), and what the receiver got into the microphone queue: one slot of the captured
 //! frame is the microphone, another the echo reference (`desc::ECHO_SLOTS`, callaudio's
@@ -35,7 +43,8 @@
 //! ([`MIC_PGA_DB`] 30 dB, [`MIC_ADC_DB`] 18 dB) leave the echo of the loudest volume at
 //! −13 dBFS peak: no clipping, room for a voice on top. The sound modem's receiver opens the
 //! microphone for a loud source (`AudioIn::open_loud`: a phone held to the board) with the
-//! digital gain at [`MIC_ADC_LOUD_DB`] (0 dB) instead.
+//! digital gain at [`MIC_ADC_LOUD_DB`] (0 dB) instead. An I2S MEMS or a PDM microphone has no
+//! analog gain: its samples are scaled up in 6 dB steps as they arrive.
 use core::{
     cell::RefCell,
     sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
@@ -49,9 +58,13 @@ use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs},
     signal::Signal,
 };
+#[cfg(any(board_codec = "es8311", board_codec = "es8389"))]
+use embassy_time::Delay;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 #[cfg(board_codec = "es8311")]
 use es8311::{self, Es8311, SampleRate};
+#[cfg(board_mic = "pdm")]
+use esp_hal::i2s::master::{PdmConfig, PdmRxConfig, PdmSlotMode};
 use esp_hal::{
     Async,
     dma::{DmaRxStreamBuf, DmaTxStreamBuf},
@@ -76,16 +89,27 @@ pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
 #[cfg_attr(not(board_adc = "es7210"), allow(dead_code))]
 const SLOTS: usize = desc::ECHO_SLOTS.0 as usize;
 /// The receiver keeps only these two slots, in slot order: two samples a frame in the ring.
+#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm"), allow(dead_code))]
 const MIC_SLOT: usize = (desc::ECHO_SLOTS.1 > desc::ECHO_SLOTS.2) as usize;
+#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm"), allow(dead_code))]
 const REF_SLOT: usize = 1 - MIC_SLOT;
-/// Bytes of a frame in the receive ring.
+/// Bytes of a frame in the receive ring: two 16-bit slots (the microphone's and the
+/// reference's), an I2S MEMS microphone's 32-bit word, a PDM microphone's 16-bit sample.
+#[cfg(not(board_mic = "pdm"))]
 const FRAME: usize = 4;
+#[cfg(board_mic = "pdm")]
+const FRAME: usize = 2;
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
 /// front of it. Read when the codec is set up (the bring-up console can change it).
 pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
-/// Microphone gains, dB: analog PGA (0..=30, 3 dB steps) and digital (0..=42, 6 dB steps).
-/// Read when the codec is set up (the bring-up console can change them for the next start).
-#[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
+/// Microphone gains, dB: the ES8311's analog PGA (0..=30, 3 dB steps) and the gain the
+/// firmware switches (the ES8311's digital gain, 0..=42 in 6 dB steps; the ES8388's and the
+/// ES8389's PGA; an I2S or PDM microphone's scaling, 6 dB steps). Read when the codec is set up
+/// (the bring-up console can change them for the next start).
+#[cfg(all(
+    board_codec = "es8311",
+    not(any(board_adc = "es7210", board_adc = "es7243e"))
+))]
 pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(desc::MIC_PGA_DB);
 #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
 pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
@@ -230,18 +254,34 @@ pub static PUMP_GAP_MAX_US: AtomicU32 = AtomicU32::new(0);
 // ---------------------------------------------------------------------------------------------
 // the engine
 
-/// The peripherals of the audio path.
+/// The peripherals of the audio path: the speaker's port, and the receiver's data on it or the
+/// microphone's own port.
 pub struct Parts {
-    pub i2s: desc::I2sPeriph,
-    pub dma: desc::I2sDma,
-    pub mclk: AnyPin<'static>,
+    pub i2s: desc::AudioPeriph,
+    pub dma: desc::AudioDma,
+    /// (for the parts that need it: codecs, ADCs)
+    pub mclk: Option<AnyPin<'static>>,
     pub bclk: AnyPin<'static>,
     pub ws: AnyPin<'static>,
     pub dout: AnyPin<'static>,
+    #[cfg(not(board_mic_port = "own"))]
     pub din: AnyPin<'static>,
+    #[cfg(board_mic_port = "own")]
+    pub mic: MicPort,
     /// The codec's and the amplifier's supply, the amplifier's enable.
     pub supply: desc::AudioSupplyLine,
     pub amp: desc::AmpLine,
+}
+
+/// The microphone's I2S port: its clocks (a PDM microphone's clock on `ws`) and data.
+#[cfg(board_mic_port = "own")]
+pub struct MicPort {
+    pub i2s: desc::MicPeriph,
+    pub dma: desc::MicDma,
+    pub mclk: Option<AnyPin<'static>>,
+    pub bclk: Option<AnyPin<'static>>,
+    pub ws: AnyPin<'static>,
+    pub din: AnyPin<'static>,
 }
 
 /// The hardware, owned by [`engine_task`].
@@ -250,6 +290,17 @@ pub struct Engine {
     rx: Option<I2sRx<'static, Async>>,
     tbuf: Option<DmaTxStreamBuf>,
     rbuf: Option<DmaRxStreamBuf>,
+    #[cfg_attr(
+        not(any(
+            board_codec = "es8311",
+            board_codec = "es8388",
+            board_codec = "es8389",
+            board_codec = "es8156",
+            board_adc = "es7210",
+            board_adc = "es7243e"
+        )),
+        allow(dead_code)
+    )]
     i2c: I2cDev,
     supply: desc::AudioSupplyLine,
     amp: desc::AmpLine,
@@ -279,23 +330,32 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
     #[cfg(board_adc = "es7210")]
     let (tx_ch, rx_ch) = (
         Channels::new(SLOTS as u8, 0b1, None),
-        Channels::new(SLOTS as u8, 1 << desc::ECHO_SLOTS.1 | 1 << desc::ECHO_SLOTS.2, None),
+        Channels::new(
+            SLOTS as u8,
+            1 << desc::ECHO_SLOTS.1 | 1 << desc::ECHO_SLOTS.2,
+            None,
+        ),
     );
-    let cfg = TdmConfig::new_tdm_philips()
-        .with_tx_config(unit.with_channels(tx_ch))
+    let cfg = TdmConfig::new_tdm_philips().with_tx_config(unit.with_channels(tx_ch));
+    #[cfg(not(board_mic_port = "own"))]
+    let cfg = cfg
         .with_rx_config(unit.with_channels(rx_ch))
         .with_signal_loopback(true);
-    let i2s = I2s::new(p.i2s, p.dma, cfg)
-        .unwrap()
-        .with_mclk(p.mclk)
-        .into_async();
+    let mut i2s = I2s::new(p.i2s, p.dma, cfg).unwrap();
+    if let Some(mclk) = p.mclk {
+        i2s = i2s.with_mclk(mclk);
+    }
+    let i2s = i2s.into_async();
     let tx = i2s
         .i2s_tx
         .with_bclk(p.bclk)
         .with_ws(p.ws)
         .with_dout(p.dout)
         .build();
+    #[cfg(not(board_mic_port = "own"))]
     let rx = i2s.i2s_rx.with_din(p.din).build();
+    #[cfg(board_mic_port = "own")]
+    let rx = mic_rx(p.mic, unit.with_channels(rx_ch));
     let engine = Engine {
         tx: Some(tx),
         rx: Some(rx),
@@ -306,6 +366,43 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
         amp: p.amp,
     };
     (Mic::new(lock), Speaker::new(lock), AppCore { engine })
+}
+
+/// The receiver on the microphone's own port, at the speaker's rate: an I2S MEMS microphone's
+/// 32-bit word in its slot (the L/R strap's), a PDM microphone through the PDM filter, an ADC
+/// as on a shared port (`unit`).
+#[cfg(board_mic_port = "own")]
+fn mic_rx(m: MicPort, #[allow(unused)] unit: TdmUnitConfig) -> I2sRx<'static, Async> {
+    #[cfg(board_mic = "i2s")]
+    let unit = TdmUnitConfig::new_tdm_philips()
+        .with_sample_rate(Rate::from_hz(I2S_RATE))
+        .with_data_format(DataFormat::Data32Channel32)
+        .with_channels(Channels::new(2, 1 << desc::MIC_SLOT_RIGHT as u8, None));
+    #[cfg(board_mic = "pdm")]
+    let i2s = I2s::new_pdm(
+        m.i2s,
+        m.dma,
+        PdmConfig::rx_only(PdmRxConfig::new_pcm_default(
+            Rate::from_hz(I2S_RATE),
+            PdmSlotMode::Mono,
+        )),
+    );
+    #[cfg(not(board_mic = "pdm"))]
+    let i2s = I2s::new(
+        m.i2s,
+        m.dma,
+        TdmConfig::new_tdm_philips().with_rx_config(unit),
+    );
+    let mut i2s = i2s.unwrap();
+    if let Some(mclk) = m.mclk {
+        i2s = i2s.with_mclk(mclk);
+    }
+    let mut rx = i2s.into_async().i2s_rx;
+    if let Some(bclk) = m.bclk {
+        rx = rx.with_bclk(bclk);
+    }
+    // (a PDM microphone's clock is the word select's signal)
+    rx.with_ws(m.ws).with_din(m.din).build()
 }
 
 type Tx = I2sTxDmaTransfer<'static, Async, DmaTxStreamBuf>;
@@ -397,6 +494,41 @@ impl Engine {
         )
     }
 
+    /// The ES8388: the microphone on the left ADC at its gain, the right ADC the speaker's signal
+    /// at 0 dB on a board-loopback board (else a second microphone), the board's output pair.
+    #[cfg(board_codec = "es8388")]
+    fn codec(&self) -> es8388::Es8388<I2cDev> {
+        let db = adc_gain_db();
+        es8388::Es8388::new(
+            self.i2c,
+            desc::CODEC_ADDR,
+            es8388::Config {
+                left_pga_db: db,
+                right_pga_db: if super::CAPS.audio.echo_ref { 0 } else { db },
+                output: desc::CODEC_OUTPUT,
+                dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
+                ..es8388::Config::DEFAULT
+            },
+        )
+    }
+
+    /// The ES8389: the microphone at its gain, the right DAC's signal in the right slot.
+    #[cfg(board_codec = "es8389")]
+    fn codec(&self) -> es8389::Es8389<I2cDev> {
+        es8389::Es8389::new(
+            self.i2c,
+            desc::CODEC_ADDR,
+            es8389::Config {
+                mic_pga_db: adc_gain_db(),
+                dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
+                // (the board's reference: `echo_ref = "codec-internal"`)
+                dac_reference_on_right: super::CAPS.audio.echo_ref
+                    && cfg!(not(any(board_adc = "es7210", board_adc = "es7243e"))),
+                ..es8389::Config::DEFAULT
+            },
+        )
+    }
+
     /// The ES7210: the microphones' inputs at their gain, the reference's at its own, TDM.
     #[cfg(board_adc = "es7210")]
     fn adc(&self) -> es7210::Es7210<I2cDev> {
@@ -436,8 +568,30 @@ impl Engine {
     /// The microphone's gain while the codec is up (a stream for a loud source opened or
     /// closed).
     async fn set_mic_gain(&self, db: u8) {
-        #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
+        #[cfg(all(
+            board_codec = "es8311",
+            not(any(board_adc = "es7210", board_adc = "es7243e"))
+        ))]
         let r = self.codec().set_adc_gain_db(db).await.map_err(|_| ());
+        #[cfg(all(
+            board_codec = "es8388",
+            not(any(board_adc = "es7210", board_adc = "es7243e"))
+        ))]
+        let r = {
+            let reference = if super::CAPS.audio.echo_ref { 0 } else { db };
+            self.codec().set_pga_db(db, reference).await.map_err(|_| ())
+        };
+        #[cfg(all(
+            board_codec = "es8389",
+            not(any(board_adc = "es7210", board_adc = "es7243e"))
+        ))]
+        let r = self.codec().set_mic_pga_db(db).await.map_err(|_| ());
+        // (an I2S or PDM microphone: its samples are scaled as they arrive, `pump`)
+        #[cfg(any(board_mic = "i2s", board_mic = "pdm"))]
+        let r: Result<(), ()> = {
+            let _ = db;
+            Ok(())
+        };
         #[cfg(board_adc = "es7210")]
         let r = {
             let mut adc = self.adc();
@@ -456,30 +610,42 @@ impl Engine {
         }
     }
 
-    /// The codec (and the ADC), with MCLK running.
+    /// The codec (and the ADC), with MCLK running. (Without a codec or an ADC: nothing to set
+    /// up; an I2S amplifier plays what its port carries.)
     async fn codec_up(&self) -> bool {
+        #[cfg(any(
+            board_codec = "es8311",
+            board_codec = "es8388",
+            board_codec = "es8389",
+            board_codec = "es8156"
+        ))]
         #[allow(unused_mut)]
         let mut codec = self.codec();
         #[cfg(board_codec = "es8311")]
-        let up = codec.init(SampleRate::Hz24000, &mut embassy_time::Delay).await;
-        #[cfg(board_codec = "es8156")]
-        let up = codec.init().await;
-        if let Err(e) = up {
+        if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
             log::warn!("audio: codec: {e:?}");
             return false;
         }
-        #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
+        #[cfg(any(board_codec = "es8388", board_codec = "es8389", board_codec = "es8156"))]
+        if let Err(e) = codec.init().await {
+            log::warn!("audio: codec: {e:?}");
+            return false;
+        }
+        #[cfg(all(
+            any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8389"),
+            any(board_adc = "es7210", board_adc = "es7243e")
+        ))]
         {
-            // the ES8311 as the speaker's DAC only (the vendor's DAC mode)
-            #[cfg(board_codec = "es8311")]
+            // the codec as the speaker's DAC only (the vendor's DAC mode)
             if let Err(e) = codec.set_mic_mute(true).await {
                 log::warn!("audio: codec: {e:?}");
                 return false;
             }
-            if let Err(e) = self.adc().init().await {
-                log::warn!("audio: ADC: {e:?}");
-                return false;
-            }
+        }
+        #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
+        if let Err(e) = self.adc().init().await {
+            log::warn!("audio: ADC: {e:?}");
+            return false;
         }
         true
     }
@@ -505,10 +671,20 @@ impl Engine {
             DAC_ATT_HALF_DB.load(Relaxed) / 2,
             DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
         );
-        #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
+        #[cfg(all(
+            board_codec = "es8311",
+            not(any(board_adc = "es7210", board_adc = "es7243e"))
+        ))]
         log::info!(
             "audio: codec up at {I2S_RATE} Hz (microphone PGA {} dB + ADC {} dB, DAC -{}.{} dB)",
             MIC_PGA_DB.load(Relaxed),
+            adc_gain_db(),
+            DAC_ATT_HALF_DB.load(Relaxed) / 2,
+            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+        );
+        #[cfg(not(any(board_codec = "es8311", board_adc = "es7210", board_adc = "es7243e")))]
+        log::info!(
+            "audio: up at {I2S_RATE} Hz (microphone {} dB, DAC -{}.{} dB)",
             adc_gain_db(),
             DAC_ATT_HALF_DB.load(Relaxed) / 2,
             DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
@@ -534,13 +710,42 @@ impl Engine {
 
     async fn stop(&mut self, run: Run) {
         self.amp.set(false).await;
+        #[cfg(any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8156"))]
         let _ = self.codec().power_down().await;
+        #[cfg(board_codec = "es8389")]
+        let _ = self.codec().power_down(&mut Delay).await;
         #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
         let _ = self.adc().power_down().await;
         self.stop_dma(run.tt, run.rt);
         self.supply.set(false).await;
         log::info!("audio: codec down");
     }
+}
+
+/// A frame of the receive ring: (microphone, reference).
+#[cfg(not(any(board_mic = "i2s", board_mic = "pdm")))]
+#[inline(always)]
+fn split(f: &[u8], _shift: u32) -> (i16, i16) {
+    (
+        i16::from_le_bytes([f[2 * MIC_SLOT], f[2 * MIC_SLOT + 1]]),
+        i16::from_le_bytes([f[2 * REF_SLOT], f[2 * REF_SLOT + 1]]),
+    )
+}
+
+/// ... of an I2S MEMS microphone: its word's top 16 bits, `shift` bits further down.
+#[cfg(board_mic = "i2s")]
+#[inline(always)]
+fn split(f: &[u8], shift: u32) -> (i16, i16) {
+    let w = i32::from_le_bytes([f[0], f[1], f[2], f[3]]) >> (16 - shift);
+    (w.clamp(i16::MIN as i32, i16::MAX as i32) as i16, 0)
+}
+
+/// ... of a PDM microphone: its sample, `shift` bits up.
+#[cfg(board_mic = "pdm")]
+#[inline(always)]
+fn split(f: &[u8], shift: u32) -> (i16, i16) {
+    let s = (i16::from_le_bytes([f[0], f[1]]) as i32) << shift;
+    (s.clamp(i16::MIN as i32, i16::MAX as i32) as i16, 0)
 }
 
 /// The receive ring into the microphone queue (decimated), the speaker queue (or silence)
@@ -552,6 +757,11 @@ fn pump(run: &mut Run) {
         run.dec_ref.reset();
     }
     let mic_on = MIC_ON.load(Relaxed);
+    // (an I2S or PDM microphone's gain: a shift, 6 dB a step)
+    #[cfg(any(board_mic = "i2s", board_mic = "pdm"))]
+    let shift = u32::from(adc_gain_db() / 6).min(15);
+    #[cfg(not(any(board_mic = "i2s", board_mic = "pdm")))]
+    let shift = 0;
     loop {
         let got = run.rt.pop(&mut run.chunk[run.carry..]);
         if got == 0 {
@@ -563,8 +773,7 @@ fn pump(run: &mut Run) {
             let frames = whole / FRAME;
             let (mut l, mut r) = ([0i16; RX_DESC / FRAME + 1], [0i16; RX_DESC / FRAME + 1]);
             for (k, f) in run.chunk[..whole].chunks_exact(FRAME).enumerate() {
-                l[k] = i16::from_le_bytes([f[2 * MIC_SLOT], f[2 * MIC_SLOT + 1]]);
-                r[k] = i16::from_le_bytes([f[2 * REF_SLOT], f[2 * REF_SLOT + 1]]);
+                (l[k], r[k]) = split(f, shift);
             }
             let mute = run.settle.min(frames);
             l[..mute].fill(0);

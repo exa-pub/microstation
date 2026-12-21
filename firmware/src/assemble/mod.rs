@@ -10,7 +10,7 @@
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
 //! | screen | `display_dcs`, `display_qspi`, `display_ssd1681` (`board_display`) |
 //! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`) |
-//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`, `board_adc`) |
+//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`) |
 //! | clock | `rtc` (`board_rtc`) |
 //! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
 //!
@@ -222,23 +222,29 @@ pub async fn init() -> Board {
     let timg0 = TimerGroup::new(p.TIMG0);
     esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
 
-    // ---- I2C
+    // ---- I2C (a board without one: the peripheral without pins, nothing on it)
+    #[cfg(not(board_i2c = "none"))]
+    let (i2c_periph, i2c_khz) = (desc::periph!(p, i2c), desc::I2C_KHZ);
+    #[cfg(board_i2c = "none")]
+    let (i2c_periph, i2c_khz) = (p.I2C0, 100);
     let i2c = I2c::new(
-        desc::periph!(p, i2c),
+        i2c_periph,
         // A deadline for every transfer: esp-hal's future completes on an interrupt only, and
         // without one a stuck bus or a lost interrupt parks the bus mutex (touch, backlight,
         // battery, codec) for ever. On a time-out the driver sends nine clocks and a STOP
         // and resets the peripheral.
         esp_hal::i2c::master::Config::default()
-            .with_frequency(Rate::from_khz(desc::I2C_KHZ))
+            .with_frequency(Rate::from_khz(i2c_khz))
             .with_software_timeout(esp_hal::i2c::master::SoftwareTimeout::Transaction(
                 esp_hal::time::Duration::from_millis(50),
             )),
     )
-    .unwrap()
-    .with_sda(desc::pin!(p, i2c_sda))
-    .with_scl(desc::pin!(p, i2c_scl))
-    .into_async();
+    .unwrap();
+    #[cfg(not(board_i2c = "none"))]
+    let i2c = i2c
+        .with_sda(desc::pin!(p, i2c_sda))
+        .with_scl(desc::pin!(p, i2c_scl));
+    let i2c = i2c.into_async();
     let bus: &'static I2cBus = mk_static!(I2cBus, Mutex::new(i2c));
     lines::set_bus(bus);
 
@@ -361,11 +367,21 @@ pub async fn init() -> Board {
         audio::Parts {
             i2s: desc::periph!(p, audio),
             dma: desc::periph!(p, audio dma),
-            mclk: desc::pin!(p, audio_mclk).into(),
+            mclk: desc::opt_pin!(p, audio_mclk),
             bclk: desc::pin!(p, audio_bclk).into(),
             ws: desc::pin!(p, audio_ws).into(),
             dout: desc::pin!(p, audio_dout).into(),
+            #[cfg(not(board_mic_port = "own"))]
             din: desc::pin!(p, audio_din).into(),
+            #[cfg(board_mic_port = "own")]
+            mic: audio::MicPort {
+                i2s: desc::periph!(p, mic),
+                dma: desc::periph!(p, mic dma),
+                mclk: desc::opt_pin!(p, mic_mclk),
+                bclk: desc::opt_pin!(p, mic_bclk),
+                ws: desc::pin!(p, mic_ws).into(),
+                din: desc::pin!(p, mic_din).into(),
+            },
             supply: desc::role_line!(lines, audio_supply),
             amp: desc::role_line!(lines, amp),
         },

@@ -1,0 +1,148 @@
+# DFRobot UNIHIKER K10 (ESP32-S3-WROOM-1-N16R8, ILI9341 240 x 320, XL9535, ES7243E microphones,
+# NS4168 amplifier, keys A and B). Format: docs/decisions/board-descriptor.md. Sources: m5emu's
+# `unihiker-k10` (`m5emu --wiring unihiker-k10`; from xiaozhi-esp32
+# `main/boards/dfrobot/df-k10/config.h`, DFRobot's Arduino core), the I2S clocks from that
+# `config.h` (BCLK 0, WS 38: m5emu leaves them out, MicroPythonOS names 40 and 41).
+# Emulator-verified only. Not driven: the camera, the sensors, the LEDs, the microSD. BOOT is not
+# read: its GPIO0 carries the bit clock.
+
+[board]
+vendor = "DFRobot"
+title = "DFRobot UNIHIKER K10"
+m5emu = "unihiker-k10"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 47, scl = 48 },
+  { id = "spi", kind = "spi", sclk = 12, mosi = 21, miso = 41 },
+  { id = "i2s", kind = "i2s", mclk = 3, bclk = 0, ws = 38, dout = 45, din = 39 },
+]
+key = [
+  { id = "a", expander = "io", input = 12 },
+  { id = "b", expander = "io", input = 2 },
+]
+
+[wiring.lines]
+backlight = "io.p0"
+
+[[wiring.part]]
+id = "io"
+chip = "xl9535"
+bus = "i2c"
+address = 0x20
+
+[[wiring.part]]
+id = "adc"
+chip = "es7243e"
+bus = "i2c"
+address = 0x11
+i2s = "i2s"
+din = 39
+
+[[wiring.part]]
+id = "imu"
+chip = "sc7a20"
+bus = "i2c"
+address = 0x19
+
+[[wiring.part]]
+id = "light"
+chip = "ltr_303als"
+bus = "i2c"
+address = 0x29
+
+[[wiring.part]]
+id = "env"
+chip = "aht20"
+bus = "i2c"
+address = 0x38
+
+[[wiring.part]]
+id = "camera"
+chip = "gc2145"
+bus = "i2c"
+address = 0x3c
+reset = { from = "io.p1", active = "low" }
+
+[[wiring.part]]
+id = "lcd"
+chip = "ili9341"
+bus = "spi"
+cs = 14
+dc = 13
+backlight = "backlight"
+
+[[wiring.part]]
+id = "sd"
+chip = "sdcard"
+bus = "spi"
+cs = 40
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4168"
+i2s = "i2s"
+dout = 45
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "unihiker-k10"
+name = "DFRobot UNIHIKER K10"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "backlight", on = false },
+]
+
+# portrait, the gate lines reversed (xiaozhi's DISPLAY_MIRROR_Y, MADCTL 0x88)
+[station.screen]
+part = "lcd"
+pixels = [240, 320]
+color = "rgb565"
+refresh = "fast"
+mirror_y = true
+bgr = true
+
+[station.input]
+keys = ["a", "b"]
+
+# The ES7243E takes the microphone (AIN1), the NS4168 plays the left slot; no reference: calls
+# take turns.
+[station.audio]
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# One I2S rate for both directions; the ES7243E's levels as on the SenseCAP Watcher (not
+# measured).
+[station.codec]
+rate = 24000
+mic_settle_ms = 60
+
+[station.adc]
+mic_inputs = [1]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 0

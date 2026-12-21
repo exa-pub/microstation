@@ -1,0 +1,122 @@
+# Yunliao S3 (ESP32-S3, ST7789 320 x 240 2.8" IPS, ES8388 with the speaker's signal on its right
+# input, one key). Format: docs/decisions/board-descriptor.md. Sources: m5emu's `yunliao-s3`
+# (`m5emu --wiring yunliao-s3`; from xiaozhi-esp32 `main/boards/yunliao-s3/config.h`,
+# `yunliao_s3.cc`, `power_manager.cc`). Emulator-verified only. Not driven: the ML307R and
+# Bluetooth modules, the PMU's indicator, the 5 V boost.
+
+[board]
+vendor = "Yunliao"
+title = "Yunliao S3"
+m5emu = "yunliao-s3"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 18, scl = 21 },
+  { id = "spi", kind = "spi", sclk = 42, mosi = 40 },
+  { id = "i2s", kind = "i2s", mclk = 14, bclk = 13, ws = 11, dout = 12, din = 10 },
+]
+key = [
+  { id = "key", pin = 2 },
+]
+# USB present; the Bluetooth module's link
+input = [
+  { to = "gpio47", from = "high" },
+  { to = "gpio4", from = "low" },
+]
+
+[wiring.lines]
+amp_enable = 17
+lcd_reset = { from = "gpio45", active = "low" }
+
+# the speaker's signal on the right ADC's input (xiaozhi's AUDIO_INPUT_REFERENCE)
+[[wiring.part]]
+id = "codec"
+chip = "es8388"
+variant = "out1"
+bus = "i2c"
+address = 0x10
+i2s = "i2s"
+din = 10
+dout = 12
+echo_of = "codec"
+echo_inputs = [2]
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+# no chip select: alone on its bus
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+dc = 41
+reset = "lcd_reset"
+backlight = 46
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "yunliao-s3"
+name = "Yunliao S3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+  { line = "lcd_reset", on = true },
+  { delay_ms = 20 },
+  { line = "lcd_reset", on = false },
+  { delay_ms = 120 },
+]
+
+# the 240 x 320 glass mounted landscape (xiaozhi: X and Y swapped, Y mirrored; IPS)
+[station.screen]
+part = "lcd"
+pixels = [320, 240]
+color = "rgb565"
+refresh = "fast"
+swap_xy = true
+mirror_y = true
+invert = true
+
+[station.input]
+keys = ["key"]
+
+# The microphone in the left slot, the speaker's signal in the right one.
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+mic_slot = 0
+ref_slot = 1
+
+# One I2S rate for both directions. The microphone's gain is the left PGA (3 dB steps, at most
+# 24 dB), the reference's PGA 0 dB; the DAC as on the e-paper board. Not measured.
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 140

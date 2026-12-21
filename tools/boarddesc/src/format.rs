@@ -732,6 +732,8 @@ impl File {
                     bus: pbus,
                     addr: p.address,
                     i2s,
+                    variant: p.variant.clone(),
+                    channel: p.channel.clone(),
                     cs,
                     dc: p.dc,
                     reset,

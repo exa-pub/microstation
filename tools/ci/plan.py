@@ -25,7 +25,8 @@ import json, math, os, re, subprocess, sys, tomllib
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # one of each SoC, audio topology and display class (docs/decisions/ci-boards.md)
 REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3", "touch-lcd-1in83",
-                   "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher"]
+                   "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher", "bread-s3-lcd", "t-circle-s3-v11",
+                   "yunliao-s3"]
 # chips without the station's radio: the bring-up image (`station-bare`) only
 BARE_SOCS = {"esp32p4"}
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
