@@ -2,8 +2,8 @@
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
 drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it
 (without a screen: the status light moves, its LEDs take frames, and a key press changes it),
-an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker's
-samples reach the part that plays them (codec, DAC or amplifier), and where the speaker's signal
+an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker
+plays (what its codec, DAC or amplifier puts out reaches the host), and where the speaker's signal
 is wired back to the ADC (board loopback) or the codec returns it (codec-internal), the reference
 carries what the speaker plays.
 
@@ -306,15 +306,13 @@ def run(id, image):
                 errs.append("the reference slot is silent while the speaker plays")
         else:
             errs.append("no duplex result")
-    # ---- the speaker's samples reached the part that plays them: m5emu's level of what the
-    # codec, the DAC or the amplifier on an I2S data output turned into sound
+    # ---- the speaker played: m5emu's host speaker, what came out of the parts on the audio
+    # output's lines (codec, DAC, amplifier; silent while an amplifier is off)
     if audio.get("speaker"):
-        douts = {bus["dout"] for bus in b.get("wiring", {}).get("bus", []) if bus.get("kind") == "i2s" and "dout" in bus}
-        played = {int(g): lvl for g, lvl in re.findall(r"\[emu\] audio out on GPIO(\d+): \d+ samples, (silent|peak -?[\d.]+ dBFS)", report)}
-        heard = {g: lvl for g, lvl in played.items() if g in douts}
-        out.append("speaker: " + (", ".join(f"GPIO{g} {lvl}" for g, lvl in sorted(heard.items())) or "nothing played"))
-        if not any(lvl != "silent" for lvl in heard.values()):
-            errs.append("the speaker's part played nothing")
+        m = re.search(r"\[emu\] host speaker: (.+)", report)
+        out.append(f"speaker: {m.group(1) if m else 'nothing played'}")
+        if not m or m.group(1).endswith("silent"):
+            errs.append("the speaker played nothing")
     # ---- touch
     if touch:
         t = parts[touch]
