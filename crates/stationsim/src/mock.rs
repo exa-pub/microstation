@@ -12,8 +12,8 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::fb::FrameBuf;
-use station::platform::*;
 use station::AppParts;
+use station::platform::*;
 use station::Cs;
 
 // ------------------------------------------------------------------------------------------

@@ -962,10 +962,7 @@ impl File {
                 high: k.active == Some(Level::High),
             });
         }
-        let mut knobs = wiring
-            .key
-            .iter()
-            .filter_map(|k| Some((k.id.clone(), k.encoder?)));
+        let mut knobs = wiring.key.iter().filter_map(|k| Some((k.id.clone(), k.encoder?)));
         input.knob = knobs.next();
         if knobs.next().is_some() {
             return Err("wiring.key: one encoder (a second is not read)".into());

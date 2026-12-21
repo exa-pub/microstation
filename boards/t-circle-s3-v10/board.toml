@@ -1,0 +1,111 @@
+# LILYGO T-Circle-S3 V1.0 (ESP32-S3R8, GC9D01N 160 x 160 round, CST816D, MAX98357A,
+# MSM261S4030H0R I2S microphone, BOOT). Format: docs/decisions/board-descriptor.md. Sources:
+# m5emu's `t-circle-s3` (`m5emu --wiring t-circle-s3`; from LILYGO's T-Circle-S3 examples and
+# xiaozhi-esp32 `main/boards/lilygo-t-circle-s3/config.h`). Emulator-verified only. Not driven:
+# the APA102 LED.
+
+[board]
+vendor = "LILYGO"
+title = "LILYGO T-Circle-S3 V1.0"
+m5emu = "t-circle-s3"
+touch = [160, 160]
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 11, scl = 14 },
+  { id = "spi", kind = "spi", sclk = 15, mosi = 17 },
+  { id = "i2s", kind = "i2s", bclk = 5, ws = 4, dout = 6 },
+  { id = "mic", kind = "i2s", bclk = 7, ws = 9, din = 8 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+speaker = { all = ["gpio45"] }                          # the amplifier's supply
+
+[[wiring.part]]
+id = "touch"
+chip = "cst816"
+variant = "cst816d"
+bus = "i2c"
+address = 0x15
+int = 12
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9d01n"
+bus = "spi"
+cs = 13
+dc = 16
+backlight = "gpio18"
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+supply = "speaker"
+i2s = "i2s"
+dout = 6
+channel = "mix"
+
+[[wiring.part]]
+id = "mic"
+chip = "msm261s4030h0r"
+i2s = "mic"
+din = 8
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "t-circle-s3-v10"
+name = "LILYGO T-Circle-S3 V1.0"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+mic = { port = 0 }
+i2s = { port = 1 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [160, 160]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 80
+
+[station.input]
+touch = "touch"
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

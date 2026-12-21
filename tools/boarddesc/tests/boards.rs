@@ -28,6 +28,7 @@ fn every_board_reads_and_writes_out() {
             "amoled-1in75",
             "assistcore-1in83",
             "assistcore-2in0",
+            "atk-dnesp32s3m",
             "box-lite",
             "bread-s3-lcd",
             "bread-s3-oled32",
@@ -43,6 +44,8 @@ fn every_board_reads_and_writes_out() {
             "core2-v13",
             "cyber-vocat-v20",
             "doit-aibox",
+            "eda-tv-pro",
+            "electron-bot",
             "epaper-1in54-v2",
             "es3c28p",
             "es3c40p",
@@ -51,6 +54,7 @@ fn every_board_reads_and_writes_out() {
             "esp32-s3-box",
             "esp32-s3-box-3",
             "genjutech-1in54",
+            "jc3636k718c",
             "jiuchuan-s3",
             "kevin-sp-v4",
             "lc-s3-1in54",
@@ -59,19 +63,28 @@ fn every_board_reads_and_writes_out() {
             "magiclick-2p4",
             "magiclick-2p5",
             "magiclick-2p5a1",
+            "minsi-k08-dual",
             "movecall-cuican",
             "movecall-moji",
+            "mpython-v3",
             "nulllab-vox-v3",
+            "otto-robot",
             "p4-func-ev-v16",
             "rymcu-bigsmart",
             "s3-audio-board",
             "s3-box-3-tt21100",
             "sensecap-watcher",
             "sp-box-1in28",
+            "spotpear-ball-v1",
             "spotpear-tv",
+            "t-cameraplus-v12",
+            "t-circle-s3-v10",
             "t-circle-s3-v11",
+            "taiji-pi-s3",
+            "taiji-pi-s3-pdm",
             "touch-lcd-1in54",
             "touch-lcd-1in83",
+            "touch-lcd-1in85",
             "touch-lcd-1in85b",
             "touch-lcd-1in85c",
             "touch-lcd-3in5",
@@ -79,9 +92,13 @@ fn every_board_reads_and_writes_out() {
             "unihiker-k10",
             "xingzhi-abs-2in0",
             "xingzhi-metal",
+            "xzcube-0in85",
+            "xzcube-1in54",
             "xzvn-2in4-ml307",
+            "xzvn-dtd",
+            "xzvn-nvt",
             "yunliao-s3",
-            "zhengchen-cam",
+            "zhengchen-cam"
         ]
     );
     for (id, b) in &all {
@@ -350,19 +367,10 @@ fn a_panel_without_a_chip_select() {
     // the Waveshare 3.5" ties it active; the RYMCU BigSmart's expander line holds it
     for id in ["touch-lcd-3in5", "rymcu-bigsmart"] {
         let b = board(id);
-        assert!(
-            b.cfgs()
-                .unwrap()
-                .contains(&("board_screen_cs", "none".into())),
-            "{id}"
-        );
+        assert!(b.cfgs().unwrap().contains(&("board_screen_cs", "none".into())), "{id}");
         assert!(!b.firmware().unwrap().contains("screen_cs)"), "{id}");
     }
-    assert!(!board("esp32-s3-box-3")
-        .cfgs()
-        .unwrap()
-        .iter()
-        .any(|(k, _)| *k == "board_screen_cs"));
+    assert!(!board("esp32-s3-box-3").cfgs().unwrap().iter().any(|(k, _)| *k == "board_screen_cs"));
     // only a panel alone on its bus
     let t = text("rymcu-bigsmart").replacen(
         "[[wiring.part]]\nid = \"codec\"",
@@ -370,25 +378,14 @@ fn a_panel_without_a_chip_select() {
         1,
     );
     let e = Board::parse(&t).err().unwrap();
-    assert!(
-        e.contains("no chip select, but \"sd\" shares its bus"),
-        "{e}"
-    );
+    assert!(e.contains("no chip select, but \"sd\" shares its bus"), "{e}");
 }
 
 #[test]
 fn an_adc_battery_has_no_backlight_yet() {
     let t = text("touch-lcd-1in54")
-        .replacen(
-            "[wiring]\n",
-            "[wiring]\nbattery = { pin = 1, ratio = 0.333 }\n",
-            1,
-        )
-        .replacen(
-            "[station.power]\n",
-            "[station.power]\nbattery = \"adc\"\n",
-            1,
-        );
+        .replacen("[wiring]\n", "[wiring]\nbattery = { pin = 1, ratio = 0.333 }\n", 1)
+        .replacen("[station.power]\n", "[station.power]\nbattery = \"adc\"\n", 1);
     let e = Board::parse(&t).err().unwrap();
     assert!(e.contains("an ADC battery with a backlight"), "{e}");
 }
@@ -436,27 +433,15 @@ fn compact_and_round_pilots() {
     // GC9A01 on SPI, the touch chip on an I2C bus of its own
     let gc = board("sp-box-1in28");
     assert_eq!(gc.ui_profile().unwrap(), "round");
-    assert!(gc
-        .cfgs()
-        .unwrap()
-        .contains(&("board_touch_bus", "own".into())));
-    assert!(gc
-        .firmware()
-        .unwrap()
-        .contains("($p:ident, touchbus) => { $p.I2C1 }"));
+    assert!(gc.cfgs().unwrap().contains(&("board_touch_bus", "own".into())));
+    assert!(gc.firmware().unwrap().contains("($p:ident, touchbus) => { $p.I2C1 }"));
 }
 
 #[test]
 fn a_knob_is_the_knob_class_and_its_push_is_b() {
     let t = text("magiclick-2p5")
-        .replace(
-            "  { id = \"left\", pin = 0 },\n",
-            "  { id = \"dial\", encoder = [1, 2] },\n",
-        )
-        .replace(
-            "keys = [\"right\", \"main\", \"left\"]",
-            "keys = [\"main\"]",
-        );
+        .replace("  { id = \"left\", pin = 0 },\n", "  { id = \"dial\", encoder = [1, 2] },\n")
+        .replace("keys = [\"right\", \"main\", \"left\"]", "keys = [\"main\"]");
     let b = Board::parse(&t).unwrap();
     assert!(b.caps("p").contains("keys: p::KeyClass::Knob"));
     let fw = b.firmware().unwrap();
@@ -465,9 +450,7 @@ fn a_knob_is_the_knob_class_and_its_push_is_b() {
     assert!(b.cfgs().unwrap().contains(&("board_knob", "gpio".into())));
     // a knob with more than its push
     let two = t.replace("keys = [\"main\"]", "keys = [\"main\", \"right\"]");
-    assert!(Board::parse(&two)
-        .unwrap_err()
-        .contains("with a knob, one key"));
+    assert!(Board::parse(&two).unwrap_err().contains("with a knob, one key"));
 }
 
 #[test]
@@ -494,18 +477,11 @@ fn an_amoled_s_brightness_is_the_panel_s() {
     assert_eq!(b.ui_profile().unwrap(), "round");
     assert!(b.caps("p").contains("backlight: true"));
     let cfgs = b.cfgs().unwrap();
-    for want in [
-        ("board_backlight", "panel"),
-        ("board_touch", "cst92xx"),
-        ("board_touch_int", "gpio"),
-    ] {
+    for want in [("board_backlight", "panel"), ("board_touch", "cst92xx"), ("board_touch_int", "gpio")] {
         assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
     }
     // only an emissive panel without a backlight line
-    let t = text("touch-lcd-1in85c").replace(
-        "corner_radius = 180\n",
-        "corner_radius = 180\nbacklight = \"panel\"\n",
-    );
+    let t = text("touch-lcd-1in85c").replace("corner_radius = 180\n", "corner_radius = 180\nbacklight = \"panel\"\n");
     assert!(Board::parse(&t).unwrap_err().contains("is an AMOLED's"));
     let t = text("amoled-1in75").replace("backlight = \"panel\"", "backlight = \"pwm\"");
     assert!(Board::parse(&t).is_err());
@@ -517,10 +493,7 @@ fn a_panel_s_own_touch_side() {
     let cfgs = b.cfgs().unwrap();
     assert!(cfgs.contains(&("board_touch", "axs15231b".into())));
     assert!(!cfgs.iter().any(|(k, _)| *k == "board_touch_int"));
-    assert!(b
-        .firmware()
-        .unwrap()
-        .contains("PANEL_CHIP: dcs_qspi::Controller = dcs_qspi::chip::AXS15231B"));
+    assert!(b.firmware().unwrap().contains("PANEL_CHIP: dcs_qspi::Controller = dcs_qspi::chip::AXS15231B"));
 }
 
 #[test]
@@ -529,57 +502,31 @@ fn keys_on_a_resistor_ladder() {
     assert_eq!(b.ui_profile().unwrap(), "compact");
     assert!(b.caps("p").contains("keys: p::KeyClass::Three"));
     let cfgs = b.cfgs().unwrap();
-    for want in [
-        ("board_keys", "gpio-ladder"),
-        ("board_codec", "es8156"),
-        ("board_adc", "es7243e"),
-    ] {
+    for want in [("board_keys", "gpio-ladder"), ("board_codec", "es8156"), ("board_adc", "es7243e")] {
         assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
     }
     let fw = b.firmware().unwrap();
     // next 0.82 V, enter 1.98 V, prev 2.41 V, the pad at rest 3.3 V: halfway between neighbours
-    assert!(
-        fw.contains(
-            "pub const LADDER_KEYS: [(u16, u16); 3] = [(0, 1400), (1400, 2195), (2195, 2855)];"
-        ),
-        "{fw}"
-    );
+    assert!(fw.contains("pub const LADDER_KEYS: [(u16, u16); 3] = [(0, 1400), (1400, 2195), (2195, 2855)];"), "{fw}");
     assert!(fw.contains("($p:ident, ladder) => { $p.GPIO1 }"));
     assert!(fw.contains("($p:ident, adc) => { $p.ADC1 }"));
     // a SoC key first, then the ladder's
-    let t = text("box-lite").replace(
-        "keys = [\"next\", \"enter\", \"prev\"]",
-        "keys = [\"boot\", \"enter\", \"prev\"]",
-    );
+    let t = text("box-lite").replace("keys = [\"next\", \"enter\", \"prev\"]", "keys = [\"boot\", \"enter\", \"prev\"]");
     let b = Board::parse(&t).unwrap();
-    assert!(b
-        .firmware()
-        .unwrap()
-        .contains("[(1400, 2195), (2195, 2855)]"));
-    let t = text("box-lite").replace(
-        "keys = [\"next\", \"enter\", \"prev\"]",
-        "keys = [\"enter\", \"boot\"]",
-    );
+    assert!(b.firmware().unwrap().contains("[(1400, 2195), (2195, 2855)]"));
+    let t = text("box-lite").replace("keys = [\"next\", \"enter\", \"prev\"]", "keys = [\"enter\", \"boot\"]");
     assert!(Board::parse(&t).unwrap_err().contains("SoC pins first"));
     // a pad without its rest, a pad off ADC1, a voltage without its pad
     let t = text("box-lite").replace("ladder = [\n  { pin = 1, idle_v = 3.3 },\n]\n", "");
     assert!(Board::parse(&t).unwrap_err().contains("no pad 1"));
-    let t = text("box-lite")
-        .replace("ladder = 1,", "ladder = 11,")
-        .replace("pin = 1, idle_v", "pin = 11, idle_v");
+    let t = text("box-lite").replace("ladder = 1,", "ladder = 11,").replace("pin = 1, idle_v", "pin = 11, idle_v");
     assert!(Board::parse(&t).unwrap_err().contains("not on ADC1"));
-    let t = text("box-lite").replace(
-        "{ id = \"prev\", ladder = 1, volts = 2.41 }",
-        "{ id = \"prev\", ladder = 1 }",
-    );
+    let t = text("box-lite").replace("{ id = \"prev\", ladder = 1, volts = 2.41 }", "{ id = \"prev\", ladder = 1 }");
     assert!(Board::parse(&t).unwrap_err().contains("ladder and volts"));
     // an ES8156 plays only
     let t = text("box-lite")
         .replace("mic = \"adc\"", "mic = \"dac\"")
-        .replace(
-            "[station.adc]\nmic_inputs = [1]\nmic_db = 30\nmic_loud_db = 12\nref_db = 0\n",
-            "",
-        );
+        .replace("[station.adc]\nmic_inputs = [1]\nmic_db = 30\nmic_loud_db = 12\nref_db = 0\n", "");
     let e = Board::parse(&t).unwrap_err();
     assert!(e.contains("DAC only"), "{e}");
 }
@@ -607,26 +554,25 @@ fn audio_without_a_codec_and_the_es8388() {
     // a PDM microphone; the amplifier switched by its supply
     let pdm = board("t-circle-s3-v11");
     assert!(pdm.cfgs().unwrap().contains(&("board_mic", "pdm".into())));
-    assert!(pdm
-        .firmware()
-        .unwrap()
-        .contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) }"));
+    assert!(pdm.firmware().unwrap().contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, speaker) }"));
+    // one supply for the microphone and the amplifier: on with the audio, not with the speaker
+    let fw = board("t-cameraplus-v12").firmware().unwrap();
+    assert!(fw.contains("($l:ident, audio_supply) => { $crate::assemble::desc::take_line!($l, audio) }"), "{fw}");
+    assert!(fw.contains("($l:ident, amp) => { $crate::assemble::desc::take_line!($l, none) }"));
     let t = text("t-circle-s3-v11");
     let port1 = t.replace("pdm = { port = 0 }", "pdm = { port = 2 }");
     assert!(Board::parse(&port1).unwrap_err().contains("I2S0"));
     let twice = t.replace("pdm = { port = 0 }", "pdm = { port = 1 }");
     assert!(Board::parse(&twice).unwrap_err().contains("port 1 runs"));
+    // buses named as their roles (`mic`, `amp`)
+    let ball = board("spotpear-ball-v1").firmware().unwrap();
+    assert_eq!(ball.matches("pub type MicPeriph").count(), 1);
     // ... not on the speaker's port
     let shared = text("bread-s3-lcd").replace("i2s = \"i2s_mic\"", "i2s = \"i2s_spk\"");
-    assert!(Board::parse(&shared)
-        .unwrap_err()
-        .contains("speaker's port"));
+    assert!(Board::parse(&shared).unwrap_err().contains("speaker's port"));
     // the ES8388: its output pair, the speaker's signal on the right ADC
     let es = board("yunliao-s3");
-    assert!(es
-        .cfgs()
-        .unwrap()
-        .contains(&("board_codec", "es8388".into())));
+    assert!(es.cfgs().unwrap().contains(&("board_codec", "es8388".into())));
     assert!(es.caps("p").contains("echo_ref: true"));
     let fw = es.firmware().unwrap();
     assert!(fw.contains("CODEC_OUTPUT: es8388::Output = es8388::Output::Out1;"));
@@ -634,13 +580,9 @@ fn audio_without_a_codec_and_the_es8388() {
     // an ES7243E without a codec: the NS4168 plays on its port
     let k10 = board("unihiker-k10").cfgs().unwrap();
     assert!(k10.contains(&("board_adc", "es7243e".into())));
-    assert!(!k10
-        .iter()
-        .any(|(k, _)| *k == "board_codec" || *k == "board_mic_port"));
+    assert!(!k10.iter().any(|(k, _)| *k == "board_codec" || *k == "board_mic_port"));
     let left = text("yunliao-s3").replace("echo_inputs = [2]", "echo_inputs = [1]");
-    assert!(Board::parse(&left)
-        .unwrap_err()
-        .contains("mic_slot and ref_slot"));
+    assert!(Board::parse(&left).unwrap_err().contains("mic_slot and ref_slot"));
 }
 
 #[test]

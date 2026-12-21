@@ -32,8 +32,8 @@ pub use mock::{
     SimWifi, SpeakerWorld, WifiCall, WifiWorld, World,
 };
 pub use net::{tcp_connect, PumpConn, TcpNet};
-pub use station::trace::{Trace, TraceItem};
 pub use text::{find_text, find_text_in, paper_focused};
+pub use station::trace::{Trace, TraceItem};
 
 /// The touch screens of `ui/touch-rect`'s layout classes (its snapshot sets): width, height
 /// and corner radius. Compact, portrait (rounded and square corners), landscape, and large
