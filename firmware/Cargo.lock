@@ -2867,6 +2867,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pcm5122"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "pi4ioe5v6408"
 version = "0.1.0"
 dependencies = [
@@ -3651,6 +3659,7 @@ dependencies = [
  "netrun",
  "nettcp",
  "pcf85063a",
+ "pcm5122",
  "pi4ioe5v6408",
  "portable-atomic",
  "rand_core 0.10.1",
@@ -3666,10 +3675,12 @@ dependencies = [
  "st77922",
  "static_cell",
  "station",
+ "tas2780",
  "tca9554",
  "tca9555",
  "tinyrlibc",
  "tlsrec",
+ "tlv320aic3x",
  "touchpoints",
  "tracehook",
  "tt21100",
@@ -3682,6 +3693,7 @@ dependencies = [
  "uikit",
  "uimodel",
  "ws2812",
+ "xmos",
 ]
 
 [[package]]
@@ -3770,6 +3782,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tas2780"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -3875,6 +3895,14 @@ dependencies = [
  "chachapoly",
  "hkdf",
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "tlv320aic3x"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -4558,6 +4586,14 @@ checksum = "241eb997638d080753b73e5335427d3a27568678aafa6c0e0564485257e90738"
 dependencies = [
  "critical-section",
  "document-features",
+]
+
+[[package]]
+name = "xmos"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]

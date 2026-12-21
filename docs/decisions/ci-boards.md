@@ -20,8 +20,8 @@
   SenseCAP Watcher (knob), Bread Compact S3 LCD (I2S microphone and amplifier), T-Circle-S3
   V1.1 (PDM microphone), Yunliao S3 (ES8388), Bread Compact S3 OLED 128×64 (oled), S3 Audio
   Board (headless, an SK6812 ring), DOIT AIBox (headless, a plain LED), CoreS3 (AW88298 and
-  ES7210), ESP32-S3-LCD-EV-Board (RGB panel), ATK-DNESP32S3-BOX (i80 panel). A new UI profile,
-  audio topology, display bus or SoC adds its pilot.
+  ES7210), ESP32-S3-LCD-EV-Board (RGB panel), ATK-DNESP32S3-BOX (i80 panel), Voice PE (XMOS
+  DSP). A new UI profile, audio topology, display bus or SoC adds its pilot.
 - **Per board:** a production link (with the OTA slot check) and a bring-up link; the P4 only
   its bare bring-up image.
 
