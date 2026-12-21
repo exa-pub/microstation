@@ -634,6 +634,18 @@ fn push_to_talk_holds() {
     s.wait(4100);
     assert_eq!(s.p.data.toast, None);
 
+    // ... named as the board names the key
+    let mut s = Sim::home();
+    s.p.keys = uimodel::KeyNames {
+        names: ["OK", "DOWN", ""],
+        off: None,
+    };
+    s.hold(900);
+    assert_eq!(
+        s.p.data.toast.as_ref().map(|t| t.1.as_str()),
+        Some("Hold OK as you speak")
+    );
+
     // cancelled with PWR while BOOT is held; the BOOT release then does nothing
     let mut s = Sim::home();
     s.key(BOOT, true);

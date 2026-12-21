@@ -1003,6 +1003,27 @@ impl Board {
         }
     }
 
+    /// The names of keys A, B and C: their ids as printed, in capitals.
+    fn key_names(&self) -> [String; 3] {
+        let ids: Vec<&str> = if self.input.touch_keys.len() == 3 {
+            self.input.touch_keys.iter().map(String::as_str).collect()
+        } else {
+            self.input.keys.iter().map(|k| k.id.as_str()).collect()
+        };
+        core::array::from_fn(|i| ids.get(i).map_or(String::new(), |id| id.to_uppercase()))
+    }
+
+    /// The key whose hold drops the battery latch, as a `Key` expression.
+    fn off_key(&self, module: &str) -> String {
+        let i = self.power.off_key.as_ref().and_then(|off| {
+            self.input.keys.iter().position(|k| &k.id == off)
+        });
+        match i {
+            Some(i) => format!("Some({module}::Key::{})", ["A", "B", "C"][i]),
+            None => "None".into(),
+        }
+    }
+
     fn psram_bytes(&self) -> u32 {
         // (the ESP32 maps at most 4 MiB of external RAM)
         let mb = if self.chip.soc == "esp32" {
@@ -1045,6 +1066,10 @@ impl Board {
     input: {m}::InputCaps {{
         touch: {touch},
         keys: {m}::KeyClass::{keys},
+        key_names: {m}::KeyNames {{
+            names: {key_names:?},
+            off: {off_key},
+        }},
     }},
     audio: {m}::AudioCaps {{
         mic: {mic},
@@ -1087,6 +1112,8 @@ impl Board {
             backlight = s.is_some_and(|s| s.backlight.is_some() || s.panel_brightness),
             touch = self.input.touch.is_some(),
             keys = self.keys_class(),
+            key_names = self.key_names(),
+            off_key = self.off_key(module),
             mic = self.audio.mic.is_some(),
             speaker = self.audio.speaker.is_some(),
             full = self.audio.duplex.as_deref() == Some("full"),

@@ -11,7 +11,10 @@ use crate::{Glass, Paper};
 impl<G: Glass> Frontend for Paper<G> {
     fn new(screen: &ScreenDesc) -> Self {
         debug_assert_eq!((screen.width as i32, screen.height as i32), (G::W, G::H));
-        Paper::on_glass()
+        Paper {
+            keys: screen.key_names,
+            ..Paper::on_glass()
+        }
     }
 
     fn handle_at(&mut self, now_ms: u32, ev: Event) -> Option<Action> {

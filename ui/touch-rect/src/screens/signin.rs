@@ -610,14 +610,23 @@ fn single_box(lay: &crate::layout::Lay) -> i32 {
     let a = lay.body();
     if lay.wide(a) {
         (a.h - M).min(a.w - 108)
+    } else if bar(lay) {
+        a.w
     } else {
         (a.w - 2 * M).min(a.h - 66)
     }
 }
 
+/// A bar (at least twice as tall as wide): the QR code across the width, its quiet zone the
+/// margin, and the code under it. A page of its own would not make it larger.
+fn bar(lay: &crate::layout::Lay) -> bool {
+    let a = lay.body();
+    !lay.wide(a) && a.h >= 2 * a.w
+}
+
 /// A code of `modules` gets a page of its own.
 fn paged(lay: &crate::layout::Lay, modules: i32) -> bool {
-    fit(modules, single_box(lay)).scale < 3
+    !bar(lay) && fit(modules, single_box(lay)).scale < 3
 }
 
 fn qr_box(lay: &crate::layout::Lay, modules: i32) -> i32 {
