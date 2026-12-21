@@ -1,0 +1,104 @@
+# CHD ESP32-S3-EYE (ESP32-S3-WROOM-1, ST7789 240 x 240, ES8311, OV2640, BOOT). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `chd-esp32s3-eye` (`m5emu --wiring`), from
+# xiaozhi-esp32 `main/boards/chd/chd-esp32s3-eye` (`config.h`, the board file: RGB, inverted, no
+# mirror or offset). The camera is not driven. Emulator-verified only.
+
+[board]
+vendor = "CHD"
+title = "CHD ESP32-S3-EYE"
+m5emu = "chd-esp32s3-eye"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 4, scl = 5 },
+  { id = "spi", kind = "spi", sclk = 21, mosi = 47 },
+  { id = "i2s", kind = "i2s", mclk = 2, bclk = 42, ws = 45, dout = 46, din = 41 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[wiring.lines]
+amp_enable = 40
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 41
+dout = 46
+
+[[wiring.part]]
+id = "amp"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "camera"
+chip = "ov2640"
+bus = "i2c"
+address = 0x30
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 44
+dc = 43
+backlight = 48
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "chd-s3-eye"
+name = "CHD ESP32-S3-EYE"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "amp_enable", on = false },
+]
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

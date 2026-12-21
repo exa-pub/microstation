@@ -1,0 +1,99 @@
+# Espressif ESP-SparkBot head (ESP32-S3-WROOM-1-N16R8, ST7789 240 x 240, ES8311, OV2640, BMI270,
+# BOOT). Format: docs/decisions/board-descriptor.md. Sources: m5emu's `esp-sparkbot` (`m5emu
+# --wiring`), from xiaozhi-esp32 `main/boards/espressif/esp-sparkbot` (RGB, inverted). xiaozhi
+# names GPIO 46 both the backlight and the PA: m5emu takes it as the backlight and the codec's
+# output straight to the speaker. Not driven: the camera, the chassis (UART), the IMU. Emulator-
+# verified only.
+
+[board]
+vendor = "Espressif"
+title = "Espressif ESP-SparkBot"
+m5emu = "esp-sparkbot"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 4, scl = 5 },
+  { id = "spi", kind = "spi", sclk = 21, mosi = 47 },
+  { id = "i2s", kind = "i2s", mclk = 45, bclk = 39, ws = 41, dout = 42, din = 40 },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 40
+dout = 42
+
+[[wiring.part]]
+id = "camera"
+chip = "ov2640"
+bus = "i2c"
+address = 0x30
+
+[[wiring.part]]
+id = "imu"
+chip = "bmi270"
+bus = "i2c"
+address = 0x68
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 44
+dc = 43
+backlight = 46
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "esp-sparkbot"
+name = "Espressif ESP-SparkBot"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "codec"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

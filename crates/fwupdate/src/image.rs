@@ -33,7 +33,12 @@ pub fn chip_of_board(board: &str) -> Option<u16> {
         | "rymcu-bigsmart" | "spotpear-tv" | "cam-lcd-1in83" | "cam-lcd-2in0" | "cam-lcd-3in5"
         | "touch-lcd-1in54" | "touch-lcd-3in5" | "xingzhi-metal" | "es3c28p" | "es3c40p"
         | "aicoders3" | "magiclick-2p5" | "touch-lcd-1in85c" | "sp-box-1in28"
-        | "sensecap-watcher" => Some(CHIP_ESP32S3),
+        | "sensecap-watcher" | "chd-s3-eye" | "esp-sparkbot" | "lc-s3-1in54"
+        | "genjutech-1in54" | "jiuchuan-s3" | "kevin-sp-v4" | "magiclick-2p4"
+        | "magiclick-2p5a1" | "nulllab-vox-v3" | "aipi-lite" | "xingzhi-abs-2in0"
+        | "assistcore-1in83" | "lcd-0in85" | "lcd-1in54" | "xzvn-2in4-ml307" | "zhengchen-cam"
+        | "movecall-moji" | "movecall-cuican" | "touch-lcd-1in85b" | "cyber-vocat-v20"
+        | "cyber-vocat-v21" | "esp-vocat-v10" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }

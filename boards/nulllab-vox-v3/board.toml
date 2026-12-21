@@ -1,0 +1,93 @@
+# Nulllab AI-VOX V3 (ESP32-S3R8, ST7789 240 x 240, ES8311, BOOT and volume keys). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `nulllab-ai-vox-v3` (`m5emu --wiring`),
+# from xiaozhi-esp32 `main/boards/nulllab-ai-vox-v3` (RGB, inverted, no mirror or offset; no PA
+# pin). Emulator-verified only.
+
+[board]
+vendor = "Nulllab"
+title = "Nulllab AI-VOX V3"
+m5emu = "nulllab-ai-vox-v3"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 13, scl = 12 },
+  { id = "spi", kind = "spi", sclk = 17, mosi = 21 },
+  { id = "i2s", kind = "i2s", mclk = 11, bclk = 10, ws = 8, dout = 7, din = 9 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "vol+", pin = 46 },
+  { id = "vol-", pin = 45 },
+]
+input = [
+  { to = "gpio47", from = "high" },
+]
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 9
+dout = 7
+
+[[wiring.part]]
+id = "lcd"
+chip = "st7789"
+bus = "spi"
+cs = 15
+dc = 14
+backlight = 16
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "nulllab-vox-v3"
+name = "Nulllab AI-VOX V3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+invert = true
+
+# vol+: next; BOOT: select; vol-: back
+[station.input]
+keys = ["vol+", "boot", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "codec"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

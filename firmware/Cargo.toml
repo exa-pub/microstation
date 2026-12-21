@@ -81,6 +81,50 @@ board-sp-box-1in28 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Seeed Studio SenseCAP Watcher (ESP32-S3): round, quad SPI panel, touch and a knob.
 # Emulator-verified only.
 board-sensecap-watcher = ["chip-esp32s3", "audiokit/ram-hot"]
+# CHD ESP32-S3-EYE (ESP32-S3): compact. Emulator-verified only.
+board-chd-s3-eye = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP-SparkBot (ESP32-S3): compact. Emulator-verified only.
+board-esp-sparkbot = ["chip-esp32s3", "audiokit/ram-hot"]
+# LC-S3-WIFI-1.54TFT (ESP32-S3): compact. Emulator-verified only.
+board-lc-s3-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Genjutech S3 1.54TFT (ESP32-S3): compact. Emulator-verified only.
+board-genjutech-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Jiuchuan ESP32-S3 (ESP32-S3): compact. Emulator-verified only.
+board-jiuchuan-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Kevin SP V4 Dev (ESP32-S3): compact. Emulator-verified only.
+board-kevin-sp-v4 = ["chip-esp32s3", "audiokit/ram-hot"]
+# MagiClick 2.4 (ESP32-S3): compact. Emulator-verified only.
+board-magiclick-2p4 = ["chip-esp32s3", "audiokit/ram-hot"]
+# MagiClick 2.5 (2.5A1) (ESP32-S3): compact. Emulator-verified only.
+board-magiclick-2p5a1 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Nulllab AI-VOX V3 (ESP32-S3): compact. Emulator-verified only.
+board-nulllab-vox-v3 = ["chip-esp32s3", "audiokit/ram-hot"]
+# XOrigin AiPi-Lite (ESP32-S3): compact. Emulator-verified only.
+board-aipi-lite = ["chip-esp32s3", "audiokit/ram-hot"]
+# Nologo Xingzhi ABS 2.0 (ESP32-S3): compact. Emulator-verified only.
+board-xingzhi-abs-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Assistant Core 1.83" (ESP32-S3): compact. Emulator-verified only.
+board-assistcore-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-LCD-0.85 (ESP32-S3): compact. Emulator-verified only.
+board-lcd-0in85 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-LCD-1.54 (ESP32-S3): compact. Emulator-verified only.
+board-lcd-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Xiaozhi Vietnam LCD 2.4 (ESP32-S3): compact. Emulator-verified only.
+board-xzvn-2in4-ml307 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Zhengchen AI Camera (ESP32-S3): compact. Emulator-verified only.
+board-zhengchen-cam = ["chip-esp32s3", "audiokit/ram-hot"]
+# Movecall Moji (ESP32-S3): round. Emulator-verified only.
+board-movecall-moji = ["chip-esp32s3", "audiokit/ram-hot"]
+# Movecall CuiCan (ESP32-S3): round. Emulator-verified only.
+board-movecall-cuican = ["chip-esp32s3", "audiokit/ram-hot"]
+# Waveshare ESP32-S3-Touch-LCD-1.85B (ESP32-S3): round. Emulator-verified only.
+board-touch-lcd-1in85b = ["chip-esp32s3", "audiokit/ram-hot"]
+# CyberAI Cyber VoCat v2.0 (ESP32-S3): round. Emulator-verified only.
+board-cyber-vocat-v20 = ["chip-esp32s3", "audiokit/ram-hot"]
+# CyberAI Cyber VoCat v2.1 (ESP32-S3): round. Emulator-verified only.
+board-cyber-vocat-v21 = ["chip-esp32s3", "audiokit/ram-hot"]
+# Espressif ESP-VoCat V1.0 (ESP32-S3): round. Emulator-verified only.
+board-esp-vocat-v10 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the bring-up image only
 # (boards/p4-func-ev-v16/board.toml). Build: ./build.sh p4-func-ev-v16
 board-p4-func-ev-v16 = ["chip-esp32p4"]
