@@ -3555,7 +3555,7 @@ fn apps_see_the_board_descriptor() {
     let areas = ui_touch_rect::Ui::app_areas(&core2.screen_desc());
     assert_eq!(station::app_board(&core2, areas), appsvc::Board::CORE2_V13);
     let paper = stationsim::boards::EPAPER_1IN54_V2;
-    let areas = ui_epaper::Paper::app_areas(&paper.screen_desc());
+    let areas = <ui_epaper::Paper>::app_areas(&paper.screen_desc());
     assert_eq!(station::app_board(&paper, areas), appsvc::Board::EPAPER_1IN54_V2);
     // a board that is neither: its own numbers, not a preset's
     let mut caps = stationsim::boards::EPAPER_1IN54_V2;

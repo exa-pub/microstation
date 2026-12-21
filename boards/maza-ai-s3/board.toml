@@ -1,0 +1,115 @@
+# Maza AI ESP32-S3: a 2.9" 128×296 SSD16xx e-paper (the SSD1608 class) on SPI, mounted landscape,
+# ES8311 + NS4150B, a ZTS6216 microphone on the codec, control, touch and volume keys. Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `maza-ai-esp32-s3` (`m5emu --wiring`;
+# xiaozhi's `maza-ai/esp32-s3`: a 296×128 landscape surface in the portrait RAM; GPIO 12 driven
+# high before the panel's set-up, not in m5emu). Emulator-verified only. Not driven: the control
+# and touch keys, the WS2812, the battery.
+
+[board]
+vendor = "Maza AI"
+verified = "emulator"
+title = "Maza AI ESP32-S3"
+m5emu = "maza-ai-esp32-s3"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 48, scl = 47 },
+  { id = "spi", kind = "spi", sclk = 14, mosi = 13 },
+  { id = "i2s", kind = "i2s", mclk = 6, bclk = 5, ws = 3, dout = 2, din = 4 },
+]
+key = [
+  { id = "key", pin = 9 },
+  { id = "touch", pin = 10 },
+  { id = "vol+", pin = 8 },
+  { id = "vol-", pin = 0 },
+]
+strip = [
+  { id = "led", pin = 45, leds = 1 },
+]
+
+[wiring.lines]
+amp_enable = 1
+epd_power = 12
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 4
+dout = 2
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "amp_enable"
+after = "codec"
+
+[[wiring.part]]
+id = "epd"
+chip = "ssd16xx"
+bus = "spi"
+cs = 46
+dc = 17
+busy = 21
+reset = { from = "gpio18", active = "low" }
+backlight = "low"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "maza-ai-s3"
+name = "Maza AI ESP32-S3"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 10 }
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "epd_power", on = true },
+  { line = "amp_enable", on = false },
+]
+
+# Landscape: the picture a quarter turn on the portrait glass.
+[station.screen]
+part = "epd"
+pixels = [296, 128]
+rotation = 270
+color = "mono"
+refresh = "slow"
+
+# Volume up is the upper key (navigate, held: talk), volume down the lower (select).
+[station.input]
+keys = ["vol+", "vol-"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The 1.54"'s levels (the same codec alone), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

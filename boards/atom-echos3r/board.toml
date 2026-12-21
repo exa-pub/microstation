@@ -1,0 +1,89 @@
+# M5Stack Atom EchoS3R: no screen, no status light, one key, an ES8311 with its microphone and an
+# NS4150B speaker, 8 MB flash. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `atom-echos3r` (`m5emu --wiring`; xiaozhi's `atom-echos3r`). Emulator-verified
+# only. Not driven: the IR LED.
+# Without a screen or a light, Wi-Fi setup and sign-in have no way to the phone yet (a product
+# decision): the key and the voice work once the board is set up.
+
+[board]
+vendor = "M5Stack"
+verified = "emulator"
+title = "M5Stack Atom EchoS3R"
+m5emu = "atom-echos3r"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-PICO-1-N8R8"
+flash_mb = 8
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 45, scl = 0 },
+  { id = "i2s", kind = "i2s", mclk = 11, bclk = 17, ws = 3, dout = 48, din = 4 },
+]
+key = [
+  { id = "key", pin = 41 },
+]
+
+[wiring.lines]
+ir = "gpio47"
+speaker = 18
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 4
+dout = 48
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "atom-echos3r"
+name = "M5Stack Atom EchoS3R"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+# No screen and no light: the key talks.
+[station.input]
+keys = ["key"]
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"                 # the ES8311 returns its DAC signal in the right slot
+
+# The e-paper's levels (the same codec alone), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

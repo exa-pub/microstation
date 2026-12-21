@@ -12,15 +12,11 @@ use uikit::util::Buf;
 use uimodel::{CloudState, Rect, RemoteActivity, ToastKind, WifiLevel};
 
 use crate::data::Data;
+use crate::Glass;
 
-/// Screen side.
-pub const W: i32 = 200;
-/// The status bar: 0 ..= 18, its rule at 19.
+/// The status bar: 0 ..= 18, its rule at 19. The content area and the hint bar are the
+/// glass's ([`Glass::CONTENT`], [`Glass::HINT`]).
 pub const BAR_H: i32 = 19;
-/// The content area between the two rules: 160 px.
-pub const CONTENT: Rect = Rect::new(0, 20, W, 160);
-/// The hint bar: the rule at 180, cells from 181.
-pub const HINT: Rect = Rect::new(0, 181, W, 19);
 /// Side margin.
 pub const M: i32 = 6;
 /// Height of a one-line row (6 per page).
@@ -64,8 +60,8 @@ pub enum Hint<'a> {
 }
 
 /// White page.
-pub fn clear(c: &mut Canvas<'_>) {
-    c.fill(Rect::new(0, 0, W, W), PAPER);
+pub fn clear<G: Glass>(c: &mut Canvas<'_>) {
+    c.fill(Rect::new(0, 0, G::W, G::H), PAPER);
 }
 
 /// A line of text in `r`, cut with "…".
@@ -95,8 +91,8 @@ pub fn para_h(s: &str, font: &'static Font, w: i32, lines: u16) -> i32 {
 }
 
 /// Hairline.
-pub fn hrule(c: &mut Canvas<'_>, y: i32) {
-    c.fill(Rect::new(0, y, W, 1), INK);
+pub fn hrule<G: Glass>(c: &mut Canvas<'_>, y: i32) {
+    c.fill(Rect::new(0, y, G::W, 1), INK);
 }
 
 /// A filled triangle pointing up or down, `w` wide (odd), centred on `cx`, top at `y`.
@@ -147,9 +143,9 @@ fn bars(c: &mut Canvas<'_>, x: i32, y: i32, level: u8) {
 
 /// The status bar: title (or the bot's activity on the station), then right to left the
 /// battery, the Wi-Fi bars, the cloud's offline mark, the "Hey Grok" ear and the time / page.
-pub fn status_bar(c: &mut Canvas<'_>, d: &Data, title: &str, right: Right<'_>) {
+pub fn status_bar<G: Glass>(c: &mut Canvas<'_>, d: &Data, title: &str, right: Right<'_>) {
     let st = &d.status;
-    let mut x = W - 3;
+    let mut x = G::W - 3;
     if let Some(pct) = st.battery {
         x -= BATTERY_W;
         battery(c, x, 5, pct);
@@ -247,23 +243,23 @@ pub fn status_bar(c: &mut Canvas<'_>, d: &Data, title: &str, right: Right<'_>) {
             Align::Left,
         );
     }
-    hrule(c, BAR_H);
+    hrule::<G>(c, BAR_H);
 }
 
 /// The hint bar: the upper key's cell on the left, the lower key's on the right. A toast
 /// takes its place.
-pub fn hint_bar(c: &mut Canvas<'_>, d: &Data, upper: Hint<'_>, lower: Hint<'_>) {
-    hrule(c, HINT.y - 1);
+pub fn hint_bar<G: Glass>(c: &mut Canvas<'_>, d: &Data, upper: Hint<'_>, lower: Hint<'_>) {
+    hrule::<G>(c, G::HINT.y - 1);
     if let Some((kind, msg)) = &d.toast {
-        toast(c, *kind, msg);
+        toast::<G>(c, *kind, msg);
         return;
     }
-    hint(c, HINT.x + 4, upper, true, false);
-    hint(c, HINT.right() - 4, lower, false, true);
+    hint::<G>(c, G::HINT.x + 4, upper, true, false);
+    hint::<G>(c, G::HINT.right() - 4, lower, false, true);
 }
 
 /// One hint cell; `right` aligns it to the right edge at `x`.
-fn hint(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
+fn hint<G: Glass>(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
     let font = &LABEL;
     let (glyph_w, label): (i32, &str) = match h {
         Hint::None => return,
@@ -284,14 +280,14 @@ fn hint(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
     };
     let total = glyph_w + tw + cap_w + tail_w;
     let mut px = if right { x - total } else { x };
-    let y = HINT.y;
+    let y = G::HINT.y;
     if glyph_w > 0 {
         arrow(c, px + 4, y + 7, 9, up);
         px += glyph_w;
     }
     line(
         c,
-        Rect::new(px, y, tw + 1, HINT.h),
+        Rect::new(px, y, tw + 1, G::HINT.h),
         buf.as_str(),
         font,
         Align::Left,
@@ -302,7 +298,7 @@ fn hint(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
         px += cap_w;
         line(
             c,
-            Rect::new(px, y, tail_w + 1, HINT.h),
+            Rect::new(px, y, tail_w + 1, G::HINT.h),
             label,
             font,
             Align::Left,
@@ -311,20 +307,20 @@ fn hint(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
 }
 
 /// A toast in the hint bar: an icon and one line.
-fn toast(c: &mut Canvas<'_>, kind: ToastKind, msg: &str) {
+fn toast<G: Glass>(c: &mut Canvas<'_>, kind: ToastKind, msg: &str) {
     let ic = match kind {
         ToastKind::Info => Icon::Info,
         ToastKind::Ok => Icon::Check,
         ToastKind::Error => Icon::Error,
     };
     // A second rule makes the toast stand apart from the hints it covers.
-    c.fill(Rect::new(0, HINT.y, W, 1), INK);
-    let tw = text::measure(&LABEL, msg).min(W - 2 * M - 20);
-    let x = (W - tw - 20) / 2;
-    icons::icon(c, x, HINT.y + 2, 16, ic, INK, PAPER);
+    c.fill(Rect::new(0, G::HINT.y, G::W, 1), INK);
+    let tw = text::measure(&LABEL, msg).min(G::W - 2 * M - 20);
+    let x = (G::W - tw - 20) / 2;
+    icons::icon(c, x, G::HINT.y + 2, 16, ic, INK, PAPER);
     line(
         c,
-        Rect::new(x + 20, HINT.y + 1, tw, HINT.h - 1),
+        Rect::new(x + 20, G::HINT.y + 1, tw, G::HINT.h - 1),
         msg,
         &LABEL,
         Align::Left,
@@ -342,8 +338,8 @@ pub fn row_inner(r: Rect) -> Rect {
 }
 
 /// The rectangle of row `i` of a list that starts at the content top.
-pub fn row_rect(i: usize, h: i32) -> Rect {
-    Rect::new(2, CONTENT.y + 1 + i as i32 * h, W - 4, h)
+pub fn row_rect<G: Glass>(i: usize, h: i32) -> Rect {
+    Rect::new(2, G::CONTENT.y + 1 + i as i32 * h, G::W - 4, h)
 }
 
 /// Pages of a list: (page of the focus, number of pages, first index on that page).
@@ -408,7 +404,10 @@ pub fn row1(
 }
 
 /// A centred state picture: a big icon, a title and a short text, in `r`.
-pub fn state(c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body: &str) {
+pub fn state<G: Glass>(c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body: &str) {
+    if G::BAR {
+        return state_beside(c, r, ic, title, body);
+    }
     let iw = if ic.is_some() { 48 + 8 } else { 0 };
     let th = para_h(title, &BOLD, r.w - 2 * M, 2);
     let bh = if body.is_empty() {
@@ -429,13 +428,51 @@ pub fn state(c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body: &
     }
 }
 
-/// Option rows of a dialog, stacked at the bottom of the content area; the focused one is
-/// framed. Returns the top of the first option.
-pub fn options(c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i32 {
+/// A state picture on a bar: the icon, the title and the text beside it, the group centred.
+fn state_beside(c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body: &str) {
+    let iw = if ic.is_some() { 48 + 12 } else { 0 };
+    let tw = r.w - 2 * M - iw;
+    let w = text::measure(&BOLD, title)
+        .max(text::measure(&SMALL, body))
+        .min(tw);
+    let th = para_h(title, &BOLD, w, 2);
+    let bh = if body.is_empty() {
+        0
+    } else {
+        4 + para_h(body, &SMALL, w, 3)
+    };
+    let x = r.x + (r.w - iw - w) / 2;
+    if let Some(ic) = ic {
+        icons::icon(c, x, r.cy() - 24, 48, ic, INK, PAPER);
+    }
+    let (x, y) = (x + iw, r.y + (r.h - th - bh) / 2);
+    para(c, Rect::new(x, y, w, th), title, &BOLD, 2, Align::Left);
+    if !body.is_empty() {
+        para(c, Rect::new(x, y + th + 4, w, bh - 4), body, &SMALL, 3, Align::Left);
+    }
+}
+
+/// Option rows of a dialog, stacked at the bottom of the content area (on a bar side by side
+/// in one row); the focused one is framed. Returns the top of the first option.
+pub fn options<G: Glass>(c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i32 {
     let h = ROW1;
-    let top = CONTENT.bottom() - 2 - opts.len() as i32 * h;
+    if G::BAR {
+        let top = G::CONTENT.bottom() - 2 - h;
+        let n = opts.len().max(1) as i32;
+        let w = (G::W - 4) / n;
+        for (i, o) in opts.iter().enumerate() {
+            let r = Rect::new(2 + i as i32 * w, top, w, h);
+            if i == focused {
+                focus(c, r.inset_xy(0, 1));
+            }
+            let font = if i == focused { &BOLD } else { &BODY };
+            line(c, r.inset_xy(4, 0), o, font, Align::Center);
+        }
+        return top;
+    }
+    let top = G::CONTENT.bottom() - 2 - opts.len() as i32 * h;
     for (i, o) in opts.iter().enumerate() {
-        let r = Rect::new(2, top + i as i32 * h, W - 4, h);
+        let r = Rect::new(2, top + i as i32 * h, G::W - 4, h);
         if i == focused {
             focus(c, r.inset_xy(0, 1));
         }
@@ -447,7 +484,7 @@ pub fn options(c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i32 {
 
 /// A dialog in the content area: a question (bold, ≤ 2 lines), a text (≤ 4 lines, in
 /// `text_font`) and the options. The status bar carries the dialog's subject.
-pub fn dialog(
+pub fn dialog<G: Glass>(
     c: &mut Canvas<'_>,
     question: &str,
     text_s: &str,
@@ -455,21 +492,27 @@ pub fn dialog(
     opts: &[&str],
     focused: usize,
 ) {
-    let top = options(c, opts, focused);
-    let w = W - 2 * M;
+    let top = options::<G>(c, opts, focused);
+    let w = G::W - 2 * M;
     let qh = if question.is_empty() {
         0
     } else {
         para_h(question, &BOLD, w, 2)
     };
+    let gap = if qh > 0 && !text_s.is_empty() { 4 } else { 0 };
+    let room = top - G::CONTENT.y;
+    // (on a bar, the lines of text that fit under the question)
+    let lines = if G::BAR {
+        ((room - 4 - qh - gap) / text_font.line_height()).clamp(1, 4) as u16
+    } else {
+        4
+    };
     let th = if text_s.is_empty() {
         0
     } else {
-        para_h(text_s, text_font, w, 4)
+        para_h(text_s, text_font, w, lines)
     };
-    let gap = if qh > 0 && th > 0 { 4 } else { 0 };
-    let room = top - CONTENT.y;
-    let mut y = CONTENT.y + ((room - qh - gap - th) / 2).max(2);
+    let mut y = G::CONTENT.y + ((room - qh - gap - th) / 2).max(2);
     if qh > 0 {
         para(c, Rect::new(M, y, w, qh), question, &BOLD, 2, Align::Center);
         y += qh + gap;
@@ -480,6 +523,6 @@ pub fn dialog(
         } else {
             Align::Center
         };
-        para(c, Rect::new(M, y, w, th), text_s, text_font, 4, align);
+        para(c, Rect::new(M, y, w, th), text_s, text_font, lines, align);
     }
 }

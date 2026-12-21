@@ -1,0 +1,77 @@
+# LCEDA EDA-Super-Bear: no screen, no status light, the BOOT key (GPIO 38), an INMP441 and a
+# MAX98357. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `eda-super-bear` (`m5emu --wiring`; xiaozhi's
+# `lceda-course-examples/eda-super-bear`). Emulator-verified only. Not driven: the six servos, the
+# battery.
+# Without a screen or a light, Wi-Fi setup and sign-in have no way to the phone yet (a product
+# decision): the key and the voice work once the board is set up.
+
+[board]
+vendor = "LCEDA"
+verified = "emulator"
+title = "LCEDA EDA-Super-Bear"
+m5emu = "eda-super-bear"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32S3-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2s_mic", kind = "i2s", bclk = 39, ws = 40, din = 41 },
+  { id = "i2s_spk", kind = "i2s", bclk = 48, ws = 45, dout = 47 },
+]
+key = [
+  { id = "boot", pin = 38 },
+]
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s_spk"
+dout = 47
+
+[[wiring.part]]
+id = "mic"
+chip = "inmp441"
+i2s = "i2s_mic"
+din = 41
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "eda-super-bear"
+name = "LCEDA EDA-Super-Bear"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+# No screen and no light: the key talks.
+[station.input]
+keys = ["boot"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# The levels are bread-s3-lcd's (an INMP441 class microphone; not measured).
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

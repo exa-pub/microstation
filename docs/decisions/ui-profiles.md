@@ -8,7 +8,7 @@ A profile is the screens of one class of screen and input; the board's class pic
 | Profile | Screen and input |
 | --- | --- |
 | `touch-rect` | colour, touch, any rectangle |
-| `epaper` | 1-bit, slow, two keys |
+| `epaper` | 1-bit, slow, two keys (e-papers, the reflective LCD) |
 | `compact` | small colour, 1–3 keys, no touch (128×128 to 280×240, bars like 160×80) |
 | `round` | round colour (240–466 across), touch, a knob or keys |
 | `oled` | 1-bit and fast, keys (128×64, 128×32) |
@@ -38,6 +38,9 @@ step larger: round panels are dense (466 px on 1.43").
 
 OLED: rows of text lit on black, the focused row inverted; QR codes at a pixel a module
 beside their text. 128×32 has no room for a QR code.
+
+E-paper elsewhere: the 1.54"'s grid, more rows a page, its pictures centred; a bar (under
+160 px tall) sets them side by side. The 3.97" draws at 400×240, doubled (1:1 type: 1.5 mm).
 
 Headless: the status light is the board's screen, one pixel per LED (a plain LED one 1-bit
 pixel). Colour says the state (amber setup, blue listening, green speaking, red error), motion

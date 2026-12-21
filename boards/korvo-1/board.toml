@@ -1,0 +1,110 @@
+# ESP32-S3-Korvo-1: no screen, a ring of twelve WS2812, no keys, ES8311 + NS4150 for the speaker,
+# an ES7210 on an I2S port of its own with the speaker's signal on MIC3. Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `esp32-s3-korvo-1` (`m5emu --wiring`;
+# xiaozhi's `esp32-s3-korvo-1`). Emulator-verified only. Not driven: the microSD.
+# Its console is on UART0 (the board's USB-UART bridge): GPIO 19 and 20 are not USB here.
+# Without a screen or a key, Wi-Fi setup and sign-in have no way to the phone yet (a product
+# decision): the board runs voice-only once it is set up.
+
+[board]
+vendor = "Espressif"
+verified = "emulator"
+title = "ESP32-S3-Korvo-1"
+m5emu = "esp32-s3-korvo-1"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ESP32-S3-WROOM-1"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2c", kind = "i2c", sda = 1, scl = 2 },
+  { id = "i2s0", kind = "i2s", mclk = 42, bclk = 40, ws = 41, dout = 39, din = 4 },
+  { id = "i2s1", kind = "i2s", mclk = 20, bclk = 10, ws = 9, din = 11 },
+]
+strip = [
+  { id = "ring", pin = 19, leds = 12 },
+]
+
+[wiring.lines]
+speaker = 38
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s0"
+dout = 39
+
+[[wiring.part]]
+id = "adc"
+chip = "es7210"
+bus = "i2c"
+address = 0x40
+i2s = "i2s1"
+din = 11
+echo_of = "codec"
+echo_inputs = [3]
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+part = "ns4150"
+enable = "speaker"
+after = "codec"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "korvo-1"
+name = "ESP32-S3-Korvo-1"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "uart"                            # GPIO19/20 (USB) drive the ring and the ADC's MCLK
+
+[station.bus]
+i2c = { khz = 400 }
+i2s0 = { port = 0 }
+i2s1 = { port = 1 }
+
+[station.power]
+up = [
+  { line = "speaker", on = false },
+]
+
+# No screen: the ring is the status light.
+[station.light]
+strip = "ring"
+
+# No keys: voice only.
+
+[station.audio]
+codec = "codec"
+mic = "adc"
+speaker = "amp"
+duplex = "full"
+echo_ref = "board-loopback"
+tdm = 4                                     # MIC1, MIC3, MIC2, MIC4
+mic_slot = 0
+ref_slot = 1
+
+# The BOX-3's levels (the same codec and ADC), not measured on this board.
+[station.codec]
+rate = 24000
+dac_att_half_db = 20
+mic_settle_ms = 60
+
+[station.adc]
+mic_db = 30
+mic_loud_db = 12
+ref_db = 30
+mic_inputs = [1, 2]

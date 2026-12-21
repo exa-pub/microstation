@@ -1,12 +1,12 @@
-//! The screens of MicroStation on the
-//! Waveshare ESP32-S3-ePaper-1.54 (200x200, 1 bit, two buttons, slow refresh).
+//! The screens of MicroStation on a 1-bit screen with two buttons and a slow refresh: the
+//! Waveshare ESP32-S3-ePaper-1.54 (200x200), and the other glasses of [`Glass`].
 //!
 //! `#![no_std]` + `alloc`. Speaks `uimodel`'s contract (`uimodel::Model`, `uimodel::Action`)
 //! and draws with `uikit`: canvas, fonts, text layout, icons, QR codes, avatars and the 1-bit
 //! `PAPER` theme.
 //!
 //! [`Paper`] holds what the backend said ([`Data`], fed with `uimodel::Model` updates) and
-//! where the user is ([`Screen`]), and draws the whole 200x200 frame from them. The two
+//! where the user is ([`Screen`]), and draws the whole frame from them. The two
 //! buttons' gestures ([`gesture`]) move the screen and emit `uimodel::Action`s
 //! ([`Paper::handle_at`], the `nav` module); [`Paper::frame`] draws into the board's
 //! framebuffer only what changed. The station drives it through `uimodel::Frontend`.
@@ -15,7 +15,7 @@
 //! let mut paper = ui_epaper::Paper::new();
 //! paper.apply(uimodel::Model::Status(status));
 //! paper.screen = ui_epaper::Screen::Home { focus: 0 };
-//! paper.render(&mut framebuffer)?;          // any DrawTarget<Color = Rgb565>, 200x200
+//! paper.render(&mut framebuffer)?;          // any DrawTarget<Color = Rgb565>, the glass's size
 //! ```
 
 #![no_std]
@@ -26,6 +26,7 @@ pub mod data;
 mod frame;
 mod frontend;
 pub mod gesture;
+pub mod glass;
 pub mod kit;
 mod nav;
 pub mod screen;
@@ -41,14 +42,12 @@ use uimodel::{Caption, Key, Rect};
 
 pub use data::{Call, Chat, Data};
 pub use gesture::{Bind, Gesture, Recogniser, DOUBLE_MS, LONG_MS};
+pub use glass::{Glass, Size, Square};
 pub use screen::{Ask, Screen};
 
-/// Width and height of the glass.
-pub const SIZE: i32 = 200;
-
-/// The e-paper frontend.
+/// The e-paper frontend on glass `G`.
 #[derive(Debug, Clone)]
-pub struct Paper {
+pub struct Paper<G: Glass = Square> {
     /// What the backend said.
     pub data: Data,
     /// Where the user is.
@@ -87,6 +86,7 @@ pub struct Paper {
     /// The chat's rows as last laid out (drawing takes `&self`).
     laid: core::cell::RefCell<screens::chat::Laid>,
     f: frame::Frame,
+    glass: core::marker::PhantomData<G>,
 }
 
 /// Push-to-talk from the frontend's side.
@@ -117,17 +117,27 @@ struct Timers {
     wake_go: Option<u32>,
 }
 
-impl Default for Paper {
+impl<G: Glass> Default for Paper<G> {
     fn default() -> Self {
-        Self::new()
+        Self::on_glass()
     }
 }
 
 impl Paper {
-    /// Starting up.
+    /// Starting up, on the 1.54".
     pub fn new() -> Self {
+        Self::on_glass()
+    }
+}
+
+impl<G: Glass> Paper<G> {
+    /// Starting up, on glass `G`.
+    pub fn on_glass() -> Self {
         Self {
-            data: Data::default(),
+            data: Data {
+                sonic_qr_px: screens::setup::sonic_qr_px::<G>(),
+                ..Data::default()
+            },
             screen: Screen::Boot,
             dialog_focus: 0,
             upper: gesture::BOOT,
@@ -148,6 +158,43 @@ impl Paper {
             newer_wanted: false,
             laid: Default::default(),
             f: frame::Frame::default(),
+            glass: core::marker::PhantomData,
+        }
+    }
+
+    /// The same state on another glass (tests and tools: a scene on every size).
+    pub fn into_glass<H: Glass>(self) -> Paper<H> {
+        Paper {
+            data: {
+                let px = screens::setup::sonic_qr_px::<H>();
+                let qr = self.data.sonic_url.as_ref().and_then(|u| uikit::qr::Qr::encode(u, px));
+                Data {
+                    sonic_qr_px: px,
+                    sonic_qr: qr.or(self.data.sonic_qr),
+                    ..self.data
+                }
+            },
+            screen: self.screen,
+            dialog_focus: self.dialog_focus,
+            upper: self.upper,
+            stack: self.stack,
+            rec: self.rec,
+            out: self.out,
+            now: self.now,
+            home_ok: self.home_ok,
+            buttons_seen: self.buttons_seen,
+            talk: self.talk,
+            t: self.t,
+            caption: self.caption,
+            caption_shown: self.caption_shown,
+            call_since: self.call_since,
+            sessions_todo: self.sessions_todo,
+            sessions_asked: self.sessions_asked,
+            older_wanted: self.older_wanted,
+            newer_wanted: self.newer_wanted,
+            laid: Default::default(),
+            f: frame::Frame::default(),
+            glass: core::marker::PhantomData,
         }
     }
 
@@ -166,7 +213,7 @@ impl Paper {
 
     /// Draw the whole frame on any surface (a recording one gives the text runs).
     pub fn draw(&self, s: &mut dyn Surface) {
-        let mut c = Canvas::new(s, Rect::new(0, 0, SIZE, SIZE), &uikit::PAPER);
+        let mut c = Canvas::new(s, Rect::new(0, 0, G::W, G::H), &uikit::PAPER);
         screens::draw(&mut c, self);
     }
 

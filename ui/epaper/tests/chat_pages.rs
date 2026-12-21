@@ -10,7 +10,12 @@ use uikit::text::{draw_para, Align, Colors, Para};
 use uikit::*;
 use uimodel::*;
 use ui_epaper::gesture::{BOOT, PWR};
-use ui_epaper::kit::{CONTENT, HINT, INK, M, PAPER, W};
+use ui_epaper::kit::{INK, M, PAPER};
+use ui_epaper::{Glass, Square};
+
+const CONTENT: uimodel::Rect = Square::CONTENT;
+const HINT: uimodel::Rect = Square::HINT;
+const W: i32 = Square::W;
 use ui_epaper::{Paper, Screen};
 
 const TITLE: &str = "Грок";

@@ -1,5 +1,5 @@
 //! Every scene of `tests/scenes` rendered at 200x200 and compared pixel-exactly with its
-//! 1-bit PNG in `snapshots/`. Regenerate after an intended change with
+//! 1-bit PNG in `snapshots/`; on the other glasses, every pixel painted. Regenerate after an intended change with
 //! `cargo run --example snap` (it also writes the contact sheets).
 
 mod scenes;
@@ -37,6 +37,26 @@ fn only_black_and_white_and_every_pixel_painted() {
             scene.name
         );
     }
+}
+
+/// The other boards' glasses (`cargo run --example snap -- glass` draws their contact sheets).
+#[test]
+fn every_scene_paints_every_pixel_on_the_other_glasses() {
+    fn on<G: ui_epaper::Glass>() {
+        for scene in SCENES {
+            let fb = render_on::<G>(scene);
+            assert!(
+                fb.px.iter().all(|&p| p == 0 || p == 0xFFFF),
+                "{} on {}x{}: grey, colour or unpainted pixel",
+                scene.name,
+                G::W,
+                G::H
+            );
+        }
+    }
+    on::<ui_epaper::Size<400, 300>>();
+    on::<ui_epaper::Size<400, 240>>();
+    on::<ui_epaper::Size<296, 128>>();
 }
 
 #[test]
