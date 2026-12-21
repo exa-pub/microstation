@@ -1,6 +1,7 @@
 //! Audio: an ES8311 codec on one I2S, both directions at once, at one fixed rate; with an
 //! ES7210 or an ES7243E (`board_adc`) the ES8311 is the speaker's DAC and the ADC takes the
-//! microphones (the ES7243E a stereo pair, the microphone left, no reference wired).
+//! microphones (the ES7243E a stereo pair, the microphone left, no reference wired). An ES8156
+//! (`board_codec`) is a DAC only, always with an ADC; it takes the ES8311's place.
 //!
 //! The microphone and the speaker share one LRCK, so the board runs the I2S at
 //! [`I2S_RATE`] (24 kHz) whenever any direction is open and resamples at the stream's edge:
@@ -48,7 +49,8 @@ use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs},
     signal::Signal,
 };
-use embassy_time::{Delay, Duration, Instant, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
+#[cfg(board_codec = "es8311")]
 use es8311::{self, Es8311, SampleRate};
 use esp_hal::{
     Async,
@@ -361,6 +363,7 @@ impl Engine {
         (self.tx, self.tbuf, self.rx, self.rbuf) = (Some(tx), Some(tb), Some(rx), Some(rb));
     }
 
+    #[cfg(board_codec = "es8311")]
     fn codec(&self) -> Es8311<I2cDev> {
         Es8311::new(
             self.i2c,
@@ -378,6 +381,18 @@ impl Engine {
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
                 dac_reference_on_right: cfg!(not(any(board_adc = "es7210", board_adc = "es7243e"))),
                 reset_first: true,
+            },
+        )
+    }
+
+    /// The ES8156: the speaker's DAC.
+    #[cfg(board_codec = "es8156")]
+    fn codec(&self) -> es8156::Es8156<I2cDev> {
+        es8156::Es8156::new(
+            self.i2c,
+            desc::CODEC_ADDR,
+            es8156::Config {
+                volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
             },
         )
     }
@@ -443,14 +458,20 @@ impl Engine {
 
     /// The codec (and the ADC), with MCLK running.
     async fn codec_up(&self) -> bool {
+        #[allow(unused_mut)]
         let mut codec = self.codec();
-        if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
+        #[cfg(board_codec = "es8311")]
+        let up = codec.init(SampleRate::Hz24000, &mut embassy_time::Delay).await;
+        #[cfg(board_codec = "es8156")]
+        let up = codec.init().await;
+        if let Err(e) = up {
             log::warn!("audio: codec: {e:?}");
             return false;
         }
         #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
         {
             // the ES8311 as the speaker's DAC only (the vendor's DAC mode)
+            #[cfg(board_codec = "es8311")]
             if let Err(e) = codec.set_mic_mute(true).await {
                 log::warn!("audio: codec: {e:?}");
                 return false;

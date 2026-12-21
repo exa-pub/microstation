@@ -1,5 +1,5 @@
 //! The board's power as the station sees it: the backlight (a PMIC rail's voltage, a pin's
-//! PWM, an expander's PWM or a line), the vibration motor's line, the battery (a PMIC's
+//! PWM, an expander's PWM, a line, or an AMOLED's own brightness), the vibration motor's line, the battery (a PMIC's
 //! readings), reboot. The power-up sequence is `lines::power_up`.
 use embassy_time::{Duration, Timer};
 use station::platform::{Battery, Power};
@@ -20,6 +20,8 @@ pub struct BoardPower {
     pub(super) vibration: desc::VibrationLine,
     #[cfg(board_backlight = "pwm")]
     pub(super) backlight: BacklightPwm,
+    #[cfg(board_backlight = "panel")]
+    pub(super) panel: super::display::Brightness,
 }
 
 /// The backlight's pin as a PWM channel of the LEDC, dark.
@@ -107,11 +109,14 @@ impl Power for BoardPower {
             let mut l = desc::SCREEN_BACKLIGHT;
             l.set(percent > 0).await;
         }
+        #[cfg(board_backlight = "panel")]
+        self.panel.set(percent).await;
         #[cfg(not(any(
             board_backlight = "pmic-mv",
             board_backlight = "pwm",
             board_backlight = "expander-pwm",
-            board_backlight = "line"
+            board_backlight = "line",
+            board_backlight = "panel"
         )))]
         let _ = percent;
     }

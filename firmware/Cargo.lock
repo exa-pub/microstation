@@ -188,6 +188,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "axs15231b"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
+]
+
+[[package]]
 name = "az"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -658,6 +667,15 @@ dependencies = [
 
 [[package]]
 name = "cst816"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
+]
+
+[[package]]
+name = "cst92xx"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
@@ -1361,6 +1379,13 @@ name = "es7243e"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "es8156"
+version = "0.1.0"
+dependencies = [
  "embedded-hal-async",
 ]
 
@@ -3403,6 +3428,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "st77922"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "touchpoints",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3453,6 +3487,7 @@ dependencies = [
  "audiokit",
  "axp192",
  "axp2101",
+ "axs15231b",
  "bm8563",
  "boarddesc",
  "buttons",
@@ -3461,6 +3496,7 @@ dependencies = [
  "chachapoly",
  "critical-section",
  "cst816",
+ "cst92xx",
  "dcs-qspi",
  "dcs-spi",
  "embassy-embedded-hal",
@@ -3478,6 +3514,7 @@ dependencies = [
  "enumset",
  "es7210",
  "es7243e",
+ "es8156",
  "es8311",
  "esp-alloc",
  "esp-backtrace",
@@ -3509,6 +3546,7 @@ dependencies = [
  "sonic",
  "spd2010",
  "ssd16xx",
+ "st77922",
  "static_cell",
  "station",
  "tca9554",

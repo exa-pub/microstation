@@ -24,7 +24,9 @@ fn every_board_reads_and_writes_out() {
         ids,
         [
             "aicoders3",
+            "amoled-1in75",
             "assistcore-2in0",
+            "box-lite",
             "cam-lcd-1in83",
             "cam-lcd-2in0",
             "cam-lcd-3in5",
@@ -49,7 +51,8 @@ fn every_board_reads_and_writes_out() {
             "touch-lcd-1in83",
             "touch-lcd-1in85c",
             "touch-lcd-3in5",
-            "xingzhi-metal"
+            "touch-lcd-3in5b",
+            "xingzhi-metal",
         ]
     );
     for (id, b) in &all {
@@ -420,4 +423,64 @@ fn a_knob_with_touch_and_a_push_on_an_expander() {
     }
     let fw = w.firmware().unwrap();
     assert!(fw.contains("pub const EXP_KEYS: [At; 1] = [At::Tca9555(0x21, 3)];"));
+}
+
+#[test]
+fn an_amoled_s_brightness_is_the_panel_s() {
+    let b = board("amoled-1in75");
+    assert_eq!(b.ui_profile().unwrap(), "round");
+    assert!(b.caps("p").contains("backlight: true"));
+    let cfgs = b.cfgs().unwrap();
+    for want in [("board_backlight", "panel"), ("board_touch", "cst92xx"), ("board_touch_int", "gpio")] {
+        assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
+    }
+    // only an emissive panel without a backlight line
+    let t = text("touch-lcd-1in85c").replace("corner_radius = 180\n", "corner_radius = 180\nbacklight = \"panel\"\n");
+    assert!(Board::parse(&t).unwrap_err().contains("is an AMOLED's"));
+    let t = text("amoled-1in75").replace("backlight = \"panel\"", "backlight = \"pwm\"");
+    assert!(Board::parse(&t).is_err());
+}
+
+#[test]
+fn a_panel_s_own_touch_side() {
+    let b = board("touch-lcd-3in5b");
+    let cfgs = b.cfgs().unwrap();
+    assert!(cfgs.contains(&("board_touch", "axs15231b".into())));
+    assert!(!cfgs.iter().any(|(k, _)| *k == "board_touch_int"));
+    assert!(b.firmware().unwrap().contains("PANEL_CHIP: dcs_qspi::Controller = dcs_qspi::chip::AXS15231B"));
+}
+
+#[test]
+fn keys_on_a_resistor_ladder() {
+    let b = board("box-lite");
+    assert_eq!(b.ui_profile().unwrap(), "compact");
+    assert!(b.caps("p").contains("keys: p::KeyClass::Three"));
+    let cfgs = b.cfgs().unwrap();
+    for want in [("board_keys", "gpio-ladder"), ("board_codec", "es8156"), ("board_adc", "es7243e")] {
+        assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
+    }
+    let fw = b.firmware().unwrap();
+    // next 0.82 V, enter 1.98 V, prev 2.41 V, the pad at rest 3.3 V: halfway between neighbours
+    assert!(fw.contains("pub const LADDER_KEYS: [(u16, u16); 3] = [(0, 1400), (1400, 2195), (2195, 2855)];"), "{fw}");
+    assert!(fw.contains("($p:ident, ladder) => { $p.GPIO1 }"));
+    assert!(fw.contains("($p:ident, adc) => { $p.ADC1 }"));
+    // a SoC key first, then the ladder's
+    let t = text("box-lite").replace("keys = [\"next\", \"enter\", \"prev\"]", "keys = [\"boot\", \"enter\", \"prev\"]");
+    let b = Board::parse(&t).unwrap();
+    assert!(b.firmware().unwrap().contains("[(1400, 2195), (2195, 2855)]"));
+    let t = text("box-lite").replace("keys = [\"next\", \"enter\", \"prev\"]", "keys = [\"enter\", \"boot\"]");
+    assert!(Board::parse(&t).unwrap_err().contains("SoC pins first"));
+    // a pad without its rest, a pad off ADC1, a voltage without its pad
+    let t = text("box-lite").replace("ladder = [\n  { pin = 1, idle_v = 3.3 },\n]\n", "");
+    assert!(Board::parse(&t).unwrap_err().contains("no pad 1"));
+    let t = text("box-lite").replace("ladder = 1,", "ladder = 11,").replace("pin = 1, idle_v", "pin = 11, idle_v");
+    assert!(Board::parse(&t).unwrap_err().contains("not on ADC1"));
+    let t = text("box-lite").replace("{ id = \"prev\", ladder = 1, volts = 2.41 }", "{ id = \"prev\", ladder = 1 }");
+    assert!(Board::parse(&t).unwrap_err().contains("ladder and volts"));
+    // an ES8156 plays only
+    let t = text("box-lite")
+        .replace("mic = \"adc\"", "mic = \"dac\"")
+        .replace("[station.adc]\nmic_inputs = [1]\nmic_db = 30\nmic_loud_db = 12\nref_db = 0\n", "");
+    let e = Board::parse(&t).unwrap_err();
+    assert!(e.contains("DAC only"), "{e}");
 }

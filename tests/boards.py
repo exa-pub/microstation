@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
 drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it,
-the microphone hears a tone, and where the speaker's signal is wired back to the ADC (board
+an AMOLED's own brightness dims and darkens it, the microphone hears a tone, and where the speaker's signal is wired back to the ADC (board
 loopback) or the codec returns it (codec-internal), the reference carries what the speaker plays.
 
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
@@ -140,14 +140,19 @@ def run(id, image):
             if screen.get("refresh") == "slow":
                 steps = tap(b_key, KEY_AT, 80) + tap(b_key, KEY_AT + 0.2, 80)
     turn = [f"{KEY_AT} knob cw 1"] if screen and knob else []
+    # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
+    panel = bool(screen and screen.get("backlight") == "panel")
+    levels = [("dim", [f"{KEY_AT} serial screen dim"]), ("dark", [f"{KEY_AT} serial screen off"])] if panel else []
     press = None
-    if steps or turn:
+    if steps or turn or levels:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")
             return {"name": name, "seconds": shot, "script": f"{name}.txt", "screenshot": f"{name}.png",
                     "stdout": f"{name}.out", "stderr": f"{name}.err"}
         # (in the order they fork from the trunk: at their first action, or their end)
+        for name, script in reversed(levels):
+            branches.insert(2, branch(name, script))
         if turn:
             branches.insert(2, branch("turn", turn))
         if steps:
@@ -225,6 +230,16 @@ def run(id, image):
                 out.append(f"input: {what}: {moved} pixels changed")
                 if moved < 50:
                     errs.append(f"the screen did not answer {what}")
+        if levels:
+            def light(x):
+                _, _, p = png_pixels(os.path.join(d, x))
+                return sum(sum(px) for row in p for px in row) / (len(p) * len(p[0]) * 3)
+            lit, dim, dark = light("idle.png"), light("dim.png"), light("dark.png")
+            out.append(f"brightness: mean level {lit:.1f} lit, {dim:.1f} dimmed, {dark:.1f} off")
+            if not 0.05 * lit < dim < 0.6 * lit:
+                errs.append("the panel's brightness did not dim the screen")
+            if dark > 0.5:
+                errs.append("the panel's brightness did not darken the screen")
     except LookupError:
         out.append("screen: none the firmware drives")
     except (OSError, AssertionError, zlib.error) as e:

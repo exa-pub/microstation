@@ -33,7 +33,7 @@ pub fn chip_of_board(board: &str) -> Option<u16> {
         | "rymcu-bigsmart" | "spotpear-tv" | "cam-lcd-1in83" | "cam-lcd-2in0" | "cam-lcd-3in5"
         | "touch-lcd-1in54" | "touch-lcd-3in5" | "xingzhi-metal" | "es3c28p" | "es3c40p"
         | "aicoders3" | "magiclick-2p5" | "touch-lcd-1in85c" | "sp-box-1in28"
-        | "sensecap-watcher" => Some(CHIP_ESP32S3),
+        | "sensecap-watcher" | "amoled-1in75" | "touch-lcd-3in5b" | "box-lite" => Some(CHIP_ESP32S3),
         _ => None,
     }
 }

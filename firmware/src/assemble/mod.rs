@@ -7,7 +7,7 @@
 //! | --- | --- |
 //! | SoC: heaps, PSRAM, chip ids | `soc_esp32`, `soc_esp32s3` (`board_soc`) |
 //! | lines, power-up | `lines` (`board_lines_on`: PMIC and expander lines; `board_pmic`) |
-//! | power | `power` (`board_backlight`, `board_pmic`), `power_adc` (`board_battery = "adc"`) |
+//! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
 //! | screen | `display_dcs`, `display_qspi`, `display_ssd1681` (`board_display`) |
 //! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`) |
 //! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`, `board_adc`) |
@@ -325,6 +325,8 @@ pub async fn init() -> Board {
         desc::key_pins!(p),
         #[cfg(board_knob = "gpio")]
         [desc::pin!(p, knob_a).into(), desc::pin!(p, knob_b).into()],
+        #[cfg(board_keys = "gpio-ladder")]
+        keys::Ladder::new(desc::periph!(p, adc), desc::pin!(p, ladder)),
         desc::role_line!(lines, led),
         desc::role_line!(lines, latch),
     );
@@ -380,6 +382,8 @@ pub async fn init() -> Board {
         vibration: desc::role_line!(lines, vibration),
         #[cfg(board_backlight = "pwm")]
         backlight: power::backlight_pwm(p.LEDC, desc::pin!(p, screen_backlight)),
+        #[cfg(board_backlight = "panel")]
+        panel: display.brightness(),
     };
 
     #[cfg(board_console = "uart")]

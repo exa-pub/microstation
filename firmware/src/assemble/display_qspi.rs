@@ -6,9 +6,17 @@
 //! and their parameters on one line, the pixels' header (opcode and address) on one line in
 //! front of the first chunk, then every chunk on four lines while CS stays low. A glass that
 //! RDDID tells gets its own table (`desc::PANEL_RDDID`), read at a slow clock first.
+//!
+//! With an AMOLED's brightness (`board_backlight = "panel"`, WRDISBV) the controller sits in a
+//! lock (internal RAM) that a flush holds from its first window to its last pixel: the
+//! station's power code on the other core sends it between two frames. Windows are widened to what the
+//! controller takes from the framebuffer, which always holds the whole picture; the AXS15231B
+//! (no RASET on this bus) gets the rows from 0 down to the lowest dirty one, full width.
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use dcs_qspi::{Cmd, DcsQspi, QspiBus};
+#[cfg(board_backlight = "panel")]
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant};
 use esp_hal::{
     Async,
@@ -105,20 +113,79 @@ pub(super) async fn init(
             .with_frequency(Rate::from_hz(desc::SCREEN_HZ))
             .with_mode(Mode::_0),
     );
-    let mut lcd = Lcd {
-        drv: DcsQspi::new(bus, &CHIP, &PANEL),
-        fb: FrameBuf::new(W, H),
-    };
-    let _ = lcd.drv.init(setup, &mut delay).await;
+    let mut drv = DcsQspi::new(bus, &CHIP, &PANEL);
+    let _ = drv.init(setup, &mut delay).await;
+    let fb = FrameBuf::new(W, H);
     // black before the panel is switched on (an AMOLED shows its RAM at once)
-    lcd.flush_rect(0, 0, W, H).await;
-    let _ = lcd.drv.display_on().await;
-    lcd
+    send(&mut drv, &fb, 0, 0, W, H).await;
+    let _ = drv.display_on().await;
+    Lcd {
+        #[cfg(board_backlight = "panel")]
+        drv: Ctl(crate::mk_static!(Shared, Mutex::new(drv))),
+        #[cfg(not(board_backlight = "panel"))]
+        drv: Ctl(drv),
+        fb,
+    }
+}
+
+/// The controller, locked by a flush or a command between frames.
+#[cfg(board_backlight = "panel")]
+type Shared = Mutex<CriticalSectionRawMutex, DcsQspi<QBus>>;
+
+/// The controller: shared with the power code, or the display's own.
+#[cfg(board_backlight = "panel")]
+struct Ctl(&'static Shared);
+#[cfg(not(board_backlight = "panel"))]
+struct Ctl(DcsQspi<QBus>);
+
+impl Ctl {
+    #[cfg(board_backlight = "panel")]
+    async fn get(
+        &mut self,
+    ) -> embassy_sync::mutex::MutexGuard<'static, CriticalSectionRawMutex, DcsQspi<QBus>> {
+        self.0.lock().await
+    }
+    #[cfg(not(board_backlight = "panel"))]
+    async fn get(&mut self) -> &mut DcsQspi<QBus> {
+        &mut self.0
+    }
 }
 
 pub struct Lcd {
-    drv: DcsQspi<QBus>,
+    drv: Ctl,
     fb: FrameBuf,
+}
+
+/// The panel's own brightness (an AMOLED's WRDISBV, 0..=255): a command between two frames.
+#[cfg(board_backlight = "panel")]
+pub struct Brightness(&'static Shared);
+
+/// WRDISBV's parameter, every value, in flash. The PRO core's app task, which sets the
+/// brightness, runs in PSRAM; esp-hal's SPI DMA puts its descriptors on the caller's stack for a
+/// buffer in RAM, but copies one in flash into its own internal buffer (descriptors included).
+#[cfg(board_backlight = "panel")]
+static LEVELS: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = i as u8;
+        i += 1;
+    }
+    t
+};
+
+#[cfg(board_backlight = "panel")]
+impl Brightness {
+    /// 0..=100 % of the luminance; 0 is dark (the screen off).
+    pub async fn set(&self, percent: u8) {
+        let level = usize::from(percent.min(100)) * 255 / 100;
+        let _ = self
+            .0
+            .lock()
+            .await
+            .command(dcs_qspi::cmd::WRDISBV, &LEVELS[level..=level])
+            .await;
+    }
 }
 
 /// The quad SPI bus: half-duplex transfers, CS a GPIO held low across the pixels' chunks.
@@ -232,32 +299,40 @@ impl Lcd {
         self.fb = fb;
     }
 
-    /// Send a rectangle of the framebuffer, widened to the windows the controller takes.
-    async fn flush_rect(&mut self, x: usize, y: usize, w: usize, h: usize) {
-        let (x, y, w, h) = self.drv.align(x as u16, y as u16, w as u16, h as u16);
-        let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
-        #[cfg(feature = "bringup")]
-        LCD_FB_BYTES.fetch_add(2 * (w * h) as u32, Relaxed);
-        if self
-            .drv
-            .begin_pixels(x as u16, y as u16, w as u16, h as u16)
-            .await
-            .is_err()
-        {
-            return;
-        }
-        if w == W {
-            let _ = self
-                .drv
-                .pixels(&self.fb.rows(0, H)[y * W * 2..(y + h) * W * 2])
-                .await;
-        } else {
-            for row in y..y + h {
-                let _ = self.drv.pixels(self.fb.row(x, row, w)).await;
-            }
-        }
-        let _ = self.drv.end_pixels().await;
+    /// The panel's brightness, for the board's power code.
+    #[cfg(board_backlight = "panel")]
+    pub fn brightness(&self) -> Brightness {
+        Brightness(self.drv.0)
     }
+
+    /// Send a rectangle of the framebuffer (see [`send`]).
+    #[cfg(feature = "bringup")]
+    async fn flush_rect(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        send(&mut *self.drv.get().await, &self.fb, x, y, w, h).await;
+    }
+}
+
+/// Send a rectangle of the framebuffer, widened to the windows the controller takes.
+async fn send(drv: &mut DcsQspi<QBus>, fb: &FrameBuf, x: usize, y: usize, w: usize, h: usize) {
+    let (x, y, w, h) = drv.align(x as u16, y as u16, w as u16, h as u16);
+    let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
+    #[cfg(feature = "bringup")]
+    LCD_FB_BYTES.fetch_add(2 * (w * h) as u32, Relaxed);
+    if drv
+        .begin_pixels(x as u16, y as u16, w as u16, h as u16)
+        .await
+        .is_err()
+    {
+        return;
+    }
+    if w == W {
+        let _ = drv.pixels(&fb.rows(0, H)[y * W * 2..(y + h) * W * 2]).await;
+    } else {
+        for row in y..y + h {
+            let _ = drv.pixels(fb.row(x, row, w)).await;
+        }
+    }
+    let _ = drv.end_pixels().await;
 }
 
 #[cfg(feature = "bringup")]
@@ -284,7 +359,7 @@ impl Lcd {
                 for (d, s) in b.iter_mut().zip(CMD.iter()) {
                     *d = s.load(Relaxed);
                 }
-                let _ = self.drv.command(b[0], &b[1..n.max(1)]).await;
+                let _ = self.drv.get().await.command(b[0], &b[1..n.max(1)]).await;
                 log::info!("lcd: sent command {:02x?}", &b[..n.max(1)]);
             }
             _ => {}
@@ -310,12 +385,23 @@ impl Display for Lcd {
         }
         let t0 = Instant::now();
         let mut px = 0;
-        for r in dirty {
-            let r = r.intersect(&Rect::new(0, 0, W as i32, H as i32));
-            if !r.is_empty() {
-                px += r.area();
-                self.flush_rect(r.x as usize, r.y as usize, r.w as usize, r.h as usize)
-                    .await;
+        #[allow(unused_mut)]
+        let mut drv = self.drv.get().await;
+        let drv = &mut *drv;
+        if CHIP.raset {
+            for r in dirty {
+                let r = r.intersect(&Rect::new(0, 0, W as i32, H as i32));
+                if !r.is_empty() {
+                    px += r.area();
+                    send(drv, &self.fb, r.x as usize, r.y as usize, r.w as usize, r.h as usize).await;
+                }
+            }
+        } else {
+            // bands only: the rows from 0 down to the lowest dirty one, in one band
+            let bottom = dirty.iter().map(|r| r.y + r.h).max().unwrap_or(0).clamp(0, H as i32);
+            if bottom > 0 {
+                px = W as i32 * bottom;
+                send(drv, &self.fb, 0, 0, W, bottom as usize).await;
             }
         }
         let us = t0.elapsed().as_micros() as u32;

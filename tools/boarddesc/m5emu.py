@@ -22,7 +22,8 @@ BUS_KEYS = ["id", "kind", "sda", "scl", "sclk", "mosi", "miso", "mclk", "bclk", 
 PART_KEYS = ["id", "chip", "part", "variant", "hook", "bus", "address", "addresses", "cs", "dc", "busy", "int",
              "reset", "supply", "enable", "backlight", "i2s", "din", "dout", "after", "echo_of", "echo_inputs",
              "channel", "size", "mount"]
-KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input"]
+KEY_KEYS = ["id", "pin", "active", "touch_key", "hook", "encoder", "expander", "input", "ladder", "volts"]
+LADDER_KEYS = ["pin", "idle_v"]
 LINE_KEYS = ["from", "active", "pull", "all"]
 PART_LINES = ["reset", "supply", "enable", "backlight"]
 CHIP_KEYS = ["soc", "package", "module", "flash_mb", "psram_mb", "psram"]
@@ -77,9 +78,12 @@ def subset(w):
             if k in q:
                 q[k] = line(q[k])
         parts.append(q)
+    # (m5emu's voltages are f32s widened: to the millivolt)
+    volts = lambda d, keys: {k: round(d[k], 3) if isinstance(d[k], float) else d[k] for k in keys if k in d}
     out = {"bus": [{k: b[k] for k in BUS_KEYS if k in b} for b in w.get("bus", [])], "part": parts,
            "lines": {n: line(l) for n, l in w.get("lines", {}).items()},
-           "key": [{k: x[k] for k in KEY_KEYS if k in x} for x in w.get("key", [])],
+           "key": [volts(x, KEY_KEYS) for x in w.get("key", [])],
+           "ladder": [volts(x, LADDER_KEYS) for x in w.get("ladder", [])],
            "input": [{"to": i["to"], "from": line(i["from"])} for i in w.get("input", [])]}
     if w.get("battery"):
         out["battery"] = {"pin": w["battery"]["pin"], "ratio": w["battery"]["ratio"]}
@@ -118,7 +122,7 @@ def wiring_toml(w, notes=None):
         return f"  # {n}" if isinstance(n, str) else ""
 
     o = ["[wiring]\n"]
-    for table, key in (("bus", "id"), ("key", "id"), ("input", "to")):
+    for table, key in (("bus", "id"), ("key", "id"), ("ladder", "pin"), ("input", "to")):
         if w.get(table):
             o.append(f"{table} = [\n")
             for x in w[table]:
@@ -306,6 +310,8 @@ def compare(ours, dev):
     for id, a, b in by("key", "id", our_w, theirs_w):
         for k in KEY_KEYS[1:]:
             cmp(f"key.{id}.{k}", a.get(k), b.get(k))
+    for pin, a, b in by("ladder", "pin", our_w, theirs_w):
+        cmp(f"ladder.{pin}.idle_v", a.get("idle_v"), b.get("idle_v"))
     for to, a, b in by("input", "to", our_w, theirs_w):
         cmp_line(f"input.{to}", a["from"], b["from"])
     cmp("battery", our_w.get("battery"), theirs_w.get("battery"))

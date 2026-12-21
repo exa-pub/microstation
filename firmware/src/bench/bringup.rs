@@ -601,6 +601,19 @@ pub async fn exec(line: &str) -> bool {
             }
             _ => log::warn!("callcap on [SECS] | stop | dump"),
         },
+        // `screen full|dim|low|off`: the backlight's level as the UI's dimming sets it, through
+        // the station's backlight job and the board's power (an AMOLED: the panel's WRDISBV)
+        "screen" => {
+            let level = match w.next() {
+                Some("dim") => station::dim::Level::Dim,
+                Some("low") => station::dim::Level::Low,
+                Some("off") => station::dim::Level::Off,
+                _ => station::dim::Level::Full,
+            };
+            SHARED.screen_level.store(level as u8, Relaxed);
+            SHARED.screen_level_changed.signal(());
+            log::info!("bringup: screen {level:?}");
+        }
         // `quiet on|off`: the UI leaves the level meters and its ticks alone (an A/B of what
         // drawing costs the network core through the shared cache)
         "quiet" => {
