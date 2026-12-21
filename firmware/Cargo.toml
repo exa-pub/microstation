@@ -281,6 +281,9 @@ board-p4-lcd-5 = ["chip-esp32p4"]
 board-p4-lcd-7 = ["chip-esp32p4"]
 board-p4-lcd-7b = ["chip-esp32p4"]
 board-p4-lcd-8 = ["chip-esp32p4"]
+# Waveshare ESP32-P4-Nano with the 10.1-DSI-TOUCH-A (ESP32-P4 v3): JD9365 on MIPI-DSI, its power
+# and backlight on the display's microcontroller, ES8311. Emulator-verified only.
+board-p4-nano-10in1a = ["chip-esp32p4"]
 # M5Stack Tab5 with ESP32-P4 v3: ILI9881C on MIPI-DSI, ES8388 + ES7210. Emulator-verified only.
 board-tab5-p4x = ["chip-esp32p4"]
 # M5Stack CoreP4X (ESP32-P4 v3): ST7102 on MIPI-DSI, CST3530, ES8311 + ES7210, M5PM1, M5IOE1.

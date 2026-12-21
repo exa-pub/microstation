@@ -26,7 +26,7 @@ use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal, waitqueue::WakerRegistration,
 };
 
-pub use link::{BUS_ERRORS, run};
+pub use link::{BUS_ERRORS, RESTARTS, run};
 pub use rx::{
     DROPPED as RX_DROPPED, PEAK as RX_PEAK, QUEUE as RX_QUEUE, RxFrame, sta_rx_held, sta_rx_pop,
     sta_rx_register_waker,
@@ -37,6 +37,8 @@ static LINK_UP: AtomicBool = AtomicBool::new(false);
 static LINK_WAKER: Mutex<core::cell::RefCell<WakerRegistration>> =
     Mutex::new(core::cell::RefCell::new(WakerRegistration::new()));
 static STARTED: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+/// The slave's start-up events: one per start of the C6.
+static STARTS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MAC: Mutex<core::cell::Cell<[u8; 6]>> = Mutex::new(core::cell::Cell::new([0; 6]));
 
 pub(crate) fn link_up() -> bool {
@@ -62,6 +64,12 @@ pub async fn started() -> bool {
     let up = STARTED.wait().await;
     STARTED.signal(up);
     up
+}
+
+/// How often the slave has introduced itself: a new value means it started again (and lost
+/// its WiFi set-up).
+pub fn starts() -> u32 {
+    STARTS.load(Acquire)
 }
 
 /// The station's MAC address, once the driver has asked the slave for it.

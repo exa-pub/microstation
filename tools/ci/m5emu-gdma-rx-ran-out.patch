@@ -1,0 +1,101 @@
+diff --git a/crates/core/esp-periph/src/gdma.rs b/crates/core/esp-periph/src/gdma.rs
+--- a/crates/core/esp-periph/src/gdma.rs
++++ b/crates/core/esp-periph/src/gdma.rs
+@@ -25,6 +25,9 @@
+     pub desc: u32, pub eof_desc: u32, pub running: bool,
+     pub buf_pos: u32,         // bytes filled in the current descriptor
+     pub rx_eof_pos: u32,      // peripheral bytes since the last receive EOF
++    /// the channel stopped at the end of its list (the last descriptor's next is null), not by
++    /// STOP or a reset: data that still comes has no descriptor (`in_ran_out_for`)
++    pub ran_out: bool,
+ }
+ impl GdmaInCh { pub fn irq(&self) -> bool { self.int_raw & self.int_ena != 0 } }
+ 
+@@ -63,10 +66,11 @@
+             if o < 0x60 {
+                 let r = &mut self.inp[ch];
+                 match o {
+-                    0x00 => { r.conf0 = v & !1; if v & 1 != 0 { r.running = false; r.desc = 0; r.buf_pos = 0; r.rx_eof_pos = 0; } }   // IN_RST self-clears
++                    0x00 => { r.conf0 = v & !1; if v & 1 != 0 { r.running = false; r.desc = 0; r.buf_pos = 0; r.rx_eof_pos = 0; r.ran_out = false; } }   // IN_RST self-clears
+                     0x04 => r.conf1 = v, 0x10 => r.int_ena = v, 0x14 => r.int_raw &= !v,
+                     0x20 => {
+                         r.link = v & 0x1F_FFFF;
++                        r.ran_out = false;
+                         // START loads the descriptor at INLINK_ADDR. RESTART goes on from the descriptor
+                         // the channel stopped at — after a ring's owner check failed, the one it could not
+                         // fill — and loads INLINK_ADDR only when there is none. ESP-IDF v5.5.2 relies on
+@@ -104,6 +108,13 @@
+     /// An armed receive channel is passive. Each producer added here must also
+     /// provide an active-cadence term or a deadline in the owning SoC scheduler.
+     pub fn in_channel_for(&self, peri: u32) -> Option<usize> { (0..GDMA_CHANNELS).find(|&i| self.inp[i].running && self.inp[i].peri_sel == peri) }
++    /// Data for `peri` arrived while its receive channel stood at the end of its list (a
++    /// stream's ring ran full): IN_DSCR_EMPTY, as the hardware raises it, and true if so.
++    pub fn in_ran_out_for(&mut self, peri: u32) -> bool {
++        let Some(c) = self.inp.iter_mut().find(|c| c.ran_out && !c.running && c.peri_sel == peri) else { return false };
++        c.int_raw |= IN_DSCR_EMPTY;
++        true
++    }
+ }
+ 
+ impl Default for Gdma { fn default() -> Self { Self::new() } }
+@@ -223,7 +234,7 @@
+             self.int_raw |= IN_DONE;
+             if at_eof { self.int_raw |= IN_SUC_EOF; self.eof_desc = d.addr; self.rx_eof_pos = 0; }
+             self.desc = d.next; self.buf_pos = 0;
+-            if self.desc == 0 { self.running = false; }
++            if self.desc == 0 { self.running = false; self.ran_out = true; }
+             if at_eof && pos == data.len() { break; }
+         }
+         pos
+@@ -311,4 +322,21 @@
+         r.push(&mut m, &[9], 0, false);
+         assert_eq!(r.int_raw, IN_DSCR_EMPTY);
+     }
++
++    #[test]
++    fn a_list_filled_to_its_end_reports_the_data_after_it() {
++        // a receive stream's ring ran full: the last descriptor filled exactly, then more data
++        let mut m = Ram(vec![0; 0x1000]);
++        desc(&mut m, 0x100, true, false, 4, 0, 0x400, 0);
++        let mut g = Gdma::new();
++        g.inp[0] = GdmaInCh { peri_sel: 3, ..inp(0x100) };
++        let mut r = g.inp[0];
++        assert_eq!(r.push(&mut m, &[1, 2, 3, 4], 0, false), 4);
++        g.inp[0] = r;
++        assert_eq!((g.inp[0].running, g.inp[0].int_raw & IN_DSCR_EMPTY), (false, 0));
++        assert_eq!(g.in_channel_for(3), None);
++        assert!(g.in_ran_out_for(3), "the next frames find no descriptor");
++        assert_ne!(g.inp[0].int_raw & IN_DSCR_EMPTY, 0);
++        assert!(!g.in_ran_out_for(4));
++    }
+ }
+diff --git a/crates/soc/esp32p4/src/i2s.rs b/crates/soc/esp32p4/src/i2s.rs
+--- a/crates/soc/esp32p4/src/i2s.rs
++++ b/crates/soc/esp32p4/src/i2s.rs
+@@ -53,7 +53,10 @@
+         let frames = self.periph.i2s[port].rx_frames_due(cycles) as usize;
+         if frames == 0 { return; }
+         let (rate, slots, eof) = (self.periph.i2s[port].rx_rate(), self.periph.i2s[port].rx_slots(), self.periph.i2s[port].rx_eof_bytes());
+-        let Some(ch) = self.periph.ahb_dma.inner.gdma.in_channel_for(3 + port as u32) else { return };
++        let Some(ch) = self.periph.ahb_dma.inner.gdma.in_channel_for(3 + port as u32) else {
++            if self.periph.ahb_dma.inner.gdma.in_ran_out_for(3 + port as u32) { self.irq_dirty = true; }
++            return;
++        };
+         let pin = self.pad_for_input(SIG_SD[port]);
+         if pin.is_some() { self.i2s_pins(port, false); }
+         let wire = pin.and_then(|pin| self.board.i2s_input(pin, rate, slots, frames)).unwrap_or_else(|| vec![0; frames * slots as usize]);
+diff --git a/crates/soc/esp32s3/src/bus/dma.rs b/crates/soc/esp32s3/src/bus/dma.rs
+--- a/crates/soc/esp32s3/src/bus/dma.rs
++++ b/crates/soc/esp32s3/src/bus/dma.rs
+@@ -367,7 +367,10 @@
+         let frames = i2s.rx_frames_due(cycles) as usize;
+         if frames == 0 { return; }
+         let (rate, slots, eof) = (i2s.rx_rate(), i2s.rx_slots(), i2s.rx_eof_bytes());
+-        let Some(ch) = self.periph.gdma.in_channel_for(if which == 0 { 3 } else { 4 }) else { return };
++        let Some(ch) = self.periph.gdma.in_channel_for(if which == 0 { 3 } else { 4 }) else {
++            if self.periph.gdma.in_ran_out_for(if which == 0 { 3 } else { 4 }) { self.irq_dirty = true; }
++            return;
++        };
+         let sel = self.periph.gpio.func_in_sel[if which == 0 { 25 } else { 30 }];
+         let pin = (sel & 0x80 != 0).then_some((sel & 0x3f) as u8).filter(|&p| p < 49);
+         if pin.is_some() { self.i2s_pins(which, false); }

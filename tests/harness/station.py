@@ -11,8 +11,13 @@ import http.server, os, re, socket, ssl, struct, subprocess, sys, threading, tim
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import board
 import m5emu_harness
 from m5emu_harness import Emu
+
+# the board's device and console for every emulator of these suites (tests/harness/board.py)
+os.environ.setdefault("STATION_DEVICE", board.DEVICE)
+os.environ.setdefault("STATION_CONSOLE", board.CONSOLE)
 
 HOSTSIM = os.environ.get("HOSTSIM", os.path.join(ROOT, ".target/host/release/hostsim"))
 SONIC_CLI = os.environ.get("SONIC_CLI", os.path.join(ROOT, ".target/host/release/examples/sonic_cli"))
@@ -126,7 +131,7 @@ class Rig:
         self.dir = evidence_dir(name, wipe)
         self.shots = shots
         images = [image or IMAGE] if flash is None else []
-        extra = list(args) + (["--flash", flash] if flash else [])
+        extra = list(args) + board.EMU_ARGS + (["--flash", flash] if flash else [])
         self.emu = Emu(images, port=port, args=extra, log_path=os.path.join(self.dir, "uart0.log"), fast=fast)
         self.log_pos = 0
 

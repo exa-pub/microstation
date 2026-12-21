@@ -127,6 +127,11 @@ impl Power for BoardPower {
                         .await
                         .is_ok()
                 }
+                #[cfg(board_lines_on = "waveshare_dsi_mcu")]
+                super::lines::At::WsDsiMcuPwm(addr) => {
+                    let reg = super::lines::WS_DSI_MCU_PWM;
+                    super::lines::ws_dsi_mcu_write(&mut Locked(&mut *i2c), addr, reg, duty).await
+                }
                 _ => false,
             };
         }

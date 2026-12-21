@@ -5,17 +5,20 @@ slave on SDIO, against tools/fakegrok, once per C6 image given:
 1. the C6 comes up: its start-up handshake, its RPC (version, WiFi, station mode, MAC);
 2. WiFi from the console (`join`: the board has no audio for the setup by sound yet), an
    address by DHCP, the clock by plain HTTP;
-3. sign-in: the code's URL logged, the login approved on the backend, the station signed in
-   and registered as a computer (TLS through MbedTLS and the station's record layer);
+3. sign-in: the code's URL logged, the login approved on the backend, the skill's question
+   declined on the screen, the station signed in and registered as a computer (TLS through MbedTLS and the station's record layer);
 4. the bot's commands on the station (`echo`, a file written and read back);
-5. a chat: a bot's message reaches the station.
+5. a chat: a bot's message reaches the station;
+6. the C6 restarts on its own (m5emu's co-processor reset): the station finds the card lost,
+   starts the C6 again, sets up its WiFi, reconnects, and the bot's commands work again.
 
     python3 tests/cloud_p4.py C6_IMAGE...             # build the image, then run each
     python3 tests/cloud_p4.py --no-build C6_IMAGE...  # the image built last time
 
 C6 images: m5emu's co-processor firmware (its `firmware.toml` files: 1.4.7, 2.3.2, 2.12.3,
-2.13.1, 3.0.10). Needs fakegrok (`tests/run.sh cloud` builds it), m5emu with
-tools/ci/m5emu-p4-rng.patch and the RISC-V GCC (CONTRIBUTING.md). Real time (the network is
+2.13.1, 3.0.10). Needs fakegrok (`tests/run.sh cloud` builds it), m5emu with tools/ci's patches
+(`m5emu.sh`: the P4's RNG, the co-processor's reset) and the RISC-V GCC (CONTRIBUTING.md). hostsim reads the screen
+($HOSTSIM, `tests/run.sh` builds it). Real time (the network is
 the host's): about two minutes per image. Evidence: tests/evidence/cloud_p4/<image>/.
 """
 import json, os, re, subprocess, sys, time
@@ -42,6 +45,7 @@ AP_SSID, AP_PASSWORD = "M5EMU", "m5emu-wifi"   # m5emu's test access point
 # the end of a log line (after the colour reset): a value captured in front of it is complete
 EOL = r"(?:\x1b\[[0-9;]*m)*\r?\n"
 C6_LINE = re.compile(rb"\[uart0\][^\n]*\n")
+HOSTSIM = os.environ.get("HOSTSIM", os.path.join(ROOT, ".target", "host", "release", "hostsim"))
 
 
 def build():
@@ -102,6 +106,19 @@ def run(c6, errs, notes):
         def text(m, k):
             return plain(m.group(k))
 
+        def tap_text(label, timeout=120):
+            peek, end = os.path.join(d, ".peek.png"), time.time() + timeout
+            while True:
+                emu.screenshot_png(peek)
+                hit = subprocess.run([HOSTSIM, "find-text", peek, label], capture_output=True, text=True).stdout.split()
+                if len(hit) >= 4:
+                    x, y, w, h = map(int, hit[:4])
+                    emu.tap(x + w // 2, y + h // 2)
+                    return
+                if time.time() > end:
+                    raise Failure(f"{name}: {label!r} not on the screen in {timeout} s")
+                time.sleep(0.5)
+
         try:
             m = wait(r"esphost: (slave chip .*?)" + EOL)
             notes.append(f"{name}: {text(m, 1)}")
@@ -120,6 +137,11 @@ def run(c6, errs, notes):
                 raise Failure(f"{name}: the backend's pending logins {pending} do not match {url}")
             fake.approve(pending[0]["short_code"])
             wait(r"cloud: signed in", timeout=240)
+            signed = pos
+            wait(r"ui: route Skill", timeout=120)
+            tap_text("Not now")
+            wait(r"skill: declined", timeout=120)
+            pos = signed                                # (online before or after the answer)
             wait(r"cloud: online as a computer", timeout=240)
             fake.wait_online()
             fake.approved = True
@@ -134,6 +156,17 @@ def run(c6, errs, notes):
             fake.ctl("say", "bot_home", "The door is open", check=True)
             m = wait(r"(chat: new message from bot \S+)" + EOL, timeout=120)
             notes.append(f"{name}: {text(m, 1)}")
+            # the C6 restarts on its own: the station notices, starts it again and reconnects
+            t1 = emu.emu_time()
+            emu.command(t="coprocessor", action="reset")
+            wait(r"esphost: the card[^\n]*the co-processor restarted", timeout=180)
+            wait(r"wifi: the co-processor restarted: setting it up again", timeout=180)
+            m = wait(r'wifi: connected ssid="M5EMU" ip=([\d.]+)', timeout=240)
+            wait(r"cloud: online as a computer", timeout=240)
+            notes.append(f"{name}: after the C6's reset, online again in {emu.emu_time() - t1:.1f} emulated s")
+            out = fake.ok("echo after the restart")
+            if out.strip() != "after the restart":
+                errs.append(f"{name}: echo after the C6's restart: {out!r}")
             emu.serial("mem")
             time.sleep(2)
         finally:

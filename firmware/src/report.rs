@@ -56,15 +56,16 @@ pub fn heartbeat(stack_lo: usize, stack_hi: usize, core1_lo: usize) {
         tcp.s.rtos,
     );
     // (the ESP32-C6 behind ESP-Hosted: frames it sent that found no room here; frames the
-    // stack sent that found no slot; transfers on the SDIO bus that failed)
+    // stack sent that found no slot; transfers on the SDIO bus that failed; restarts of the C6)
     #[cfg(feature = "wifi-hosted")]
     log::info!(
-        "RADIO {} received frames dropped at a full queue (of {}; most alive at a time: {}), sender told to wait {} times, {} SDIO errors; TCP {} segments in, {} dropped for a full park, {} kept and {} dropped after a gap, {} copied to PSRAM ({} behind a full park; most alive {}), {} sent again by the peer; {} retransmitted ({} timeouts)",
+        "RADIO {} received frames dropped at a full queue (of {}; most alive at a time: {}), sender told to wait {} times, {} SDIO errors, {} C6 restarts; TCP {} segments in, {} dropped for a full park, {} kept and {} dropped after a gap, {} copied to PSRAM ({} behind a full park; most alive {}), {} sent again by the peer; {} retransmitted ({} timeouts)",
         esphost::RX_DROPPED.load(core::sync::atomic::Ordering::Relaxed),
         esphost::RX_QUEUE,
         esphost::RX_PEAK.load(core::sync::atomic::Ordering::Relaxed),
         esphost::TX_FULL.load(core::sync::atomic::Ordering::Relaxed),
         esphost::BUS_ERRORS.load(core::sync::atomic::Ordering::Relaxed),
+        esphost::RESTARTS.load(core::sync::atomic::Ordering::Relaxed),
         tcp.s.segs_in,
         tcp.s.overflow_dropped,
         tcp.s.ooo_kept,

@@ -106,6 +106,10 @@ class Emu:
         cmd = [M5EMU, "--device", device, "--port", str(self.port), *(["--fast"] if fast else []), *args, *images]
         self.cmd = cmd
         self.uart = bytearray()          # the firmware's UART0 output (the emulator's stdout)
+        # a co-processor's console lines ("[uart0] ..." on m5emu's stdout) come whole, in the
+        # middle of the main chip's: kept in the log file, left out of `uart`
+        self._coproc = "--coprocessor" in args
+        self._pend = b""
         self.emu_log = []                # the emulator's own "[emu] ..." lines (its stderr)
         self.ws_serial = bytearray()     # UART0 as delivered over the WebSocket
         self.frames = 0                  # display frames seen on the WebSocket
@@ -132,7 +136,24 @@ class Emu:
             d = self.proc.stdout.read1(65536)
             if not d: break
             if self.log_file: self.log_file.write(d); self.log_file.flush()
+            if self._coproc: d = self._main_chip(d)
             with self.lock: self.uart += d; self.lock.notify_all()
+
+    def _main_chip(self, d):
+        """`d` without the co-processor's lines; a line not yet complete waits for the rest."""
+        buf, out, tag = self._pend + d, b"", b"[uart0]"
+        while True:
+            i = buf.find(tag)
+            if i < 0:
+                # (the end may be the start of a tag)
+                keep = next((k for k in range(len(tag) - 1, 0, -1) if buf.endswith(tag[:k])), 0)
+                out, self._pend = out + buf[:len(buf) - keep], buf[len(buf) - keep:]
+                return out
+            end = buf.find(b"\n", i)
+            if end < 0:
+                out, self._pend = out + buf[:i], buf[i:]
+                return out
+            out, buf = out + buf[:i], buf[end + 1:]
 
     def _pump_err(self):
         for line in self.proc.stderr:

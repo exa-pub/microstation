@@ -127,6 +127,7 @@ fn every_board_reads_and_writes_out() {
             "p4-lcd-7",
             "p4-lcd-7b",
             "p4-lcd-8",
+            "p4-nano-10in1a",
             "qebabe-xiaoche",
             "respeaker-lite",
             "respeaker-xvf",

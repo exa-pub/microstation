@@ -26,8 +26,7 @@ bus = [
   { id = "dsi", kind = "dsi" },
   { id = "i2s", kind = "i2s", mclk = 2, bclk = 6, ws = 4, dout = 3, din = 5 },
   { id = "sd", kind = "sdmmc", clk = 10, cmd = 7, data = [8, 255, 255, 50] },
-  # the ESP32-C6's SDIO on pins 43..48 (m5emu's description; the order of the six a guess: only
-  # hardware tells)
+  # the ESP32-C6's SDIO (xiaozhi's `config.json`: `CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_*_SLOT_1`)
   { id = "wifi", kind = "sdmmc", clk = 43, cmd = 44, data = [45, 46, 47, 48] },
 ]
 key = [
