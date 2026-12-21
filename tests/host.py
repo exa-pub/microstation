@@ -26,7 +26,8 @@ LEAN = {"CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE
 
 # path -> cargo test arguments
 CRATES = {
-    "ui/touch-rect": [], "ui/epaper": [], "ui/compact": [], "ui/round": [],
+    "ui/touch-rect": [], "ui/epaper": [], "ui/compact": [], "ui/round": [], "ui/oled": [],
+    "ui/headless": [],
     "crates/uifocus": ["--features", "scenes"],
     "crates/apprt": [], "crates/appsvc": [], "crates/audiokit": [], "crates/callaudio": [],
     "drivers/audio/aw87559": [], "drivers/audio/aw88298": [],

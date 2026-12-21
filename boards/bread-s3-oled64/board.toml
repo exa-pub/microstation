@@ -1,0 +1,102 @@
+# Bread Compact ESP32-S3 with the 0.96" 128×64 SSD1306 on I2C, an INMP441 and a MAX98357A, BOOT and
+# the volume keys. Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `bread-compact-s3-128x64` (xiaozhi's `bread-compact-wifi`). Emulator-verified only.
+
+[board]
+vendor = "DIY"
+verified = "emulator"
+title = "Bread Compact ESP32-S3 (0.96\" OLED)"
+m5emu = "bread-compact-s3-128x64"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+module = "ESP32-S3-WROOM-1-N16R8"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "i2s_mic", kind = "i2s", bclk = 5, ws = 4, din = 6 },
+  { id = "i2s_spk", kind = "i2s", bclk = 15, ws = 16, dout = 7 },
+  { id = "i2c", kind = "i2c", sda = 41, scl = 42 },
+  { id = "modem", kind = "uart", tx = 12, rx = 11 },
+]
+key = [
+  { id = "boot", pin = 0 },
+  { id = "touch", pin = 47 },
+  { id = "vol+", pin = 40 },
+  { id = "vol-", pin = 39 },
+]
+strip = [
+  { id = "led", pin = 48, leds = 1 },
+]
+
+[[wiring.part]]
+id = "amp"
+chip = "max98357a"
+i2s = "i2s_spk"
+dout = 7
+
+[[wiring.part]]
+id = "mic"
+chip = "inmp441"
+i2s = "i2s_mic"
+din = 6
+
+[[wiring.part]]
+id = "oled"
+chip = "ssd1306"
+bus = "i2c"
+address = 0x3c
+
+[[wiring.part]]
+id = "4g"
+chip = "ml307"
+bus = "modem"
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "bread-s3-oled64"
+name = "Bread Compact ESP32-S3 OLED 128x64"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+i2c = { khz = 400 }
+i2s_mic = { port = 0 }
+i2s_spk = { port = 1 }
+
+# xiaozhi's modules need both mirrors (DISPLAY_MIRROR_X/Y).
+[station.screen]
+part = "oled"
+pixels = [128, 64]
+color = "mono"
+refresh = "fast"
+mirror_x = true
+mirror_y = true
+
+# BOOT, then the volume keys: next, select, back. The touch key is not read.
+[station.input]
+keys = ["boot", "vol+", "vol-"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# Bread Compact LCD's levels (the same microphone and amplifier), not measured.
+[station.codec]
+rate = 24000
+mic_adc_db = 24
+mic_adc_loud_db = 6
+mic_settle_ms = 100

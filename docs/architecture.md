@@ -13,7 +13,7 @@ From the bottom up; a crate depends only on crates in rows above its own.
 | Chip drivers | `drivers/<function>/<chip>`: one crate per chip family, over `embedded-hal`, no board knowledge |
 | Protocols and engines | `nettcp`, `tlsrec`, `chachapoly`, `audiokit`, `wakeword`, `sonic`, `grokpb`, `grokclient`, `grokvoice`, `callaudio` (a call's audio from the microphone to the session), `vfs`, `shell`, `apprt`, `fwupdate`, `tracehook` |
 | UI contract and toolkit | `uikit` (drawing, shared components), `uimodel` (routes, models, actions, `Frontend`), `uifocus` (the state machine and widgets of the focus-driven profiles) |
-| UI profiles | `ui/touch-rect`, `ui/epaper`, `ui/compact`, `ui/round`: screens for a class of screen and input |
+| UI profiles | `ui/touch-rect`, `ui/epaper`, `ui/compact`, `ui/round`, `ui/oled`, `ui/headless`: screens for a class of screen and input |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |
 | Product core | `station`: the tasks, the flows, the `platform` traits, the `BoardCaps` type; wires the rows above but the UI profiles |
 | Boards | `boards/<id>/board.toml` (data), `quirks.rs` where data cannot say it |

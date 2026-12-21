@@ -21,7 +21,7 @@ use uimodel::{Keys, ScreenDesc};
 
 pub use data::{Call, Chat, Data, Dict, Levels};
 pub use input::{Intent, Want};
-pub use nav::{CALL_TICK_MS, ENDED_MS, TOAST_MS};
+pub use nav::{CALL_TICK_MS, ENDED_MS, TALK_MAX_MS, TALK_MIN_HOLD_MS, TOAST_MS};
 pub use screen::{Anchor, Ask, Chat as ChatAt, Screen};
 pub use transcript::{Paged, Style, Transcript};
 

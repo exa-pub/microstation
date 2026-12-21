@@ -3444,6 +3444,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 
 [[package]]
+name = "ssd1306"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "ssd16xx"
 version = "0.1.0"
 dependencies = [
@@ -3572,6 +3580,7 @@ dependencies = [
  "sequential-storage",
  "sonic",
  "spd2010",
+ "ssd1306",
  "ssd16xx",
  "st77922",
  "static_cell",
@@ -3585,10 +3594,13 @@ dependencies = [
  "tt21100",
  "ui-compact",
  "ui-epaper",
+ "ui-headless",
+ "ui-oled",
  "ui-round",
  "ui-touch-rect",
  "uikit",
  "uimodel",
+ "ws2812",
 ]
 
 [[package]]
@@ -3960,6 +3972,25 @@ name = "ui-epaper"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics-core",
+ "uikit",
+ "uimodel",
+]
+
+[[package]]
+name = "ui-headless"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics-core",
+ "uifocus",
+ "uimodel",
+]
+
+[[package]]
+name = "ui-oled"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics-core",
+ "uifocus",
  "uikit",
  "uimodel",
 ]
@@ -4422,6 +4453,10 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "ws2812"
+version = "0.1.0"
 
 [[package]]
 name = "x25519-dalek"

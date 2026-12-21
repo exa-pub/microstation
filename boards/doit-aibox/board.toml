@@ -1,0 +1,82 @@
+# DOIT S3 AIBox: no screen, a plain LED, three keys, a PDM microphone and an I2S amplifier.
+# Format: docs/decisions/board-descriptor.md.
+# Sources: m5emu's `doit-s3-aibox` (`m5emu --wiring doit-s3-aibox`; xiaozhi's `doit-s3-aibox`).
+# Emulator-verified only.
+
+[board]
+vendor = "DOIT"
+verified = "emulator"
+title = "DOIT S3 AIBox"
+m5emu = "doit-s3-aibox"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3"
+flash_mb = 16
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "pdm", kind = "i2s", ws = 41, din = 42 },
+  { id = "i2s_spk", kind = "i2s", bclk = 17, ws = 16, dout = 18 },
+]
+key = [
+  { id = "talk", pin = 10 },
+  { id = "vol+", pin = 15 },
+  { id = "vol-", pin = 9 },
+]
+
+[wiring.lines]
+led = { from = "gpio45", active = "low", pull = "high" }
+
+[[wiring.part]]
+id = "amp"
+chip = "i2s_amp"
+i2s = "i2s_spk"
+dout = 18
+
+[[wiring.part]]
+id = "mic"
+chip = "pdm_mic"
+i2s = "pdm"
+din = 42
+
+# ============================================================================================
+# MicroStation: its choices for this board (docs/decisions/board-descriptor.md)
+
+[station]
+id = "doit-aibox"
+name = "DOIT S3 AIBox"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+pdm = { port = 0 }                                      # PDM input only on I2S0
+i2s_spk = { port = 1 }
+
+# No screen: the LED is the status light.
+[station.light]
+line = "led"
+
+# The talk key; the volume keys are not read yet.
+[station.input]
+keys = ["talk"]
+
+# No reference: calls take turns.
+[station.audio]
+mic = "mic"
+speaker = "amp"
+duplex = "full"
+echo_ref = "software-only"
+
+# T-Circle-S3's PDM levels, not measured on this board.
+[station.codec]
+rate = 24000
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 40

@@ -8,6 +8,7 @@
 mod crash;
 pub mod screen;
 
+#[cfg_attr(board_display = "light", allow(unused_imports))] // (a light draws no crash screen)
 pub use crash::draw_crash_text;
 
 use alloc::{boxed::Box, vec};
@@ -87,6 +88,7 @@ impl FrameBuf {
     }
     /// Whole rows `y0..y1`, in wire order.
     #[inline]
+    #[cfg_attr(any(board_display = "light", board_display = "ssd1306"), allow(dead_code))]
     pub fn rows(&self, y0: usize, y1: usize) -> &[u8] {
         &self.buf()[y0 * self.w * 2..y1 * self.w * 2]
     }
