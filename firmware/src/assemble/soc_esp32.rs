@@ -1,4 +1,4 @@
-//! The ESP32: heaps, PSRAM in two halves (one per CPU's cache), the ids of its images.
+//! The ESP32: heaps, PSRAM in two halves (one per CPU's cache), the slot it runs from.
 use esp_hal::{
     peripherals::PSRAM,
     psram::{Psram, PsramConfig, PsramVaddrMode},
@@ -6,11 +6,18 @@ use esp_hal::{
 
 use crate::mem;
 
-/// The chip id in the header of an application image.
-pub const CHIP_ID: u16 = fwupdate::image::CHIP_ESP32;
 /// Entry 0 of the flash MMU table (`DPORT_PRO_FLASH_MMU_TABLE`): the flash page the first
 /// mapped page of the running image comes from, i.e. which slot it was started from.
-pub const MMU_TABLE: usize = 0x3FF1_0000;
+const MMU_TABLE: usize = 0x3FF1_0000;
+
+/// The flash offset of the page the bootloader mapped first: where the running image starts,
+/// i.e. which slot it was started from.
+#[inline(always)]
+pub fn image_page() -> u32 {
+    // SAFETY: a read of a memory-mapped register that the bootloader has set up
+    unsafe { ((MMU_TABLE as *const u32).read_volatile() & 0xff) << 16 }
+}
+
 /// The debug console's receiver.
 pub type ConsoleRx = esp_hal::uart::UartRx<'static, esp_hal::Async>;
 

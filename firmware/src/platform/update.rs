@@ -49,10 +49,8 @@ pub fn boot_check() -> Option<Boot> {
     // SAFETY: nothing else uses the flash yet
     let mut flash = SafeFlash::new(unsafe { esp_hal::peripherals::FLASH::steal() });
     let layout = Layout::from_partition_table(&mut flash).ok()?;
-    // MMU entry 0 = the flash page (64 KiB) the first mapped page of this image comes from
-    // SAFETY: a read of a memory-mapped register that the bootloader has set up
-    let paddr = unsafe { ((assemble::MMU_TABLE as *const u32).read_volatile() & 0xff) << 16 };
-    let slot = layout.slot_of_address(paddr)?;
+    // the flash page (64 KiB) the bootloader mapped this image from
+    let slot = layout.slot_of_address(assemble::image_page())?;
     let report = match fwupdate::boot_check(&mut flash, &layout, slot) {
         // the entry is deselected: the bootloader starts the previous image
         Ok(BootReport::RollBackNow { .. }) => esp_hal::system::software_reset(),

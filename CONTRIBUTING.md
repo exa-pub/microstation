@@ -9,7 +9,8 @@ Start with [docs/architecture.md](docs/architecture.md) and
 ## Toolchain
 
 - **Xtensa Rust** via [espup](https://github.com/esp-rs/espup); `. ~/export-esp.sh` before
-  building firmware. `firmware/rust-toolchain.toml` pins rustc 1.97
+  building firmware. The P4 also needs Espressif's RISC-V GCC (`riscv32-esp-elf`, the
+  crosstool-NG release pinned in `.github/actions/esp`) on the `PATH`: MbedTLS's C. `firmware/rust-toolchain.toml` pins rustc 1.97
   ([why](docs/decisions/esp-hal-pinned.md)).
 - **espflash** 4.x; **cmake** and **ninja** (MbedTLS is built from source).
 - **Stable Rust** for host crates and tools, **python3** for tests, **node** for `web/wifi` and `web/flash` (whose tests also need Chrome or Chromium).

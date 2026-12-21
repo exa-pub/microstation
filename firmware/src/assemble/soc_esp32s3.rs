@@ -1,5 +1,5 @@
 //! The ESP32-S3: heaps, octal PSRAM in one mapping, the console (USB-Serial-JTAG or UART0), the
-//! ids of its images.
+//! slot it runs from.
 use esp_hal::{
     peripherals::PSRAM,
     psram::{Psram, PsramConfig, PsramMode, SpiRamFreq},
@@ -7,11 +7,18 @@ use esp_hal::{
 
 use crate::mem;
 
-/// The chip id in the header of an application image.
-pub const CHIP_ID: u16 = fwupdate::image::CHIP_ESP32S3;
 /// Entry 0 of the flash MMU table (`DR_REG_MMU_TABLE`; one table for instruction and data
 /// space on the S3): the flash page the first mapped page of the running image comes from.
-pub const MMU_TABLE: usize = 0x600C_5000;
+const MMU_TABLE: usize = 0x600C_5000;
+
+/// The flash offset of the page the bootloader mapped first: where the running image starts,
+/// i.e. which slot it was started from.
+#[inline(always)]
+pub fn image_page() -> u32 {
+    // SAFETY: a read of a memory-mapped register that the bootloader has set up
+    unsafe { ((MMU_TABLE as *const u32).read_volatile() & 0xff) << 16 }
+}
+
 /// The debug console's receiver.
 #[cfg(board_console = "usb-serial-jtag")]
 pub type ConsoleRx = esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>;

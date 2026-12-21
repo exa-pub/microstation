@@ -136,14 +136,19 @@ impl Display for NoDisplay {
     async fn flush(&mut self, _dirty: &[Rect]) {}
 }
 
-/// The UI without a screen: the route the station asked for, nothing drawn.
+/// The UI without a screen: the route the station asked for, nothing drawn. Its one empty
+/// frame tells the station that the UI runs (a firmware on trial needs that to be confirmed).
 pub struct LogUi {
     route: Route,
+    drawn: bool,
 }
 
 impl Frontend for LogUi {
     fn new(_screen: &ScreenDesc) -> Self {
-        Self { route: Route::Boot }
+        Self {
+            route: Route::Boot,
+            drawn: false,
+        }
     }
     fn handle_at(&mut self, _now_ms: u32, ev: Event) -> Option<Action> {
         if let Event::Go(route) = ev {
@@ -155,9 +160,10 @@ impl Frontend for LogUi {
         None
     }
     fn needs_render(&self) -> bool {
-        false
+        !self.drawn
     }
     fn render<D: DrawTarget<Color = Rgb565, Error = Infallible>>(&mut self, _fb: &mut D) -> Dirty {
+        self.drawn = true;
         Dirty::new(Rect::EMPTY)
     }
     fn tick_interval_ms(&self) -> Option<u32> {

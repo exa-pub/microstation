@@ -25,7 +25,7 @@ usage:
       --force-version    pack although --version differs from the image's own (tests only)
       --min-from X.Y.Z   the package may only be installed over this version or newer
       --build TEXT       build tag shown to the user (default: the version; 32 characters)
-      --chip SOC         the board's chip: esp32 | esp32s3 (its descriptor's [chip] soc) | 0xNNNN;
+      --chip SOC         the board's chip: esp32 | esp32s3 | esp32p4 (its descriptor's [chip] soc) | 0xNNNN;
                          the image must be for it
       --allow-invalid-image   pack an image that fails validation (for tests only)
       -o FILE            output (default: BOARD-VERSION.gbfw in the current directory)
@@ -146,13 +146,14 @@ fn chip_arg(text: &str) -> Result<u16, Fail> {
         return Ok(id);
     }
     u16::from_str_radix(text.trim_start_matches("0x"), 16)
-        .or_else(|_| fail("--chip: esp32, esp32s3 or 0xNNNN"))
+        .or_else(|_| fail("--chip: esp32, esp32s3, esp32p4 or 0xNNNN"))
 }
 
 fn chip_name(id: u16) -> String {
     match id {
         image::CHIP_ESP32 => "ESP32".into(),
         image::CHIP_ESP32S3 => "ESP32-S3".into(),
+        image::CHIP_ESP32P4 => "ESP32-P4".into(),
         other => format!("chip {other:#06x}"),
     }
 }

@@ -1,5 +1,6 @@
 # The firmware toolchain at its pins: espup's `esp` Rust toolchain (GCC and LLVM for Xtensa;
-# the P4's RISC-V target builds with its LLVM and rust-lld) from the cache or installed, and
+# the P4's RISC-V target builds with its LLVM and rust-lld) and Espressif's RISC-V GCC for
+# MbedTLS's C on the P4 (espup brings it only for std targets), from the cache or installed;
 # espflash. A promote refuses a candidate whose copy of this file differs (ci.yml, `version`).
 name: ESP toolchain
 description: The esp Rust toolchain and espflash, pinned
@@ -21,6 +22,8 @@ runs:
           echo "ESPUP_VERSION=v0.19.0"
           echo "ESPUP_SHA256=f31411c64dffff4da0f0e23c432b9a5fda48942ff8695b8b21009ceb7007bcc0"
           echo "ESP_TOOLCHAIN=1.97.0.0"
+          echo "RISCV_GCC=esp-16.1.0_20260609"
+          echo "RISCV_GCC_SHA256=0b029ab31ebc7f74e2c4779077251b21a22cd620669dc4c82e7adc478d403a8d"
           echo "ESPFLASH_VERSION=v4.7.0"
           echo "ESPFLASH_SHA256=8ab3bafeb212ccb1d7a9c422936b9bc86f8b00fe2731053ed8ab875c8d2f0c4d"
         } | tee -a "$GITHUB_ENV" | sed -n 's/^ESP_TOOLCHAIN=/toolchain=/p' >>"$GITHUB_OUTPUT"
@@ -31,7 +34,7 @@ runs:
         path: |
           ~/.rustup/toolchains/esp
           ~/export-esp.sh
-        key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}
+        key: esp-${{ runner.os }}-${{ env.ESPUP_VERSION }}-${{ env.ESP_TOOLCHAIN }}-${{ env.RISCV_GCC }}
 
     - name: espup
       if: steps.esp.outputs.cache-hit != 'true'
@@ -45,6 +48,17 @@ runs:
         echo "$ESPUP_SHA256  $RUNNER_TEMP/espup" | sha256sum -c -
         chmod +x "$RUNNER_TEMP/espup"
         "$RUNNER_TEMP/espup" install --targets esp32,esp32s3 --toolchain-version "$ESP_TOOLCHAIN"
+        # the RISC-V GCC beside espup's Xtensa one, on the PATH of export-esp.sh
+        dir="$HOME/.rustup/toolchains/esp/riscv32-esp-elf/$RISCV_GCC"
+        tarball="riscv32-esp-elf-${RISCV_GCC#esp-}-x86_64-linux-gnu.tar.xz"
+        curl -fsSL -o "$RUNNER_TEMP/$tarball" \
+          "https://github.com/espressif/crosstool-NG/releases/download/$RISCV_GCC/$tarball"
+        echo "$RISCV_GCC_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+        mkdir -p "$dir"
+        tar -xJf "$RUNNER_TEMP/$tarball" -C "$dir"
+        echo "export PATH=\"$dir/riscv32-esp-elf/bin:\$PATH\"" >>"$HOME/export-esp.sh"
+        . "$HOME/export-esp.sh"
+        riscv32-esp-elf-gcc --version | head -1
 
     - name: espflash
       shell: bash

@@ -16,9 +16,10 @@ Uses `netrun`, the vendored crates, the drivers and the portable crates.
 `#[cfg(feature = "bringup")]`, and uses nothing above `mem`.
 
 **A chip without the station's radio** (the ESP32-P4, whose WiFi is a co-processor) builds
-`station-bare` (`src/bare/`, feature `bare`): SoC, heaps, both cores, the settings store and the
-station's core offline, reusing `mem` and `platform` by path. It is the first image on a new
-chip and never ships.
+`station-bare` (`src/bare/`, feature `bare`): the station's core offline with the station
+binary's SoC parts (`mem`, `platform`, the console, the panic handler, the watchdog, by path),
+and its TLS measured and proven on the console (`src/bare/crypto.rs`). It is the first image on
+a new chip and never ships ([esp32p4.md](../docs/decisions/esp32p4.md)).
 
 **No module cycles** below `main` and `bench`: `assemble` uses `fb`, `mem`, `probe` and
 `mk_static!`; `platform`, `net` and the panic handler may use it, never the other way round.

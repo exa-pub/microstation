@@ -301,13 +301,13 @@ soc-esp32s3 = [
     "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
     "blob-rx", "radio",
 ]
-# ESP32-P4: no radio of its own; the log on UART0; esp-backtrace's panic handler. The bring-up
-# image (`bare`).
+# ESP32-P4: no radio of its own; the log on UART0. The bring-up image (`bare`), with MbedTLS and
+# the WiFi setup's X25519 for its TLS measurements (src/bare/crypto.rs).
 chip-esp32p4 = [
     "esp-hal/esp32p4", "esp-rtos/esp32p4", "esp-alloc/esp32p4",
     "esp-bootloader-esp-idf/esp32p4", "esp-println/esp32p4", "esp-println/uart", "esp-backtrace/esp32p4",
-    "esp-backtrace/panic-handler", "esp-storage/esp32p4",
-    "bare",
+    "esp-storage/esp32p4",
+    "bare", "dep:mbedtls-rs", "dep:sonic",
 ]
 # The station's binary (`station-fw`): the radio driver, our network on it, MbedTLS.
 radio = ["dep:esp-radio", "dep:netrun", "dep:mbedtls-rs", "esp-rtos/esp-radio"]
@@ -491,6 +491,13 @@ embedded-hal-async = "1.0"
 sequential-storage = "8.0"
 
 allocator-api2 = { version = "0.3", default-features = false, features = ["alloc"] }
+
+# On RISC-V (the P4) MbedTLS's C is built by Espressif's RISC-V GCC (`riscv32-esp-elf-gcc`,
+# CONTRIBUTING.md), not by a `riscv32-unknown-elf-gcc`.
+[target.'cfg(target_arch = "riscv32")'.dependencies]
+mbedtls-rs = { version = "0.4.0", default-features = false, optional = true, features = ["force-esp-riscv-gcc"] }
+# ... and links no newlib: the two string functions MbedTLS takes from the C library
+tinyrlibc = { version = "0.5", default-features = false, features = ["memchr", "strchr", "strstr"] }
 
 # The wasm runtime with what the station never uses compiled out (vendor/README.md):
 # wasmparser without the WebAssembly proposals that `crates/apprt` does not enable, wasmi with

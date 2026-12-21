@@ -24,6 +24,7 @@ when it changes, the record is rewritten.
 | [audio-engine.md](audio-engine.md) | one I2S engine for every S3 audio wiring: codecs, ADCs, I2S and PDM microphones, I2S amplifiers |
 | [ui-profiles.md](ui-profiles.md) | four UI profiles by screen and input; compact and round share one focus state machine |
 | [ci-boards.md](ci-boards.md) | CI builds boards in shards on a cached dependency build; release files only for boards verified on hardware |
+| [esp32p4.md](esp32p4.md) | the P4 (v3 only) runs the station's SoC parts offline; MbedTLS by the RISC-V GCC, portable crypto |
 | [image-size.md](image-size.md) | opt-levels, IRAM placement, flash limits |
 | [wasm-runtime.md](wasm-runtime.md) | apps run in wasmi, interpreted, validated on the device |
 | [wake-word-training-data.md](wake-word-training-data.md) | the wake word's training data and its licences |

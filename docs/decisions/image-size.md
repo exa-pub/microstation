@@ -27,4 +27,5 @@
 
 - ESP32 code: at most 3,342,304 B of instruction flash (`irom_seg` up to 0x40400000: all the
   flash MMU maps for instructions, [vendored-crates.md](vendored-crates.md)).
+- ESP32-P4: 4 MB of code and read-only data together (esp-hal's `memory.x`).
 - An image must fit its OTA slot (4 MB Core2, 3.6 MB Waveshare). `./size.sh` checks both.

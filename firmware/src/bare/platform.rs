@@ -9,8 +9,5 @@ pub mod input;
 pub mod kv;
 #[path = "../platform/sys.rs"]
 pub mod sys;
-
-/// What `sys` takes from the updater (this image cannot update itself).
-pub mod update {
-    pub const FW_VERSION_TEXT: &str = env!("STATION_FW_VERSION");
-}
+#[path = "../platform/update.rs"]
+pub mod update;

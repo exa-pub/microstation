@@ -11,6 +11,10 @@ runner = "espflash flash --monitor --chip esp32p4 --flash-size 16mb --partition-
 rustflags = [
     "-Zlocation-detail=none",
     "--cfg", "sha2_backend_soft=\"compact\"",
+    # the panic handler's backtrace walks the frame pointers (esp-backtrace on RISC-V)
+    "-C", "force-frame-pointers=yes",
+    # P4 silicon v3 has the bit manipulation extensions (docs/decisions/esp32p4.md)
+    "-C", "target-feature=+zba,+zbb,+zbs",
 ]
 
 [env]
@@ -25,6 +29,10 @@ ESP_HAL_CONFIG_PLACE_SWITCH_TABLES_IN_RAM = "false"
 # compiler's include path. The reasons and the numbers are in that file. `cargo clean
 # --release -p mbedtls-rs-sys` after a change: cargo does not rebuild the library for it.
 TARGET_CFLAGS = "-include station-mbedtls.h"
+# ... and on RISC-V (the P4) the ABI of the Rust code, hard floats in registers: the RISC-V GCC's
+# default is soft floats, which the linker refuses to mix. (The cc crate takes the first of
+# CFLAGS_<target> and TARGET_CFLAGS, so this repeats the header.)
+CFLAGS_riscv32imafc_unknown_none_elf = "-include station-mbedtls.h -march=rv32imafc_zicsr_zifencei_zba_zbb_zbs -mabi=ilp32f"
 C_INCLUDE_PATH = { value = "mbedtls", relative = true }
 
 [build]
