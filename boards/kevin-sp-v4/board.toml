@@ -6,6 +6,7 @@
 [board]
 vendor = "Kevin"
 title = "Kevin SP V4 Dev"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/kevin/sp-v4-dev"
 m5emu = "kevin-sp-v4-dev"
 verified = "emulator"
 

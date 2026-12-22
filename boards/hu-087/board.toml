@@ -7,6 +7,7 @@
 vendor = "Unbranded"
 verified = "emulator"
 title = "HU-087 (watch-style xiaozhi kit)"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/hu-087"
 m5emu = "hu-087"
 
 # ============================================================================================

@@ -12,6 +12,7 @@
 [board]
 vendor = "Freenove"
 title = "Freenove Media Kit for ESP32-S3 (3.5\")"
+url = "https://github.com/Freenove/Freenove_Media_Kit_for_ESP32-S3"
 m5emu = "freenove-media-kit-3.5"
 verified = "emulator"
 

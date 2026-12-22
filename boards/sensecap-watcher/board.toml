@@ -8,6 +8,7 @@
 [board]
 vendor = "Seeed Studio"
 title = "Seeed Studio SenseCAP Watcher"
+url = "https://wiki.seeedstudio.com/watcher_hardware_overview/"
 m5emu = "sensecap-watcher"
 verified = "emulator"
 touch = [412, 412]

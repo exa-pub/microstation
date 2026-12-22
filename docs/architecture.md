@@ -32,7 +32,7 @@ class at compile time (`Platform::Frontend`), or the board names it
 
 Each board has one id, `BoardCaps.id`: the model and its hardware revision, `core2-v13`
 (M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2);
-the others are in [boards.md](boards.md). A later revision that needs other code gets its own
+the others are in [catalog.md](catalog.md). A later revision that needs other code gets its own
 id. The id names everything of the board: the cargo feature `board-<id>`, the directory
 `boards/<id>/`, the build argument, the update packages and release files, and what apps see.
 People read the board's name (`BoardCaps.name`).

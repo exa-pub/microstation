@@ -9,6 +9,7 @@
 [board]
 vendor = "DFRobot"
 title = "DFRobot UNIHIKER K10"
+url = "https://www.dfrobot.com/product-2904.html"
 m5emu = "unihiker-k10"
 verified = "emulator"
 

@@ -9,6 +9,7 @@
 [board]
 vendor = "DIY"
 title = "Otto Robot (CAM board)"
+url = "https://oshwhub.com/txp666/ottorobot"
 m5emu = "otto-robot-cam"
 verified = "emulator"
 

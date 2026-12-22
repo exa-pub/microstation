@@ -7,6 +7,7 @@
 [board]
 vendor = "Spotpear"
 title = "Spotpear ESP32-S3 1.54\" MUMA"
+url = "https://spotpear.cn/wiki/ESP32-S3-AI-1.54-inch-LCD-Display-TouchScreen-N16R8-muma-DeepSeek.html"
 m5emu = "sp-esp32-s3-1.54-muma"
 verified = "emulator"
 touch = [240, 240]

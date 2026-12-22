@@ -7,6 +7,7 @@
 [board]
 vendor = "XOrigin"
 title = "XOrigin AiPi-Lite"
+url = "https://aipi.com/products/aipi-lite"
 m5emu = "aipi-lite"
 verified = "emulator"
 limit = "USB power only"

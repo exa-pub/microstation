@@ -5,6 +5,7 @@
 [board]
 vendor = "M5Stack"
 title = "M5Stack CoreS3 SE"
+url = "https://docs.m5stack.com/en/core/CoreS3-SE"
 m5emu = "cores3-se"
 touch = [320, 240]
 verified = "emulator"

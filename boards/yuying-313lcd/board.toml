@@ -7,6 +7,7 @@
 [board]
 vendor = "Kevin"
 title = "Kevin YuYing 3.13\" LCD"
+url = "https://github.com/osptek/devkit-313_voice_lcd"
 m5emu = "kevin-yuying-313lcd"
 verified = "emulator"
 

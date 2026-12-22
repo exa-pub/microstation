@@ -10,6 +10,7 @@
 vendor = "Nologo"
 verified = "emulator"
 title = "Nologo Xingzhi Cube 0.96\" OLED"
+url = "https://www.nologo.tech/product/esp32/esp32s3/esp32s3ai/esp32s3ai.html"
 m5emu = "xingzhi-cube-0.96oled"
 limit = "USB power only"
 

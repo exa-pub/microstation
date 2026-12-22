@@ -10,6 +10,7 @@
 [board]
 vendor = "Espressif"
 title = "ESP32-P4X-Function-EV-Board v1.6"
+url = "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4-function-ev-board/index.html"
 m5emu = "esp32-p4x-function-ev-board"
 verified = "emulator"
 

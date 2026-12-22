@@ -8,6 +8,7 @@
 vendor = "Kevin"
 verified = "emulator"
 title = "Kevin Box 1"
+url = "https://github.com/78/xiaozhi-esp32/tree/v1.9.4/main/boards/kevin-box-1"
 m5emu = "kevin-box-1"
 
 # ============================================================================================

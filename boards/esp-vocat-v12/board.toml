@@ -9,6 +9,7 @@
 [board]
 vendor = "Espressif"
 title = "Espressif ESP-VoCat (V1.2)"
+url = "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp-vocat/user_guide_v1.2.html"
 m5emu = "esp-vocat"
 verified = "emulator"
 touch = [360, 360]

@@ -9,6 +9,7 @@
 vendor = "Waveshare"
 verified = "emulator"
 title = "Waveshare ESP32-S3-ePaper-3.97"
+url = "https://docs.waveshare.com/ESP32-S3-ePaper-3.97"
 m5emu = "esp32-s3-epaper-3.97"
 
 # ============================================================================================

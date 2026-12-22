@@ -7,6 +7,7 @@
 [board]
 vendor = "Minsi"
 title = "Minsi K08 Dual"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/minsi-k08-dual"
 m5emu = "minsi-k08-dual"
 verified = "emulator"
 

@@ -7,6 +7,7 @@
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-Touch-AMOLED-1.75C"
+url = "https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C"
 m5emu = "esp32-s3-touch-amoled-1.75c"
 verified = "emulator"
 touch = [466, 466]

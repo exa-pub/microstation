@@ -205,7 +205,7 @@ def import_(dev, id=None):
     chip = {k: d["chip"][k] for k in CHIP_KEYS if k in d["chip"]}
     head = [f"# {d['title']}. Format: docs/decisions/board-descriptor.md.",
             f"# Sources: m5emu's `{dev}` (`m5emu --wiring {dev}`). Emulator-verified only.", "",
-            "[board]", 'vendor = ""', f"title = {json.dumps(d['title'])}", f"m5emu = {json.dumps(dev)}"]
+            "[board]", 'vendor = ""', f"title = {json.dumps(d['title'])}", 'url = ""', f"m5emu = {json.dumps(dev)}"]
     if d.get("touch"):
         head.append(f"touch = {value(d['touch'])}")
     head += ["", "# " + "=" * 92, "# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)", "",

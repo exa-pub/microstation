@@ -9,6 +9,7 @@
 [board]
 vendor = "RaspiAudio"
 title = "RaspiAudio Muse Radio"
+url = "https://raspiaudio.com/product/muse-radio/"
 m5emu = "muse-radio"
 verified = "emulator"
 

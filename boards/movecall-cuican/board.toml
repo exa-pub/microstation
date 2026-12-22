@@ -6,6 +6,7 @@
 [board]
 vendor = "Movecall"
 title = "Movecall CuiCan"
+url = "https://oshwhub.com/movecall/cuican-ai-pendant-lights-up-y"
 m5emu = "movecall-cuican"
 verified = "emulator"
 
