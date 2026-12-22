@@ -83,10 +83,10 @@ async function boards({ open, connect, shot, C, text, rowsText, banner, shown, f
   await ready(page);
   C((await page.eval(`document.querySelectorAll('#board-list li').length`)) === 2 && (await page.eval(`document.querySelector('.board-more').innerText`)).includes(`${ALL.length - 2} more boards in the release candidates`), 'boards: the two tested on hardware, and how many more the candidates have');
   await page.click('.board-more');
-  C((await rows(page)).length === 2 && await shown(page, '#picker-foot'), 'picker: the released boards, and a way to those of the candidates');
+  C((await rows(page)).length === 2 && await shown(page, '#picker-later'), 'picker: the released boards, and a way to those of the candidates');
   await shot(page, '20-picker-two-boards');
   await page.click('#picker-rc');
-  C((await rows(page)).length === ALL.length && !(await shown(page, '#picker-foot')) && await page.eval(`document.getElementById('rc').checked`), 'picker: with the candidates every board');
+  C((await rows(page)).length === ALL.length && !(await shown(page, '#picker-later')) && await page.eval(`document.getElementById('rc').checked`), 'picker: with the candidates every board');
   await search(page, 'm5stack tab5');
   C((await rows(page)).join() === 'tab5-p4x', 'picker: search by maker and name');
   await page.key('Enter');
@@ -110,7 +110,7 @@ async function boards({ open, connect, shot, C, text, rowsText, banner, shown, f
   C((await page.eval(`document.querySelector('.board-more').innerText`)).startsWith(`${ALL.length - 2} more boards`), 'boards: all released: how many more');
   await shot(page, '22-empty-all-boards');
   await page.click('.board-more');
-  C((await rows(page)).length === ALL.length && (await rows(page)).slice(0, 2).sort().join() === 'core2-v13,epaper-1in54-v2' && !(await shown(page, '#picker-foot')), 'picker: every board, those tested on hardware first');
+  C((await rows(page)).length === ALL.length && (await rows(page)).slice(0, 2).sort().join() === 'core2-v13,epaper-1in54-v2' && !(await shown(page, '#picker-later')), 'picker: every board, those tested on hardware first');
   await shot(page, '23-picker');
   await search(page, 'waveshare 1.8');
   await shot(page, '24-picker-search');

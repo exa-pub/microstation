@@ -321,13 +321,13 @@ input[type="radio"], input[type="checkbox"] { position: absolute; opacity: 0; wi
 .picker-list.choose .picker-row:hover, .picker-row.active { background: var(--hover); }
 .picker-row[aria-selected="true"] { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .picker-row.active { box-shadow: inset 2px 0 0 var(--accent); }
-.picker-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--sunken); font-size: 12px; color: var(--muted); }
+.picker-later { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
 @media (max-width: 959px) {
   .picker { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
   .picker-search input { height: 44px; font-size: 16px; }
   .picker-search svg { top: 14px; }
   .picker-head .btn { width: 40px; height: 40px; }
-  .picker-foot .btn { height: 40px; padding: 0 14px; }
+  .picker-later .btn { height: 40px; padding: 0 14px; }
   .picker-row { padding: 10px 16px; }
   .picker-row b { font-size: 15px; line-height: 21px; }
 }
