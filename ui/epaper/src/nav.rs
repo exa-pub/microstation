@@ -22,6 +22,9 @@ use crate::{Ask, Call, Glass, Paper, Screen};
 pub const TOAST_MS: u32 = 4_000;
 /// At most one caption change per this while the bot talks.
 pub const CAPTION_MS: u32 = 3_000;
+/// An answer comes in pieces of a letter or more: its words are collected this long, and the
+/// first of them come in the frame that says the bot speaks (one refresh, not two).
+pub const CAPTION_HOLD_MS: u32 = 1_000;
 /// "Call ended" goes back by itself after this.
 pub const ENDED_MS: u32 = 3_000;
 /// Push-to-talk: a hold (key-down to release) shorter than this is dropped (≈ 400 ms of
@@ -52,6 +55,14 @@ enum Nav {
 /// `now` is at or after `at` (wrapping clock).
 fn reached(now: u32, at: u32) -> bool {
     now.wrapping_sub(at) as i32 >= 0
+}
+
+/// The part of an answer still being written that ends with a whole word.
+fn whole_words(s: &str) -> &str {
+    if s.ends_with(['.', ',', '!', '?', ':', ';', '…']) {
+        return s;
+    }
+    s.rfind(char::is_whitespace).map_or("", |i| &s[..i])
 }
 
 /// Take a deadline that has come.
@@ -153,7 +164,8 @@ impl<G: Glass> Paper<G> {
             }
         }
         if take_due(&mut self.t.caption, now).is_some() {
-            self.flush_caption();
+            self.show_words();
+            self.f.dirty = true;
         }
         if take_due(&mut self.t.ended, now).is_some() && self.screen == Screen::Call {
             self.back();
@@ -1135,17 +1147,26 @@ impl<G: Glass> Paper<G> {
             Model::AudioLevel { .. } | Model::ShowToolRows(_) | Model::BotAvatar { .. } => {
                 return self.data.apply(m)
             }
+            // (who has the microphone is not drawn: the audio's turn to speak must not bring the
+            // frame that waits for the bot's first words)
+            Model::Status(s) => {
+                let audio = self.data.status.audio;
+                let same = uimodel::Status { audio, ..s } == self.data.status;
+                self.data.apply(Model::Status(s));
+                if same {
+                    return;
+                }
+            }
             Model::Caption(c) => {
                 if c.who == Speaker::Bot && self.data.call.is_some() {
-                    match self.caption_shown {
-                        Some(at) if !reached(now, at.wrapping_add(CAPTION_MS)) => {
-                            self.caption = Some(c);
-                            self.t.caption = Some(at.wrapping_add(CAPTION_MS));
-                            return;
-                        }
-                        _ => self.show_caption(c),
+                    self.caption = Some(c);
+                    if self.t.caption.is_none() {
+                        let hold = now.wrapping_add(CAPTION_HOLD_MS);
+                        let next = self.caption_shown.map(|at| at.wrapping_add(CAPTION_MS));
+                        self.t.caption = next.filter(|&at| !reached(hold, at)).or(Some(hold));
                     }
                 }
+                return;
             }
             Model::Call(cm) => {
                 let before = self.data.call.as_ref().map(|c| c.model.phase);
@@ -1158,9 +1179,18 @@ impl<G: Glass> Paper<G> {
                     self.call_since = Some(now);
                     self.t.minute = Some(now.wrapping_add(MINUTE_MS));
                 }
-                if before == Some(CallPhase::Speaking) && cm.phase != CallPhase::Speaking {
+                if before != Some(cm.phase)
+                    && (before == Some(CallPhase::Speaking) || cm.phase == CallPhase::Listening)
+                {
                     // (one caption at the end of the bot's turn)
                     self.flush_caption();
+                }
+                if cm.phase == CallPhase::Speaking
+                    && matches!(before, Some(CallPhase::Listening | CallPhase::Thinking))
+                {
+                    let hold = now.wrapping_add(CAPTION_HOLD_MS);
+                    self.t.caption = self.t.caption.filter(|&at| reached(hold, at)).or(Some(hold));
+                    return;
                 }
                 if let CallPhase::Ended(_) = cm.phase {
                     self.t.minute = None;
@@ -1363,6 +1393,24 @@ impl<G: Glass> Paper<G> {
         self.caption_shown = Some(self.now);
         self.t.caption = None;
         self.f.dirty = true;
+    }
+
+    /// The whole words of the newest caption, while more of the answer may come (the rest is
+    /// kept for the end of the turn).
+    fn show_words(&mut self) {
+        let Some(call) = &self.data.call else { return };
+        if call.model.phase == CallPhase::Listening {
+            return self.flush_caption();
+        }
+        let Some(c) = &self.caption else { return };
+        let words = whole_words(&c.text);
+        if words.is_empty() || call.caption.as_ref().is_some_and(|c| c.text == words) {
+            return;
+        }
+        let (who, text, more) = (c.who, String::from(words), words.len() < c.text.len());
+        let rest = self.caption.take().filter(|_| more);
+        self.show_caption(uimodel::Caption { who, text });
+        self.caption = rest;
     }
 
     fn flush_caption(&mut self) {

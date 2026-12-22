@@ -966,6 +966,93 @@ fn captions_keep_their_rate_under_a_flood() {
     assert_eq!(shown.text, words);
 }
 
+/// The bot speaks `answer`, a character every 100 ms: every frame from "Speaking" to the end of
+/// its turn as (ms, caption shown).
+fn answered(answer: &str) -> Vec<(usize, String)> {
+    let mut s = Sim::home();
+    let mut fb = Fb::new(200, 200);
+    s.select();
+    let mut frames = Vec::new();
+    let mut frame = |s: &mut Sim, ms| {
+        if s.p.needs_render() && !s.p.frame(&mut fb).is_empty() {
+            let call = s.p.data.call.as_ref().unwrap();
+            let shown = call.caption.as_ref().map(|c| c.text.clone());
+            frames.push((ms, shown.unwrap_or_default()));
+        }
+    };
+    let call = |phase| {
+        Model::Call(CallModel {
+            phase,
+            muted: false,
+        })
+    };
+    s.model(call(CallPhase::Thinking));
+    frame(&mut s, 0);
+    s.model(call(CallPhase::Speaking));
+    s.model(Model::Status(Status {
+        audio: AudioState::Playing,
+        ..status()
+    }));
+    frame(&mut s, 0);
+    for end in 1..=answer.len() {
+        s.model(Model::Caption(Caption {
+            who: Speaker::Bot,
+            text: answer[..end].into(),
+        }));
+        frame(&mut s, end * 100);
+        s.wait(100);
+        frame(&mut s, end * 100);
+    }
+    s.model(call(CallPhase::Listening));
+    frame(&mut s, answer.len() * 100);
+    s.wait(10_000);
+    frame(&mut s, answer.len() * 100 + 10_000);
+    frames.remove(0); // ("Thinking")
+    frames
+}
+
+#[test]
+fn an_answer_appears_in_whole_words_without_more_refreshes() {
+    for (answer, most) in [
+        // a refresh for "Speaking" with the first words, one every 3 s, one for the end
+        ("Sunny, plus five.", 2),
+        ("Sunny, plus five. A light wind from the north, and no rain until Friday", 4),
+        ("Yes", 2),
+    ] {
+        let frames = answered(answer);
+        assert!(frames.len() <= most, "{frames:?}");
+        let (at, _) = frames[0];
+        assert!(at <= 1_100, "{frames:?}");
+        for (_, text) in &frames {
+            let rest = answer.strip_prefix(text.as_str()).expect("the answer so far");
+            assert!(
+                text.is_empty() || rest.is_empty() || rest.starts_with(' '),
+                "{text:?} ends inside a word"
+            );
+        }
+        // something to read soon, all of it at the end of the turn
+        assert!(answer == "Yes" || frames[0].1.starts_with("Sunny,"), "{frames:?}");
+        assert_eq!(frames.last().unwrap().1, answer);
+    }
+}
+
+#[test]
+fn a_caption_after_the_bots_turn_is_whole() {
+    let mut s = Sim::home();
+    s.select();
+    s.model(Model::Call(CallModel {
+        phase: CallPhase::Listening,
+        muted: false,
+    }));
+    s.model(Model::Caption(Caption {
+        who: Speaker::Bot,
+        text: "See you on Friday".into(),
+    }));
+    s.wait(3_000);
+    let call = s.p.data.call.as_ref().unwrap();
+    assert_eq!(call.caption.as_ref().unwrap().text, "See you on Friday");
+}
+
 // -------------------------------------------------------------------------- the glass
 
 #[test]
