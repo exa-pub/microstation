@@ -489,11 +489,11 @@ function renderPicker() {
   const found = searchBoards(now, query);
   const choose = canChoose();
   const like = state.device ? ` like the connected one: ${chipText(state.device)}` : '';
-  $('picker-note').textContent = !now.length ? `No stable release for a board${like} yet.`
+  $('picker-note').textContent = !now.length ? `No stable release yet for a board${like}.`
     : !found.length ? `No board matches “${query.trim()}”.`
       : `${found.length} ${found.length === 1 ? 'board' : 'boards'}${like}.`;
   $('picker-foot').hidden = !later;
-  $('picker-rc-text').textContent = `${later} more in the release candidates`;
+  $('picker-rc-text').textContent = `${later} ${now.length ? 'more' : 'boards'} in the release candidates`;
   const list = $('picker-list');
   list.textContent = '';
   let group = null;

@@ -94,6 +94,14 @@ async function boards({ open, connect, shot, C, text, rowsText, banner, shown, f
   C((await text(page, 'chosen-test')).includes('Tested only in the emulator so far'), 'chosen: says how it was tested');
   await shot(page, '21-chosen');
   await page.close();
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'cores3', installed: null });
+  C(await isOpen(page) && (await rows(page)).length === 0 && (await text(page, 'picker-note')).startsWith('No stable release yet for a board like the connected one'), 'S3 with 16 MB, no stable release for it: the picker says so');
+  await shot(page, '19-connected-only-candidates');
+  await page.click('#picker-rc');
+  C((await rows(page)).includes('cores3'), 'S3 with 16 MB: its boards in the candidates');
+  await page.close();
 
   // every board released
   upstream.assets = allAssets;
