@@ -41,10 +41,7 @@ fn every_board_reads_and_writes_out() {
             "atk-s3-box0",
             "atk-s3-box2",
             "atk-s3-box3",
-            "atom-echos3r",
-            "atoms3r-cam-echo",
             "atoms3r-echo",
-            "atoms3r-m12-echo",
             "atoms3r-pyramid",
             "box-lite",
             "bread-s3-lcd",
@@ -68,11 +65,8 @@ fn every_board_reads_and_writes_out() {
             "cores3-se",
             "cyber-vocat-v20",
             "cyber-vocat-v21",
-            "dfrobot-ai-cam",
-            "doit-aibox",
             "du-chatx",
             "eda-robot-pro",
-            "eda-super-bear",
             "eda-tv-pro",
             "electron-bot",
             "epaper-1in54-v2",
@@ -85,7 +79,6 @@ fn every_board_reads_and_writes_out() {
             "esp-vocat-v12",
             "esp32-s3-box",
             "esp32-s3-box-3",
-            "esp32-s3-cam",
             "freenove-1in14",
             "freenove-3in5",
             "genjutech-1in54",
@@ -95,7 +88,6 @@ fn every_board_reads_and_writes_out() {
             "kevin-box-1",
             "kevin-box-2",
             "kevin-sp-v4",
-            "korvo-1",
             "korvo-2",
             "lc-s3-1in54",
             "lcd-0in85",
@@ -115,7 +107,6 @@ fn every_board_reads_and_writes_out() {
             "mpython-v3",
             "muse-radio",
             "nulllab-vox-v3",
-            "onju-voice",
             "otto-robot",
             "otto-robot-cam",
             "p4-func-ev-v16",
@@ -129,13 +120,9 @@ fn every_board_reads_and_writes_out() {
             "p4-lcd-8",
             "p4-nano-10in1a",
             "qebabe-xiaoche",
-            "respeaker-lite",
-            "respeaker-xvf",
             "rlcd-4in2",
             "rymcu-bigsmart",
-            "s3-audio-board",
             "s3-box-3-tt21100",
-            "satellite1",
             "sensecap-watcher",
             "sp-box-1in28",
             "sp-muma-1in54",
@@ -167,7 +154,6 @@ fn every_board_reads_and_writes_out() {
             "touch-lcd-4in3c",
             "touch-lcd-7c",
             "unihiker-k10",
-            "voice-pe",
             "wk-s3-dev",
             "xingzhi-abs-2in0",
             "xingzhi-metal",
@@ -790,39 +776,12 @@ fn rgb_and_i80_panels() {
 }
 
 #[test]
-fn headless_pilots_show_their_state_on_a_light() {
-    // a ring of SK6812: a row of seven pixels, its data pin on the RMT
-    let ring = board("s3-audio-board");
-    assert_eq!(ring.ui_profile().unwrap(), "headless");
-    let cfgs = ring.cfgs().unwrap();
-    assert!(cfgs.contains(&("board_display", "light".into())));
-    assert!(cfgs.contains(&("board_light", "ws2812".into())));
-    let c = ring.caps("p");
-    assert!(
-        c.contains("width: 7,") && c.contains("height: 1,") && c.contains("Rgb565"),
-        "{c}"
-    );
-    let fw = ring.firmware().unwrap();
-    assert!(fw.contains("pub const LIGHT_CHIP: ws2812::Chip = ws2812::Chip::Sk6812;"));
-    assert!(fw.contains("($p:ident, light) => { $p.GPIO38 }"));
-    // a plain LED: one 1-bit pixel on its line, which the keys no longer blink
-    let led = board("doit-aibox");
-    assert!(led
-        .cfgs()
-        .unwrap()
-        .contains(&("board_light", "line".into())));
-    let c = led.caps("p");
-    assert!(
-        c.contains("width: 1,") && c.contains("Mono") && c.contains("KeyClass::One"),
-        "{c}"
-    );
-    let fw = led.firmware().unwrap();
-    assert!(fw.contains("($l:ident, light) => { $crate::assemble::desc::take_line!($l, led) }"));
-    assert!(fw.contains("($l:ident, led) => { $crate::assemble::desc::take_line!($l, none) }"));
-    // a light the board does not have: refused
-    let t = text("doit-aibox");
-    assert!(Board::parse(&t.replace("line = \"led\"", "line = \"lamp\"")).is_err());
-    assert!(Board::parse(&t.replace("line = \"led\"", "strip = \"led\"")).is_err());
+fn a_board_without_a_screen_is_refused() {
+    let t = text("bread-s3-lcd");
+    let at = t.find("[station.screen]").unwrap();
+    let end = at + 1 + t[at + 1..].find("\n[").unwrap();
+    let e = Board::parse(&format!("{}{}", &t[..at], &t[end..])).unwrap_err();
+    assert!(e.contains("a board needs a screen"), "{e}");
 }
 
 #[test]
@@ -850,38 +809,6 @@ fn oled_pilots() {
         .unwrap()
         .contains(&("board_display", "ssd1306".into())));
     assert!(sh.firmware().unwrap().contains("ssd1306::Chip::Sh1106"));
-}
-
-#[test]
-fn voice_dsp_boards() {
-    // an XU316 on I2C, its clocks: the SoC's I2S a slave; its microphone link a port of its own
-    let pe = board("voice-pe");
-    let cfgs = pe.cfgs().unwrap();
-    for (k, v) in [
-        ("board_codec", "dsp"),
-        ("board_dsp", "xu316"),
-        ("board_dac", "tlv320aic3204"),
-        ("board_i2s_slave", "dsp"),
-        ("board_mic_port", "own"),
-    ] {
-        assert!(cfgs.contains(&(k, v.into())), "{k}");
-    }
-    let c = pe.caps("p");
-    assert!(c.contains("echo_ref: false") && c.contains("echo_cancelled: true"), "{c}");
-    let fw = pe.firmware().unwrap();
-    assert!(fw.contains("CODEC_RATE: u32 = 48000;") && fw.contains("MIC_PORT_RATE: u32 = 16000;"));
-    assert!(fw.contains("($l:ident, dsp_reset) => { $crate::assemble::desc::take_line!($l, xmos_reset) }"));
-    // on SPI, a DAC and an amplifier on I2C
-    let sat = board("satellite1");
-    let cfgs = sat.cfgs().unwrap();
-    assert!(cfgs.contains(&("board_dsp_bus", "spi".into())));
-    assert!(cfgs.contains(&("board_amp", "tas2780".into())));
-    assert!(sat.firmware().unwrap().contains("($p:ident, dsp_cs) => { $p.GPIO10 }"));
-    // the XVF3800's slave image: the SoC drives the clocks
-    assert!(!board("respeaker-xvf").cfgs().unwrap().iter().any(|(k, _)| *k == "board_i2s_slave"));
-    // a DSP is the microphone too, and cancels the echo
-    let t = text("respeaker-lite");
-    assert!(Board::parse(&t.replace("echo_ref = \"dsp\"", "echo_ref = \"none\"")).is_err());
 }
 
 #[test]

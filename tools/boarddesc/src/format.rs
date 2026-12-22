@@ -291,8 +291,6 @@ pub struct StationFile {
     #[serde(default)]
     pub power: PowerFile,
     pub screen: Option<ScreenFile>,
-    /// The status light of a board without a screen.
-    pub light: Option<LightFile>,
     #[serde(default)]
     pub input: InputFile,
     #[serde(default)]
@@ -369,16 +367,6 @@ pub struct ScreenFile {
     pub rotation: u16,
     /// An e-paper's glass pixels per picture pixel, along each side (1 or 2).
     pub scale: Option<u16>,
-}
-
-/// The status light: a strip of the wiring, or a named line with a plain LED on it.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LightFile {
-    pub strip: Option<String>,
-    pub line: Option<String>,
-    /// The strip's LEDs: `ws2812` (the default) or `sk6812`.
-    pub chip: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -874,7 +862,6 @@ impl File {
                     addr: p.address,
                     i2s,
                     variant: p.variant.clone(),
-                    din: p.din,
                     channel: p.channel.clone(),
                     cs,
                     dc: p.dc,
@@ -962,92 +949,54 @@ impl File {
             }
         }
         // ---- the screen and its backlight
-        let screen = match &st.screen {
+        let s = st.screen.as_ref().ok_or(
+            "station.screen: missing; a board needs a screen (WiFi setup and sign-in are done on it)",
+        )?;
+        let p = part
+            .get(&s.part)
+            .ok_or_else(|| format!("station.screen: no part {:?}", s.part))?;
+        let backlight = match &p.backlight {
             None => None,
-            Some(s) => {
-                let p = part
-                    .get(&s.part)
-                    .ok_or_else(|| format!("station.screen: no part {:?}", s.part))?;
-                let backlight = match &p.backlight {
-                    None => None,
-                    Some(LineRef::Named(n)) => Some(n.clone()),
-                    Some(LineRef::Unusable(e)) => {
-                        return Err(format!("the screen's backlight: {e}"))
-                    }
-                    Some(LineRef::Pin(_)) => unreachable!(),
-                };
-                let panel_brightness = match s.backlight.as_deref() {
-                    None => false,
-                    Some("panel") => true,
-                    Some(other) => {
-                        return Err(format!("station.screen.backlight {other:?}: \"panel\" (else the wiring's backlight line)"))
-                    }
-                };
-                match (&backlight, s.backlight_mv) {
-                    (Some(n), Some(mv)) => line.get_mut(n).unwrap().mv = Some(mv),
-                    (None, Some(_)) => {
-                        return Err("station.screen.backlight_mv: no backlight".into())
-                    }
-                    _ => {}
-                }
-                Some(Screen {
-                    part: s.part.clone(),
-                    pixels: s.pixels,
-                    color: s.color.clone(),
-                    refresh: s.refresh.clone(),
-                    backlight,
-                    panel_brightness,
-                    corner_radius: s.corner_radius,
-                    offset: s.offset,
-                    swap_xy: s.swap_xy,
-                    mirror_x: s.mirror_x,
-                    mirror_y: s.mirror_y,
-                    bgr: s.bgr,
-                    invert: s.invert,
-                    table: s.table.clone(),
-                    rddid: s.rddid.clone(),
-                    timing: s.timing.clone(),
-                    colmod: s.colmod.unwrap_or(16),
-                    bounce_lines: s.bounce_lines.unwrap_or(10),
-                    lane_mbps: s.lane_mbps,
-                    setup,
-                    contrast: s.contrast.unwrap_or(127),
-                    rotation: s.rotation,
-                    scale: s.scale.unwrap_or(1),
-                })
+            Some(LineRef::Named(n)) => Some(n.clone()),
+            Some(LineRef::Unusable(e)) => return Err(format!("the screen's backlight: {e}")),
+            Some(LineRef::Pin(_)) => unreachable!(),
+        };
+        let panel_brightness = match s.backlight.as_deref() {
+            None => false,
+            Some("panel") => true,
+            Some(other) => {
+                return Err(format!("station.screen.backlight {other:?}: \"panel\" (else the wiring's backlight line)"))
             }
         };
-        // ---- the status light
-        let light = match &st.light {
-            None => None,
-            Some(l) => Some(match (&l.strip, &l.line) {
-                (Some(id), None) => {
-                    let s =
-                        wiring.strip.iter().find(|s| &s.id == id).ok_or_else(|| {
-                            format!("station.light: no strip {id:?} in the wiring")
-                        })?;
-                    let chip = l.chip.clone().unwrap_or_else(|| "ws2812".into());
-                    if chip != "ws2812" && chip != "sk6812" {
-                        return Err(format!("station.light.chip {chip:?}: ws2812 or sk6812"));
-                    }
-                    crate::Light::Strip {
-                        id: id.clone(),
-                        pin: s.pin,
-                        leds: s.leds,
-                        chip,
-                    }
-                }
-                (None, Some(n)) if l.chip.is_none() => {
-                    if !line.contains_key(n) {
-                        return Err(match unusable.get(n) {
-                            Some(e) => format!("station.light: line {n:?}: {e}"),
-                            None => format!("station.light: no line {n:?}"),
-                        });
-                    }
-                    crate::Light::Line(n.clone())
-                }
-                _ => return Err("station.light: a strip (and its chip) or a line".into()),
-            }),
+        match (&backlight, s.backlight_mv) {
+            (Some(n), Some(mv)) => line.get_mut(n).unwrap().mv = Some(mv),
+            (None, Some(_)) => return Err("station.screen.backlight_mv: no backlight".into()),
+            _ => {}
+        }
+        let screen = Screen {
+            part: s.part.clone(),
+            pixels: s.pixels,
+            color: s.color.clone(),
+            refresh: s.refresh.clone(),
+            backlight,
+            panel_brightness,
+            corner_radius: s.corner_radius,
+            offset: s.offset,
+            swap_xy: s.swap_xy,
+            mirror_x: s.mirror_x,
+            mirror_y: s.mirror_y,
+            bgr: s.bgr,
+            invert: s.invert,
+            table: s.table.clone(),
+            rddid: s.rddid.clone(),
+            timing: s.timing.clone(),
+            colmod: s.colmod.unwrap_or(16),
+            bounce_lines: s.bounce_lines.unwrap_or(10),
+            lane_mbps: s.lane_mbps,
+            setup,
+            contrast: s.contrast.unwrap_or(127),
+            rotation: s.rotation,
+            scale: s.scale.unwrap_or(1),
         };
         // ---- input: the touch panel's range and mounting are the wiring's
         let mut input = Input::default();
@@ -1217,7 +1166,6 @@ impl File {
             driven,
             power,
             screen,
-            light,
             input,
             audio,
             console,

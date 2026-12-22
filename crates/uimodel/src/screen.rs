@@ -74,10 +74,6 @@ impl KeyNames {
 }
 
 /// What a frontend needs to know about the board.
-///
-/// A board without a screen describes its status light as one: a row of one pixel per LED
-/// (`height` 1; a plain LED is one [`ColorClass::Mono`] pixel), 0 × 0 without a light
-/// ([`ScreenDesc::headless`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScreenDesc {
     /// Width in pixels.
@@ -156,11 +152,6 @@ impl ScreenDesc {
             self.height
         };
         self.corner_radius > 0 && self.corner_radius * 2 >= short
-    }
-
-    /// No screen: the status light described as one (a row of LEDs), or nothing.
-    pub const fn headless(&self) -> bool {
-        self.height <= 1
     }
 
     /// The whole screen.
