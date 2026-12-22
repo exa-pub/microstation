@@ -158,10 +158,8 @@ impl<G: Glass> Paper<G> {
         if take_due(&mut self.t.ended, now).is_some() && self.screen == Screen::Call {
             self.back();
         }
-        if take_due(&mut self.t.talk_limit, now).is_some() && self.recording() {
-            self.emit(Action::TalkEnd);
-            self.data.talk = Some(TalkModel::Recognising);
-            self.f.dirty = true;
+        if take_due(&mut self.t.talk_limit, now).is_some() && self.talk.down_at.take().is_some() {
+            self.talk_end();
         }
         if take_due(&mut self.t.talk_quiet, now).is_some() && self.screen == Screen::Talk {
             self.close_talk();
@@ -895,10 +893,6 @@ impl<G: Glass> Paper<G> {
 
     // --------------------------------------------------------------------- push-to-talk
 
-    fn recording(&self) -> bool {
-        self.talk.open && self.data.talk == Some(TalkModel::Recording)
-    }
-
     fn talk_start(&mut self) {
         if self.data.status.cloud != CloudState::Online {
             // nothing is recorded
@@ -920,21 +914,40 @@ impl<G: Glass> Paper<G> {
 
     /// BOOT released after its long press.
     fn hold_up(&mut self, t: u32) {
-        if !self.recording() || self.screen != Screen::Talk {
+        // (the hold that records ends it, whatever is on the screen by now)
+        let Some(down) = self.talk.down_at.take() else {
             return;
+        };
+        if t.wrapping_sub(down) >= TALK_MIN_HOLD_MS {
+            return self.talk_end();
         }
-        self.f.dirty = true;
         self.t.talk_limit = None;
-        let held = t.wrapping_sub(self.talk.down_at.unwrap_or(t));
-        if held < TALK_MIN_HOLD_MS {
-            self.emit(Action::TalkCancel);
+        self.emit(Action::TalkCancel);
+        if self.data.talk == Some(TalkModel::Recording) {
             self.close_talk();
             let text = alloc::format!("Hold {} as you speak", self.keys.of(BOOT));
             self.toast(ToastKind::Info, &text);
-        } else {
-            self.emit(Action::TalkEnd);
+        }
+    }
+
+    /// The recording is over: it is sent.
+    fn talk_end(&mut self) {
+        self.t.talk_limit = None;
+        self.emit(Action::TalkEnd);
+        if self.data.talk == Some(TalkModel::Recording) {
             self.data.talk = Some(TalkModel::Recognising);
         }
+        self.f.dirty = true;
+    }
+
+    /// The push-to-talk screen goes: a recording that still runs is dropped.
+    fn talk_drop(&mut self) {
+        if core::mem::take(&mut self.talk).down_at.is_some() {
+            self.emit(Action::TalkCancel);
+        }
+        self.data.talk = None;
+        self.t.talk_limit = None;
+        self.t.talk_quiet = None;
     }
 
     /// A press on the push-to-talk screen (eager: at the key-down).
@@ -946,7 +959,7 @@ impl<G: Glass> Paper<G> {
                 self.data.talk = Some(TalkModel::Answered { heard, reply });
                 self.t.talk_quiet = Some(self.now.wrapping_add(TALK_QUIET_MS));
             }
-            Some(TalkModel::Recording | TalkModel::Recognising | TalkModel::Thinking { .. }) => {
+            Some(TalkModel::Recognising | TalkModel::Thinking { .. }) => {
                 self.emit(Action::TalkCancel);
                 self.close_talk();
             }
@@ -955,13 +968,12 @@ impl<G: Glass> Paper<G> {
     }
 
     fn close_talk(&mut self) {
-        self.talk = Default::default();
-        self.data.talk = None;
-        self.t.talk_limit = None;
-        self.t.talk_quiet = None;
+        self.talk_drop();
         if self.screen == Screen::Talk {
             self.home();
         }
+        // (an app came up over it)
+        self.stack.retain(|s| *s != Screen::Talk);
         self.f.dirty = true;
     }
 
@@ -1065,10 +1077,7 @@ impl<G: Glass> Paper<G> {
             return;
         }
         self.stack.clear();
-        self.talk = Default::default();
-        self.data.talk = None;
-        self.t.talk_limit = None;
-        self.t.talk_quiet = None;
+        self.talk_drop();
         self.t.ended = None;
         self.older_wanted = false;
         self.newer_wanted = false;
@@ -1167,6 +1176,20 @@ impl<G: Glass> Paper<G> {
                     // (an exchange the user closed: what comes of it is not shown)
                     return;
                 }
+                // While this exchange records and is recognised, the station can only say that
+                // it failed: anything else is about the one before, and waited while the
+                // panel was busy.
+                let before = match self.data.talk {
+                    Some(TalkModel::Recording) => !matches!(tm, None | Some(TalkModel::Failed(_))),
+                    Some(TalkModel::Recognising) => matches!(
+                        tm,
+                        Some(TalkModel::Answering { .. } | TalkModel::Answered { .. })
+                    ),
+                    _ => false,
+                };
+                if before {
+                    return;
+                }
                 match &tm {
                     None => return self.close_talk(),
                     Some(TalkModel::Failed(_)) => {
@@ -1174,9 +1197,6 @@ impl<G: Glass> Paper<G> {
                     }
                     Some(TalkModel::Recording | TalkModel::Recognising) => {}
                     Some(_) => self.t.talk_quiet = Some(now.wrapping_add(TALK_QUIET_MS)),
-                }
-                if !matches!(tm, Some(TalkModel::Recording)) {
-                    self.t.talk_limit = None;
                 }
                 self.data.talk = tm;
             }

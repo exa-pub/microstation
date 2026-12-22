@@ -30,6 +30,17 @@ pub(crate) use wake::{CallCommand, CallRequest, Wake};
 /// up").
 pub const CALL_TX_BYTES: usize = 48 * 1024;
 
+/// What the push-to-talk key does (`Action::TalkStart`, `TalkEnd`, `TalkCancel`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TalkKey {
+    /// Record; an exchange that still records or is recognised is dropped.
+    Start,
+    /// Send what was recorded.
+    End,
+    /// Drop it.
+    Cancel,
+}
+
 /// A push-to-talk exchange on the backend's side (`wake`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum TalkState {
@@ -74,10 +85,10 @@ pub(crate) struct Voice<P: Platform> {
     pub call_requests: Channel<NoopRawMutex, CallRequest, 2>,
     /// ... and the answer for it (exit status, text).
     pub call_reply: Signal<NoopRawMutex, (i32, String)>,
-    /// Push-to-talk (`wake`): `Action::TalkStart` ...
-    pub talk_start: Signal<NoopRawMutex, ()>,
-    /// ... `TalkEnd` (true: send) or `TalkCancel` (false) while it records or recognises ...
-    pub talk_reply: Signal<NoopRawMutex, bool>,
+    /// Push-to-talk (`wake`): what the held key does, in order (a slow panel hands over a
+    /// press and its release at once). A `Start` empties it: at most one `End` and one
+    /// `Cancel` follow.
+    pub talk_keys: Channel<NoopRawMutex, TalkKey, 4>,
     /// ... and where the exchange is.
     pub talk: RefCell<TalkState>,
 }
@@ -101,8 +112,7 @@ impl<P: Platform> Voice<P> {
             call_over: Signal::new(),
             call_requests: Channel::new(),
             call_reply: Signal::new(),
-            talk_start: Signal::new(),
-            talk_reply: Signal::new(),
+            talk_keys: Channel::new(),
             talk: RefCell::new(TalkState::Idle),
         })
     }

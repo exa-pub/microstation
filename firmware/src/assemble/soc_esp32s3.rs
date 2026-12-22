@@ -47,6 +47,13 @@ const HEAP_STATIC: usize = 88 * 1024;
 const HEAP_STATIC: usize = 104 * 1024;
 #[cfg(board_display = "rgb")]
 const HEAP_STATIC: usize = (112 * 1024 - super::display::STATIC_BYTES) & !1023;
+/// What a bring-up image leaves of it to the main stack, where the microphone on the speaker's
+/// port makes the audio rings' slots 32 bits: with the bench's own statics a call would not fit.
+const HEAP_BENCH: usize = if cfg!(all(feature = "bringup", board_mic_port = "speaker")) {
+    8 * 1024
+} else {
+    0
+};
 /// The bootloader's RAM that is free once the application runs (`dram2_seg` of esp-hal's
 /// linker script, 72 kB; a little stays for `.dram2_uninit` statics).
 const HEAP_RECLAIMED: usize = 64 * 1024;
@@ -82,7 +89,7 @@ pub(super) fn before_heaps() {}
 /// bytes of PSRAM mapped.
 pub(super) fn heaps(psram: PSRAM<'static>) -> usize {
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_RECLAIMED);
-    esp_alloc::heap_allocator!(size: HEAP_STATIC);
+    esp_alloc::heap_allocator!(size: HEAP_STATIC - HEAP_BENCH);
     let psram = Psram::new(
         psram,
         PsramConfig {

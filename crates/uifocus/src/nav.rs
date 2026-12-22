@@ -224,10 +224,8 @@ impl Core {
         {
             self.leave_call();
         }
-        if take_due(&mut self.t.talk_limit, now).is_some() && self.recording() {
-            self.emit(Action::TalkEnd);
-            self.data.talk = Some(TalkModel::Recognising);
-            self.redraw = Redraw::All;
+        if take_due(&mut self.t.talk_limit, now).is_some() && self.talk.down_at.take().is_some() {
+            self.talk_end();
         }
         if take_due(&mut self.t.talk_quiet, now).is_some() && self.screen == Screen::Talk {
             self.close_talk();
@@ -313,17 +311,15 @@ impl Core {
     /// Do what the user asked for.
     pub fn intent(&mut self, i: Intent, t: u32) {
         self.redraw = Redraw::All;
-        if self.data.wake_call.take().is_some() {
-            if i != Intent::HoldUp {
-                self.t.wake_go = None;
-                self.emit(Action::WakeCallCancel);
-            }
-            return;
+        if i == Intent::HoldUp {
+            return self.hold_up(t);
         }
-        match i {
-            Intent::Hold => return self.hold(),
-            Intent::HoldUp => return self.hold_up(t),
-            _ => {}
+        if self.data.wake_call.take().is_some() {
+            self.t.wake_go = None;
+            return self.emit(Action::WakeCallCancel);
+        }
+        if i == Intent::Hold {
+            return self.hold();
         }
         if self.dialog() {
             return self.dialog_nav(i);
@@ -1135,10 +1131,6 @@ impl Core {
 
     // --------------------------------------------------------------------- push-to-talk
 
-    fn recording(&self) -> bool {
-        self.talk.open && self.data.talk == Some(TalkModel::Recording)
-    }
-
     fn talk_start(&mut self) {
         if self.data.status.cloud != CloudState::Online {
             // nothing is recorded
@@ -1161,19 +1153,39 @@ impl Core {
 
     /// The home key released after its long press.
     fn hold_up(&mut self, t: u32) {
-        if !self.recording() || self.screen != Screen::Talk {
+        // (the hold that records ends it, whatever is on the screen by now)
+        let Some(down) = self.talk.down_at.take() else {
             return;
+        };
+        if t.wrapping_sub(down) >= TALK_MIN_HOLD_MS {
+            return self.talk_end();
         }
         self.t.talk_limit = None;
-        let held = t.wrapping_sub(self.talk.down_at.unwrap_or(t));
-        if held < TALK_MIN_HOLD_MS {
-            self.emit(Action::TalkCancel);
+        self.emit(Action::TalkCancel);
+        if self.data.talk == Some(TalkModel::Recording) {
             self.close_talk();
             self.toast(ToastKind::Info, "Hold the key as you speak");
-        } else {
-            self.emit(Action::TalkEnd);
+        }
+    }
+
+    /// The recording is over: it is sent.
+    fn talk_end(&mut self) {
+        self.t.talk_limit = None;
+        self.emit(Action::TalkEnd);
+        if self.data.talk == Some(TalkModel::Recording) {
             self.data.talk = Some(TalkModel::Recognising);
         }
+        self.redraw = Redraw::All;
+    }
+
+    /// The push-to-talk screen goes: a recording that still runs is dropped.
+    fn talk_drop(&mut self) {
+        if core::mem::take(&mut self.talk).down_at.is_some() {
+            self.emit(Action::TalkCancel);
+        }
+        self.data.talk = None;
+        self.t.talk_limit = None;
+        self.t.talk_quiet = None;
     }
 
     /// A press on the push-to-talk screen (eager: at the key-down).
@@ -1185,7 +1197,7 @@ impl Core {
                 self.data.talk = Some(TalkModel::Answered { heard, reply });
                 self.t.talk_quiet = Some(self.now.wrapping_add(TALK_QUIET_MS));
             }
-            Some(TalkModel::Recording | TalkModel::Recognising | TalkModel::Thinking { .. }) => {
+            Some(TalkModel::Recognising | TalkModel::Thinking { .. }) => {
                 self.emit(Action::TalkCancel);
                 self.close_talk();
             }
@@ -1194,13 +1206,12 @@ impl Core {
     }
 
     fn close_talk(&mut self) {
-        self.talk = Default::default();
-        self.data.talk = None;
-        self.t.talk_limit = None;
-        self.t.talk_quiet = None;
+        self.talk_drop();
         if self.screen == Screen::Talk {
             self.home();
         }
+        // (an app came up over it)
+        self.stack.retain(|s| *s != Screen::Talk);
         self.redraw = Redraw::All;
     }
 
@@ -1319,10 +1330,7 @@ impl Core {
             return;
         }
         self.stack.clear();
-        self.talk = Default::default();
-        self.data.talk = None;
-        self.t.talk_limit = None;
-        self.t.talk_quiet = None;
+        self.talk_drop();
         self.t.ended = None;
         self.older_wanted = false;
         self.screen = match route {
@@ -1425,6 +1433,20 @@ impl Core {
                     // (an exchange the user closed: what comes of it is not shown)
                     return;
                 }
+                // While this exchange records and is recognised, the station can only say that
+                // it failed: anything else is about the one before, and waited while the
+                // panel was busy.
+                let before = match self.data.talk {
+                    Some(TalkModel::Recording) => !matches!(tm, None | Some(TalkModel::Failed(_))),
+                    Some(TalkModel::Recognising) => matches!(
+                        tm,
+                        Some(TalkModel::Answering { .. } | TalkModel::Answered { .. })
+                    ),
+                    _ => false,
+                };
+                if before {
+                    return;
+                }
                 match &tm {
                     None => return self.close_talk(),
                     Some(TalkModel::Failed(_)) => {
@@ -1432,9 +1454,6 @@ impl Core {
                     }
                     Some(TalkModel::Recording | TalkModel::Recognising) => {}
                     Some(_) => self.t.talk_quiet = Some(now.wrapping_add(TALK_QUIET_MS)),
-                }
-                if !matches!(tm, Some(TalkModel::Recording)) {
-                    self.t.talk_limit = None;
                 }
                 self.data.talk = tm;
             }
@@ -1728,6 +1747,76 @@ mod tests {
         let a = press(&mut c, &mut t, Key::A, 2);
         assert_eq!(a, vec![Action::CloseChat]);
         assert!(matches!(c.screen, Screen::Home { .. }));
+    }
+
+    /// Everything `ev` gives at `t`: its action and those that waited.
+    fn all(c: &mut Core, t: u32, ev: Event) -> Vec<Action> {
+        let mut out: Vec<Action> = c.handle_at(t, ev).into_iter().collect();
+        while let Some(a) = c.tick(t) {
+            out.push(a);
+        }
+        out
+    }
+
+    /// A release ends the recording, with every number of keys: whatever the station still had
+    /// to say about the exchange before, and whatever screen came up meanwhile.
+    #[test]
+    fn a_release_always_ends_the_recording() {
+        use uimodel::TalkFail;
+        let (heard, reply) = (String::from("a"), String::from("b"));
+        let answering = TalkModel::Answering {
+            heard: heard.clone(),
+            reply: reply.clone(),
+        };
+        let talk = |t: &TalkModel| Event::Model(Model::Talk(Some(t.clone())));
+        let late = [
+            talk(&TalkModel::Recognising),
+            talk(&TalkModel::Thinking {
+                heard: heard.clone(),
+            }),
+            talk(&answering),
+            talk(&TalkModel::Answered { heard, reply }),
+            talk(&TalkModel::Failed(TalkFail::NoSpeech)),
+            Event::Go(Route::App),
+            Event::Model(Model::WakeCall(Some(uimodel::WakeCall {
+                bot: 1,
+                name: "Grok".into(),
+                seconds: 0,
+                kind: WakeAction::Call,
+            }))),
+        ];
+        for keys in [Keys::One, Keys::Two, Keys::Three, Keys::Knob] {
+            let key = input::home_key(keys);
+            for ev in &late {
+                for (hold, end) in [(900, Action::TalkCancel), (2000, Action::TalkEnd)] {
+                    let mut c = core(keys);
+                    online(&mut c);
+                    let app = uimodel::AppModel {
+                        name: "Snake".into(),
+                        fullscreen: false,
+                    };
+                    all(&mut c, 1000, Event::Model(Model::App(Some(app))));
+                    // an exchange, answered
+                    all(&mut c, 1000, Event::Key { key, down: true });
+                    let mut a = all(&mut c, 3000, Event::Key { key, down: false });
+                    assert_eq!(a, [Action::TalkStart, Action::TalkEnd]);
+                    all(&mut c, 4000, talk(&answering));
+                    // held again: `ev` waited while the panel was busy
+                    a = all(&mut c, 5000, Event::Key { key, down: true });
+                    assert_eq!(a, [Action::TalkCancel]);
+                    a = all(&mut c, 5650, ev.clone());
+                    a.extend(all(&mut c, 5000 + hold, Event::Key { key, down: false }));
+                    assert_eq!(a, [Action::TalkStart, end], "{keys:?}, {ev:?}, {hold} ms");
+                }
+            }
+            // the station goes elsewhere: dropped at once
+            let mut c = core(keys);
+            online(&mut c);
+            all(&mut c, 1000, Event::Key { key, down: true });
+            let mut a = all(&mut c, 2500, Event::Go(Route::SignIn));
+            a.extend(all(&mut c, 3000, Event::Key { key, down: false }));
+            assert_eq!(a, [Action::TalkStart, Action::TalkCancel], "{keys:?}");
+        }
     }
 
     #[test]

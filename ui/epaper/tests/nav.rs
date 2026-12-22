@@ -738,6 +738,75 @@ fn push_to_talk_answer_and_follow_up() {
     assert_eq!(s.p.data.talk, None);
 }
 
+/// A release ends the recording whatever the station still had to say about the exchange
+/// before: the panel was refreshing, so its words arrive with the clock already past the long
+/// press.
+#[test]
+fn a_release_ends_a_recording_started_over_an_answer() {
+    let (heard, reply) = (String::from("a"), String::from("b"));
+    let late = [
+        TalkModel::Recognising,
+        TalkModel::Thinking { heard: heard.clone() },
+        TalkModel::Answering { heard: heard.clone(), reply: reply.clone() },
+        TalkModel::Answered { heard, reply },
+        TalkModel::Failed(TalkFail::NoSpeech),
+    ];
+    for old in late {
+        for (hold, end) in [(900, Action::TalkCancel), (2000, Action::TalkEnd)] {
+            let mut s = Sim::home();
+            s.hold(2000);
+            s.took_since();
+            s.backend = false;
+            s.key(BOOT, true);
+            assert_eq!(s.took_since(), [Action::TalkCancel]);
+            s.now += 650;
+            s.model(Model::Talk(Some(old.clone())));
+            s.now += hold - 650;
+            s.key(BOOT, false);
+            s.wait(100);
+            assert_eq!(s.took_since(), [Action::TalkStart, end], "{old:?}, {hold} ms");
+        }
+    }
+    // ... and when it comes after the release, it does not hide the new exchange
+    let mut s = Sim::home();
+    s.hold(2000);
+    s.backend = false;
+    s.hold(2000);
+    s.model(Model::Talk(Some(TalkModel::Answered {
+        heard: "a".into(),
+        reply: "b".into(),
+    })));
+    assert_eq!(s.p.data.talk, Some(TalkModel::Recognising));
+}
+
+/// ... and whatever screen came up meanwhile.
+#[test]
+fn a_recording_does_not_outlive_its_screen() {
+    // an app comes up over it: the release still ends it
+    for (hold, end) in [(900, Action::TalkCancel), (2000, Action::TalkEnd)] {
+        let mut s = Sim::home();
+        s.backend = false;
+        s.key(BOOT, true);
+        s.wait(700);
+        s.ev(Event::Go(Route::App));
+        assert_eq!(s.p.screen, Screen::App);
+        s.wait(hold - 700);
+        s.key(BOOT, false);
+        s.wait(100);
+        assert_eq!(s.took_since(), [Action::TalkStart, end]);
+        assert_eq!(s.p.screen, Screen::App);
+    }
+    // the station goes elsewhere (the network is gone): dropped at once
+    let mut s = Sim::home();
+    s.backend = false;
+    s.key(BOOT, true);
+    s.wait(1500);
+    s.ev(Event::Go(Route::SignIn));
+    s.key(BOOT, false);
+    s.wait(100);
+    assert_eq!(s.took_since(), [Action::TalkStart, Action::TalkCancel]);
+}
+
 // ------------------------------------------------------------------------------- calls
 
 #[test]

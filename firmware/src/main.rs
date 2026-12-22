@@ -446,8 +446,12 @@ async fn wifi_task(spawner: Spawner) {
 #[embassy_executor::task]
 async fn console_task(rx: assemble::ConsoleRx, net: EspNet) {
     // a bench image's commands come first
+    // (on the heap: their future in this task's would take 9 KiB from the main stack, and a
+    // call needs what is left)
     #[cfg(feature = "bringup")]
-    let more = async |line: &str, net: &net::tls::EspNet| bench::exec(line, net).await;
+    let more = async |line: &str, net: &net::tls::EspNet| {
+        alloc::boxed::Box::pin(bench::exec(line, net)).await
+    };
     #[cfg(not(feature = "bringup"))]
     let more = async |line: &str, _: &net::tls::EspNet| {
         let _ = line;
