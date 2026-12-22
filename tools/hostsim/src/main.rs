@@ -25,7 +25,7 @@ use script::{ControlQueue, Script, Step};
 const USAGE: &str = "\
 usage:
   hostsim run [options]            run the station (see README.md for the script commands)
-      --board ID                   board preset by its id: core2-v13 (default), epaper-1in54-v2
+      --board ID                   a board's id (boards/): core2-v13 (default), epaper-1in54-v2, …
       --script FILE                commands to execute, then exit (0 = all passed)
       --control PORT               accept commands on 127.0.0.1:PORT (implies --realtime)
       --realtime                   follow the wall clock (default: virtual time)
@@ -111,9 +111,10 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         match a.as_str() {
             "--board" => {
                 let id = val()?;
-                o.board = [stationsim::boards::CORE2_V13, stationsim::boards::EPAPER_1IN54_V2]
-                    .into_iter()
+                o.board = stationsim::boards::ALL
+                    .iter()
                     .find(|b| b.id == id)
+                    .cloned()
                     .ok_or_else(|| format!("unknown board {id:?}"))?;
             }
             "--script" => o.script = Some(val()?.into()),
