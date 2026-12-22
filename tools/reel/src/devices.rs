@@ -1,4 +1,5 @@
-//! The two enclosures, drawn once onto the background, and where their screens go.
+//! The enclosures, drawn once onto the background, and where their screens go: the Core2 and the
+//! e-paper board above, the round screen, the stick and the OLED below.
 //!
 //! The Core2 follows m5emu's own description of the device (`devices/m5stack-core2`: a 54 mm
 //! square body with 5 mm corners in #2b2d31, the screen at 6.6/5.5 mm, 40.8 mm wide, a touch
@@ -6,9 +7,11 @@
 //! the LED) and the look of its web page: a lit gradient, a bezel and a soft shadow. The
 //! screen is shown 1:1, so a millimetre is 320 / 40.8 pixels.
 //!
-//! The Waveshare ESP32-S3-ePaper-1.54 is a white case of our own drawing around the 1:1 panel:
-//! the panel's inactive border, a speaker grille, and the two buttons on the right side, BOOT
-//! upper and PWR lower.
+//! The others are cases of our own drawing around the 1:1 panel, without anyone's marks. The
+//! e-paper board: white, the panel's inactive border, a speaker grille, the two buttons on the
+//! right side, BOOT upper and PWR lower. The round one: a metal rim around black glass. The stick:
+//! its first key on the face, the others on the sides. The OLED module: three keys under the
+//! glass, whose pixels are drawn two by two.
 
 use crate::draw::{CLEAR, Img, Rgb, Shape, fill, gradient, hex, mix, ring, shadow};
 
@@ -16,48 +19,75 @@ use crate::draw::{CLEAR, Img, Rgb, Shape, fill, gradient, hex, mix, ring, shadow
 pub const PAPER: Rgb = hex(0xe9e8e3);
 pub const INK: Rgb = hex(0x232427);
 
-pub struct Layout {
-    pub canvas: Img,
-    /// Top left corners of the two screens (320x240 and 200x200).
-    pub core2: (usize, usize),
-    pub epaper: (usize, usize),
-    /// The boxes a still of one device is cut to.
-    pub core2_box: (usize, usize, usize, usize),
-    pub epaper_box: (usize, usize, usize, usize),
+/// Where a board's screen goes.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub id: &'static str,
+    /// The screen's top left corner.
+    pub x: usize,
+    pub y: usize,
+    /// Canvas pixels per screen pixel.
+    pub scale: usize,
+    pub round: bool,
 }
 
 const MM: f32 = 320.0 / 40.8;
 
-pub fn layout(w: usize, h: usize) -> Layout {
+/// A row of devices: their sizes centred across the canvas with `gap` between them, and on a
+/// common middle line. -> their top left corners.
+fn row<const N: usize>(w: usize, mid: f32, gap: f32, sizes: [(f32, f32); N]) -> [(f32, f32); N] {
+    let total: f32 = sizes.iter().map(|s| s.0).sum::<f32>() + gap * (N - 1) as f32;
+    let mut x = ((w as f32 - total) / 2.0).round();
+    sizes.map(|(dw, dh)| {
+        let at = (x, (mid - dh / 2.0).round());
+        x += dw + gap;
+        at
+    })
+}
+
+/// The canvas with every enclosure, and the places of the screens.
+pub fn layout(w: usize, h: usize) -> (Img, Vec<Place>) {
     let mut c = Img::new(w, h, CLEAR);
     let body = 54.0 * MM;
-    let gap = 56.0;
-    let (ew, eh) = (268.0, 324.0);
-    let left = ((w as f32 - body - gap - ew) / 2.0).round();
-    let top = ((h as f32 - body) / 2.0 - 6.0).round();
-    let core2 = core2(&mut c, left, top);
-    let ex = left + body + gap;
-    let ey = (top + (body - eh) / 2.0).round();
-    let epaper = epaper(&mut c, ex, ey, ew, eh);
-    let pad = 22.0;
-    let bx = |x: f32, y: f32, w: f32, h: f32| {
-        let (x0, y0) = ((x - pad).max(0.0) as usize, (y - pad).max(0.0) as usize);
-        (
-            x0,
-            y0,
-            ((w + 2.0 * pad) as usize).min(c.w - x0),
-            ((h + 2.0 * pad + 8.0) as usize).min(c.h - y0),
-        )
+    let (paper, dial, stick, module) = ((268.0, 324.0), 276.0, (163.0, 332.0), (280.0, 222.0));
+    let top = row(w, 16.0 + body / 2.0, 72.0, [(body, body), paper]);
+    let mid = h as f32 - 34.0 - stick.1 / 2.0;
+    let low = row(w, mid, 24.0, [(dial, dial), stick, module]);
+    let place = |id, (x, y): (usize, usize), scale, round| Place {
+        id,
+        x,
+        y,
+        scale,
+        round,
     };
-    let core2_box = bx(left - 8.0, top, body + 8.0, body);
-    let epaper_box = bx(ex, ey, ew + 6.0, eh);
-    Layout {
-        canvas: c,
-        core2,
-        epaper,
-        core2_box,
-        epaper_box,
-    }
+    let places = vec![
+        place("core2-v13", core2(&mut c, top[0].0, top[0].1), 1, false),
+        place(
+            "epaper-1in54-v2",
+            epaper(&mut c, top[1].0, top[1].1, paper.0, paper.1),
+            1,
+            false,
+        ),
+        place(
+            "sp-box-1in28",
+            round(&mut c, low[0].0, low[0].1, dial),
+            1,
+            true,
+        ),
+        place(
+            "sticks3",
+            small(&mut c, low[1].0, low[1].1, stick.0, stick.1),
+            1,
+            false,
+        ),
+        place(
+            "bread-s3-oled64",
+            oled(&mut c, low[2].0, low[2].1, module.0, module.1),
+            2,
+            false,
+        ),
+    ];
+    (c, places)
 }
 
 fn mm(x0: f32, y0: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> Shape {
@@ -162,6 +192,90 @@ fn epaper(c: &mut Img, x: f32, y: f32, w: f32, h: f32) -> (usize, usize) {
             );
             fill(c, dot, 1.0, |_, _| hex(0xb4b8be));
         }
+    }
+    (sx as usize, sy as usize)
+}
+
+/// A round case around a 240 pixel glass: a metal rim with its key on the right.
+fn round(c: &mut Img, x: f32, y: f32, d: f32) -> (usize, usize) {
+    let case = Shape::new(x, y, d, d, d / 2.0);
+    shadow(c, case.shift(0.0, 9.0), 22.0, 0.28);
+    let key = Shape::new(x + d - 7.0, y + d / 2.0 - 17.0, 12.0, 34.0, 4.0);
+    fill(
+        c,
+        key,
+        1.0,
+        gradient(key, 180.0, hex(0xb9bdc4), hex(0x7d828a)),
+    );
+    ring(c, key, 1.0, hex(0x7a7f87), 1.0);
+    fill(
+        c,
+        case,
+        1.0,
+        gradient(case, 160.0, hex(0xd9dce1), hex(0x8b9098)),
+    );
+    ring(c, case, 1.0, hex(0x858a92), 1.0);
+    fill(c, case.grow(-7.0), 1.0, |_, _| hex(0x0b0b0c));
+    let inset = (d - 240.0) / 2.0;
+    ((x + inset) as usize, (y + inset) as usize)
+}
+
+/// A stick around a 135 x 240 screen: a key on the face, one on each side.
+fn small(c: &mut Img, x: f32, y: f32, w: f32, h: f32) -> (usize, usize) {
+    let case = Shape::new(x, y, w, h, 20.0);
+    shadow(c, case.shift(0.0, 9.0), 22.0, 0.26);
+    for key in [
+        Shape::new(x + w - 6.0, y + 96.0, 10.0, 40.0, 4.0),
+        Shape::new(x - 4.0, y + 60.0, 10.0, 32.0, 4.0),
+    ] {
+        fill(c, key, 1.0, |_, _| hex(0xa9694a));
+    }
+    fill(
+        c,
+        case,
+        1.0,
+        gradient(case, 160.0, hex(0xeda383), hex(0xd37f5b)),
+    );
+    ring(c, case, 1.0, hex(0xba6c4a), 1.0);
+    let (sx, sy) = ((x + (w - 135.0) / 2.0).round(), y + 18.0);
+    let screen = Shape::new(sx, sy, 135.0, 240.0, 0.0);
+    fill(c, screen.grow(6.0), 1.0, |_, _| hex(0x0b0b0c));
+    let key = Shape::new(x + w / 2.0 - 27.0, y + h - 49.0, 54.0, 30.0, 9.0);
+    fill(
+        c,
+        key,
+        1.0,
+        gradient(key, 180.0, hex(0xf4b99f), hex(0xdf9270)),
+    );
+    ring(c, key, 1.0, hex(0xba6c4a), 1.0);
+    (sx as usize, sy as usize)
+}
+
+/// A module around a 128 x 64 OLED at twice its size: the glass, three keys under it.
+fn oled(c: &mut Img, x: f32, y: f32, w: f32, h: f32) -> (usize, usize) {
+    let case = Shape::new(x, y, w, h, 18.0);
+    shadow(c, case.shift(0.0, 9.0), 22.0, 0.26);
+    fill(
+        c,
+        case,
+        1.0,
+        gradient(case, 160.0, hex(0x5c7389), hex(0x43586c)),
+    );
+    ring(c, case, 1.0, hex(0x384a5b), 1.0);
+    let (sx, sy) = ((x + (w - 256.0) / 2.0).round(), y + 22.0);
+    let screen = Shape::new(sx, sy, 256.0, 128.0, 0.0);
+    fill(c, screen.grow(8.0), 1.0, |_, _| hex(0x000000));
+    for k in 0..3 {
+        let d = 28.0;
+        let kx = x + w / 2.0 + (k as f32 - 1.0) * 64.0 - d / 2.0;
+        let key = Shape::new(kx, y + h - 49.0, d, d, d / 2.0);
+        fill(c, key.grow(3.0), 1.0, |_, _| hex(0x384a5b));
+        fill(
+            c,
+            key,
+            1.0,
+            gradient(key, 180.0, hex(0xf2f3f5), hex(0xc3c8cf)),
+        );
     }
     (sx as usize, sy as usize)
 }

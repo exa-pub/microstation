@@ -2,7 +2,7 @@
 name = "reel"
 version = "0.1.0"
 edition = "2024"
-description = "Composes the README's demo animation and stills from captured screens of both boards"
+description = "Composes the README's demo animation from captured screens of one board per UI profile"
 license = "MIT"
 
 [dependencies]

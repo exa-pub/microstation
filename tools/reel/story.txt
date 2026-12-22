@@ -1,18 +1,19 @@
-# The README demo: scenes of both boards side by side, and the stills.
+# The README demo: the scenes, played by every device at once.
 #   size W H | fps N
-#   scene SECONDS CORE2_V13 EPAPER     each MARK[+SECONDS][*SPEED]: the capture's mark (capture.py),
+#   devices ID...                  the boards, in the order of the scenes' columns
+#   scene SECONDS SPEC...          each MARK[+SECONDS][*SPEED]: the capture's mark (capture.py),
 #                                  the time after it the scene starts at, the playback speed
-#   still FILE BOARD SPEC          one device (core2-v13, epaper-1in54-v2), cut out
-size 800 470
+size 820 850
 fps 10
-# home, then the chats (the e-paper board steps its focus to Messages) and Research's chat
-scene 1.2 home+0.5 home+0.5
-scene 2.2 bots bots*1.4
-scene 2.2 chat chat*1.2
-# a voice message: dictation on the Core2, push-to-talk to the main bot on the e-paper board
-scene 3.6 talk*1.25 talk+0.6*1.4
-scene 2.8 send*2 talk+5*0.4
+devices   core2-v13  epaper-1in54-v2  sp-box-1in28  sticks3  bread-s3-oled64
+# home, then the chats (the boards with keys step their focus to the chat) and Research's chat
+scene 1.2 home+0.5   home+0.5         home+0.5      home+0.5      home+0.5
+scene 2.2 bots       bots+2.4         bots          bots*1.2      bots*1.2
+scene 2.2 chat       chat+1.55        chat          chat          chat
+# a voice message: dictation; push-to-talk to the main bot on the e-paper board
+scene 3.6 talk*1.25  talk+0.6*1.4     talk          talk          talk
+scene 2.8 send*2     talk+5*0.4       send*2        send*2        send*2
 # a call: calling, the question, the bot's answer with its caption, hang up
-scene 1.4 call call
-scene 3.4 ask+0.8*1.2 ask+0.8*1.2
-scene 1.8 hangup hangup+0.7
+scene 1.4 call*1.6   call+0.4         call          call          call
+scene 3.4 ask+0.8*1.2 ask+1*1.7       ask+0.8*1.2   ask+0.8*1.2   ask+0.8*1.2
+scene 1.8 hangup     hangup+0.7       hangup        hangup        hangup

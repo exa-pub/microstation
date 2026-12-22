@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""Captures the frames of the README demo: the real Core2 image in m5emu and the e-paper board
-in hostsim, each against its own fakegrok with the invented bots of chat_seed.json.
+"""Captures the frames of the README demo: the real Core2 image in m5emu and the boards of
+SCRIPTS in hostsim, each against its own fakegrok with the invented bots of chat_seed.json.
 
-    python3 tools/reel/capture.py OUT [core2-v13] [epaper-1in54-v2]   # both when none is named
+    python3 tools/reel/capture.py OUT [BOARD...]   # every board when none is named
 
 OUT/<board id>/ gets every new picture as NNNNN.png, `frames.txt` (seconds, file) and
-`marks.txt` (seconds, name): the moments the scenes of story.txt start at. Both boards run
-at once; the Core2 is timed in emulated seconds, the e-paper board in wall-clock seconds.
+`marks.txt` (seconds, name): the moments the scenes of story.txt start at. All boards run
+at once; the Core2 is timed in emulated seconds, the others in wall-clock seconds.
 Needs what make.sh builds; ports from REEL_PORT (default 20700): the emulator at +0, the
-Core2's fakegrok at +60..+62 (compiled into its image), the e-paper's at +80..+82.
+Core2's fakegrok at +60..+62 (compiled into its image), the others' from +80, four apart.
 """
-import os, shutil, subprocess, sys, threading, time
+import concurrent.futures, os, shutil, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 BASE = int(os.environ.get("REEL_PORT", "20700"))
 HOST_BIN = os.environ.get("REEL_HOST_BIN", os.path.join(ROOT, ".target/host/release"))
 SEED = os.path.join(ROOT, "tools/hostsim/scripts/chat_seed.json")
+CORE2 = "core2-v13"
+# the boards hostsim runs, one per UI profile, and their scripts (after setup.txt)
+SCRIPTS = {
+    "epaper-1in54-v2": "epaper-1in54-v2.txt",
+    "sp-box-1in28": "round.txt",
+    "sticks3": "keys.txt",
+    "bread-s3-oled64": "keys.txt",
+}
 
 
 class Recorder:
@@ -58,7 +66,7 @@ def core2(out, signed_in=lambda: None):
     if not os.path.exists(cloud.KV_CACHE): cloud.provision(BASE)       # WiFi by sound, once
     with s3.Lab("reel", BASE, prefix="") as lab:
         rig, fake, emu = lab.rig, lab.fake, lab.rig.emu
-        rec = Recorder(os.path.join(out, "core2-v13"), emu.emu_now)
+        rec = Recorder(os.path.join(out, CORE2), emu.emu_now)
         done = threading.Event()
 
         def grab():
@@ -134,14 +142,16 @@ def core2(out, signed_in=lambda: None):
         done.set()
 
 
-def epaper(out):
-    rec_dir = os.path.join(out, "epaper-1in54-v2")
-    work = os.path.join(out, "epaper-1in54-v2-run")
+def hostsim(board, out):
+    work = os.path.join(out, board + "-run")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
+    script = os.path.join(work, "script.txt")
+    with open(script, "w") as f:
+        for part in ("setup.txt", SCRIPTS[board]): f.write(open(os.path.join(HERE, part)).read())
     t0 = time.time()
-    rec = Recorder(rec_dir, lambda: time.time() - t0)
-    p = BASE + 80
+    rec = Recorder(os.path.join(out, board), lambda: time.time() - t0)
+    p = BASE + 80 + 4 * list(SCRIPTS).index(board)
     fake = subprocess.Popen([os.path.join(HOST_BIN, "fakegrok"), "serve", "--bind", "127.0.0.1", "--public-host", "127.0.0.1",
                              "--https-port", str(p), "--http-port", str(p + 1), "--control-port", str(p + 2),
                              "--state-dir", os.path.join(ROOT, "tests/.fakegrok")],
@@ -151,8 +161,8 @@ def epaper(out):
         env = dict(os.environ, PATH=HOST_BIN + os.pathsep + os.environ["PATH"],
                    FAKEGROK_CONTROL=f"http://127.0.0.1:{p + 2}", CHAT_SEED=SEED)
         frame = os.path.join(work, "frame.png")
-        sim = subprocess.Popen([os.path.join(HOST_BIN, "hostsim"), "run", "--board", "epaper-1in54-v2",
-                                "--script", os.path.join(HERE, "epaper-1in54-v2.txt"), "--out", work, "--frame", frame,
+        sim = subprocess.Popen([os.path.join(HOST_BIN, "hostsim"), "run", "--board", board,
+                                "--script", script, "--out", work, "--frame", frame,
                                 "--api", f"https://127.0.0.1:{p}", "--web", f"https://127.0.0.1:{p}",
                                 "--ca", os.path.join(ROOT, "tests/.fakegrok/ca.pem"), "--time", f"127.0.0.1:{p + 1}", "--log"],
                                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -162,14 +172,17 @@ def epaper(out):
             for line in sim.stderr:
                 if line.startswith("REEL "): rec.mark(line.split()[1])
                 else: log.write(line)
-        threading.Thread(target=marks, daemon=True).start()
+            log.flush()
+        reader = threading.Thread(target=marks, daemon=True)
+        reader.start()
         while sim.poll() is None:
             try:
                 with open(frame, "rb") as f: rec.picture(f.read())
             except FileNotFoundError:
                 pass
             time.sleep(0.02)
-        if sim.returncode != 0: sys.exit(f"hostsim failed ({sim.returncode}); see {work}/hostsim.log")
+        reader.join()
+        if sim.returncode != 0: raise RuntimeError(f"{board}: hostsim failed ({sim.returncode}); see {work}/hostsim.log")
     finally:
         fake.terminate()
         fake.wait()
@@ -178,13 +191,13 @@ def epaper(out):
 if __name__ == "__main__":
     if len(sys.argv) < 2: sys.exit(__doc__)
     out = os.path.abspath(sys.argv[1])
-    which = sys.argv[2:] or ["core2-v13", "epaper-1in54-v2"]
-    if "core2-v13" not in which:
-        epaper(out)
-    elif "epaper-1in54-v2" not in which:
-        core2(out)
-    else:
-        # the e-paper board starts once the Core2 is signed in: both clocks show about the same time
-        paper = threading.Thread(target=epaper, args=(out,))
-        core2(out, signed_in=paper.start)
-        paper.join()
+    which = sys.argv[2:] or [CORE2, *SCRIPTS]
+    with concurrent.futures.ThreadPoolExecutor(len(SCRIPTS)) as pool:
+        runs = []
+
+        def others():
+            runs.extend(pool.submit(hostsim, board, out) for board in which if board != CORE2)
+        # the others start once the Core2 is signed in: every clock shows about the same time
+        if CORE2 in which: core2(out, signed_in=others)
+        else: others()
+        for run in runs: run.result()

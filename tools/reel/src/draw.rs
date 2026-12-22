@@ -48,21 +48,18 @@ impl Img {
         *p = [f(0), f(1), f(2), (out * 255.0).round() as u8];
     }
 
-    /// Copies `src` with its top left corner at (x, y).
-    pub fn blit(&mut self, src: &Img, x: usize, y: usize) {
-        for row in 0..src.h {
-            let d = (y + row) * self.w + x;
-            self.px[d..d + src.w].copy_from_slice(&src.px[row * src.w..(row + 1) * src.w]);
-        }
-    }
-
-    pub fn crop(&self, x: usize, y: usize, w: usize, h: usize) -> Img {
-        let mut out = Img::new(w, h, CLEAR);
+    /// A screen with its top left corner at (x, y), each pixel `scale` pixels wide with hard
+    /// edges; of a round one only the circle.
+    pub fn screen(&mut self, src: &Img, x: usize, y: usize, scale: usize, round: bool) {
+        let (w, h) = (src.w * scale, src.h * scale);
+        let glass = Shape::new(0.0, 0.0, w as f32, h as f32, w as f32 / 2.0);
         for row in 0..h {
-            let s = (y + row) * self.w + x;
-            out.px[row * w..(row + 1) * w].copy_from_slice(&self.px[s..s + w]);
+            for col in 0..w {
+                let p = src.px[row / scale * src.w + col / scale];
+                let a = if round { glass.cover(col, row) } else { 1.0 };
+                self.blend(x + col, y + row, [p[0], p[1], p[2]], a);
+            }
         }
-        out
     }
 }
 
