@@ -1270,10 +1270,16 @@ pub(crate) fn draw_block(
             } else {
                 text::measure(&SMALL, sub) + 8
             };
+            let tw = r.right() - tx - sw - 4;
+            let name = if b.kind == RowKind::Call {
+                content::call_row(name, s.fonts.regular, tw)
+            } else {
+                name.into()
+            };
             kit::line(
                 c,
-                Rect::new(tx, y, r.right() - tx - sw - 4, b.h),
-                name,
+                Rect::new(tx, y, tw, b.h),
+                &name,
                 s.fonts.regular,
                 th.text,
                 th.surface,

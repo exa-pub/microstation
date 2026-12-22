@@ -1734,6 +1734,7 @@ impl Ui {
                 md: false,
                 max_lines: lines,
                 align: Align::Left,
+                tight: false,
             };
             let h = measure_para(&para, w - 20).h + 12;
             let chip = Rect::new(x, y, w, h);

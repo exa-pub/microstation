@@ -96,3 +96,42 @@ fn typing_does_not_cover_the_newest_line_of_a_chat() {
         }
     }
 }
+
+/// The row of a finished call says how long it was, on every size of screen (each once; a panel
+/// larger than 480 × 480 has room to spare and takes long to search).
+#[test]
+fn a_calls_row_shows_its_length_on_every_screen() {
+    use stationsim::{find_text, FrameBuf, SimFrontend};
+    use uimodel::{ChatRow, ChatUpdate, Event, Frontend, Model, Route, RowKind};
+    let (mut seen, mut cut) = (Vec::new(), Vec::new());
+    for b in ALL {
+        let s = b.screen_desc();
+        let size = (s.width, s.height, s.round(), s.touch, s.refresh);
+        if s.width as u32 * s.height as u32 > 480 * 480 || seen.contains(&size) {
+            continue;
+        }
+        seen.push(size);
+        let mut ui = SimFrontend::new(&s);
+        ui.handle_at(0, Event::Go(Route::Chat));
+        let open = ChatUpdate::Open {
+            bot: 1,
+            session: 7,
+            title: "Grok".into(),
+            rows: vec![ChatRow {
+                id: 1,
+                kind: RowKind::Call,
+                text: "Voice chat · 48 min".into(),
+                pending: false,
+            }],
+            more_older: false,
+        };
+        ui.handle_at(10, Event::Model(Model::Chat(open)));
+        let mut glass = FrameBuf::new(s.width as usize, s.height as usize);
+        ui.render(&mut glass);
+        if find_text(&glass, "48 min").is_empty() {
+            cut.push((s.width, s.height));
+        }
+    }
+    // (touch-rect's pill on its narrowest screen, the 3.49" bar, still cuts it)
+    assert_eq!(cut, [(172, 640)]);
+}

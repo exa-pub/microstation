@@ -1,11 +1,14 @@
 //! What each screen offers, as the data allows it: the items the focus moves over and the
 //! words both profiles show. The navigation acts on these; the profiles lay them out.
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use uikit::font::Font;
 use uikit::icons::Icon;
+use uikit::text::measure;
 use uikit::util::utc_offset;
 use uimodel::{
     CallEnd, CallPhase, DictationFail, Keys, Listing, LoadFail, PermissionKind, PermissionMode,
@@ -139,6 +142,23 @@ pub fn chat_options(dict: &Dict) -> &'static [(Icon, &'static str)] {
             (Icon::Close, "Cancel"),
         ],
         Dict::Failed(_) => &[(Icon::Redo, "Again"), (Icon::Close, "Cancel")],
+    }
+}
+
+/// The text of a call's row in `w` pixels: how long the call was matters most, so "Voice chat"
+/// gives way ("Call · 12 min", then "12 min").
+pub fn call_row<'a>(text: &'a str, font: &'static Font, w: i32) -> Cow<'a, str> {
+    let Some((_, len)) = text.split_once(" · ") else {
+        return Cow::Borrowed(text);
+    };
+    if measure(font, text) <= w {
+        return Cow::Borrowed(text);
+    }
+    let short = format!("Call · {len}");
+    if measure(font, &short) <= w {
+        Cow::Owned(short)
+    } else {
+        Cow::Borrowed(len)
     }
 }
 

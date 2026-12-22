@@ -29,6 +29,9 @@ pub struct Style {
     pub card_h: i32,
     /// The faces of the messages.
     pub fonts: Fonts,
+    /// Every line one text line high, nothing between the blocks of a message: with `gap` and
+    /// `pad_y` 0 the column scrolls by whole lines.
+    pub tight: bool,
 }
 
 impl Style {
@@ -62,6 +65,7 @@ impl Default for Style {
             gap: 6,
             card_h: 28,
             fonts: Fonts::BODY,
+            tight: false,
         }
     }
 }
@@ -109,7 +113,7 @@ fn key(kind: RowKind, text: &str) -> u64 {
 
 /// The paragraph a row's text is drawn as.
 pub fn para<'a>(s: &Style, kind: RowKind, text: &'a str) -> Para<'a> {
-    match kind {
+    let mut p = match kind {
         RowKind::Notice => Para::plain(text, s.note_font()).align(Align::Center),
         RowKind::User => Para {
             md: false,
@@ -117,7 +121,9 @@ pub fn para<'a>(s: &Style, kind: RowKind, text: &'a str) -> Para<'a> {
         }
         .fonts(s.fonts),
         _ => Para::markdown(text).fonts(s.fonts),
-    }
+    };
+    p.tight = s.tight;
+    p
 }
 
 trait WithFonts {
@@ -231,7 +237,8 @@ impl Transcript {
     /// One page older (`older`) or newer than `view`.
     pub fn page(&self, view: Option<Anchor>, older: bool) -> Paged {
         let s = &self.style;
-        let step = (s.view_h - s.fonts.regular.line_height()).max(s.view_h / 2);
+        let line = s.fonts.regular.line_height();
+        let step = (s.view_h - line).max(if s.tight { line } else { s.view_h / 2 });
         let live = self.live_top();
         let cur = self.top(view);
         if older {

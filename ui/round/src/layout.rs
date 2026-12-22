@@ -164,6 +164,7 @@ impl Lay {
                     mono: &uikit::font::MONO,
                 }
             },
+            tight: false,
         }
     }
 
