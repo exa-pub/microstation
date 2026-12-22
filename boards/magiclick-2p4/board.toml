@@ -6,6 +6,7 @@
 [board]
 vendor = "MagiClick"
 title = "MagiClick 2.4"
+url = "https://github.com/MakerM0/MagiClick-esp32s3"
 m5emu = "magiclick-2p4"
 verified = "emulator"
 

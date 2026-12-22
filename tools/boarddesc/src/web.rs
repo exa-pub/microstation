@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::list::{input, too_small};
+use crate::list::{controls, name, too_small};
 use crate::Board;
 
 pub const FILE: &str = "web/flash/public/js/board-data.js";
@@ -52,7 +52,7 @@ pub fn boards_js(root: &Path) -> Result<String, String> {
             .map(|(_, b)| b)
             .filter(|b| !too_small(b) && b.ui_profile() == Ok(profile))
             .collect();
-        of.sort_by_key(|b| b.station.name.to_lowercase());
+        of.sort_by_key(|b| name(b).to_lowercase());
         for b in of {
             let csv = std::fs::read_to_string(root.join("firmware").join(table(b)))
                 .map_err(|e| format!("{}: {e}", table(b)))?;
@@ -60,17 +60,18 @@ pub fn boards_js(root: &Path) -> Result<String, String> {
             let sc = &b.screen;
             let _ = write!(
                 s,
-                "  {{\"id\":{},\"name\":{},\"vendor\":{},\"kind\":{},\"soc\":{},\"flashMb\":{},\"settingsAt\":{kv},\"screen\":\"{}×{}\",\"input\":{},\"hardware\":{}",
+                "  {{\"id\":{},\"name\":{},\"vendor\":{},\"kind\":{},\"soc\":{},\"flashMb\":{},\"settingsAt\":{kv},\"screen\":\"{}×{}\",\"input\":{},\"hardware\":{},\"url\":{}",
                 json(&b.station.id),
-                json(&b.station.name),
+                json(&name(b)),
                 json(&b.board.vendor),
                 json(kind),
                 json(&b.chip.soc),
                 b.chip.flash_mb,
                 sc.pixels[0] * sc.scale,
                 sc.pixels[1] * sc.scale,
-                json(&input(b)),
+                json(&controls(b)),
                 b.board.verified.as_deref() == Some("hardware"),
+                json(&b.board.url),
             );
             if let Some(limit) = &b.board.limit {
                 let _ = write!(s, ",\"limit\":{}", json(limit));

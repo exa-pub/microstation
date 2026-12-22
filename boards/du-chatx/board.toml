@@ -7,6 +7,7 @@
 [board]
 vendor = "Du"
 title = "Du ChatX Wi-Fi"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/du-chatx"
 m5emu = "du-chatx"
 verified = "emulator"
 

@@ -8,6 +8,7 @@
 [board]
 vendor = "Guition"
 title = "Taiji Pi ESP32-S3 (I2S microphone)"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/taiji-pi-s3"
 m5emu = "taiji-pi-s3"
 touch = [360, 360]
 verified = "emulator"

@@ -7,6 +7,7 @@
 [board]
 vendor = "LILYGO"
 title = "LILYGO T-Circle-S3 V1.0"
+url = "https://github.com/Xinyuan-LilyGO/T-Circle-S3"
 m5emu = "t-circle-s3"
 touch = [160, 160]
 verified = "emulator"

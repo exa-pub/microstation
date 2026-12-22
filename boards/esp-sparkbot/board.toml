@@ -8,6 +8,7 @@
 [board]
 vendor = "Espressif"
 title = "Espressif ESP-SparkBot"
+url = "https://oshwhub.com/esp-college/esp-sparkbot"
 m5emu = "esp-sparkbot"
 verified = "emulator"
 

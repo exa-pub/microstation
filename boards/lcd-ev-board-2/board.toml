@@ -8,6 +8,7 @@
 [board]
 vendor = "Espressif"
 title = "Espressif ESP32-S3-LCD-EV-Board-2"
+url = "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-lcd-ev-board/index.html"
 m5emu = "esp32-s3-lcd-ev-board-2"
 touch = [800, 480]
 verified = "emulator"

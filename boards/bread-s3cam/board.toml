@@ -8,6 +8,7 @@
 [board]
 vendor = "xiaozhi"
 title = "Bread Compact ESP32-S3 CAM (2.0\" LCD)"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/bread-compact-wifi-s3cam"
 m5emu = "bread-compact-s3cam"
 verified = "emulator"
 

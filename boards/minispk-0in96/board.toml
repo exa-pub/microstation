@@ -8,6 +8,7 @@
 vendor = "Generic"
 verified = "emulator"
 title = "MiniSpeaker 0.96\""
+url = "https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Under_Development/Modular/MiniSpeaker096.yaml"
 m5emu = "minispeaker-0.96"
 
 # ============================================================================================

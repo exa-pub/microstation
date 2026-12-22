@@ -10,6 +10,7 @@
 [board]
 vendor = "LCKFB"
 title = "LCKFB SZPI ESP32-S3"
+url = "https://oshwhub.com/li-chuang-kai-fa-ban/li-chuang-shi-zhan-pai-esp32-s3-kai-fa-ban"
 m5emu = "szpi-esp32s3"
 verified = "emulator"
 touch = [320, 240]

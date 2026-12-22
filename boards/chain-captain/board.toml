@@ -6,6 +6,7 @@
 [board]
 vendor = "M5Stack"
 title = "M5Stack Chain Captain"
+url = "https://docs.m5stack.com/en/chain/Chain_Captain"
 m5emu = "chain-captain"
 verified = "emulator"
 

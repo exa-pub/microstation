@@ -9,6 +9,7 @@
 vendor = "Zectrix"
 verified = "emulator"
 title = "Zectrix Note 4 (S3 ePaper 4.2)"
+url = "https://wiki.zectrix.com/en/hardware/note/spec"
 m5emu = "zectrix-note4"
 
 # ============================================================================================

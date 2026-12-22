@@ -7,6 +7,7 @@
 [board]
 vendor = "Nologo"
 title = "Nologo Xingzhi Cube 1.54\" TFT"
+url = "https://www.nologo.tech/product/esp32/esp32s3/esp32s3ai/esp32s3ai.html"
 m5emu = "xingzhi-cube-1.54tft"
 verified = "emulator"
 limit = "USB power only"

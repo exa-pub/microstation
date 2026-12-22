@@ -6,6 +6,7 @@
 [board]
 vendor = "Nologo"
 title = "Nologo Xingzhi ABS 2.0"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/nologo/xingzhi-abs-2.0"
 m5emu = "xingzhi-abs-2.0"
 verified = "emulator"
 

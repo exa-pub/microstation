@@ -10,6 +10,7 @@
 [board]
 vendor = "Spotpear"
 title = "Spotpear ESP32-S3 3.5\" LCD TV"
+url = "https://spotpear.com/wiki/ESP32-S3-3.5-inch-LCD-TV-Display-Deepseek.html"
 m5emu = "spotpear-tv"
 
 # ============================================================================================

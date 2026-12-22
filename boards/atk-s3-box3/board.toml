@@ -5,6 +5,7 @@
 [board]
 vendor = "Alientek"
 title = "Alientek ATK-DNESP32S3-BOX3"
+url = "https://wiki.alientek.com/docs/Boards/IoT/DNESP32S3B3/start-guide/dnesp32s3-box3-introduction"
 m5emu = "atk-dnesp32s3-box3"
 verified = "emulator"
 

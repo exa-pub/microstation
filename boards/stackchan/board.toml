@@ -5,6 +5,7 @@
 [board]
 vendor = "M5Stack"
 title = "M5Stack StackChan"
+url = "https://docs.m5stack.com/en/StackChan"
 m5emu = "stackchan"
 touch = [320, 240]
 verified = "emulator"

@@ -8,6 +8,7 @@
 [board]
 vendor = "LCDWIKI"
 title = "LCDWIKI ES3C40P 4.0\" ESP32-S3 Display"
+url = "https://www.lcdwiki.com/4.0inch_ESP32-S3_Display"
 m5emu = "es3c40p"
 
 # ============================================================================================

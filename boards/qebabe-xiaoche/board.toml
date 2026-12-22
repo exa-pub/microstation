@@ -8,6 +8,7 @@
 vendor = "qebabe"
 verified = "emulator"
 title = "qebabe Xiaoche robot car (0.96\" OLED)"
+url = "https://github.com/qebabe/xiaozhi-esp32/tree/main/main/boards/qebabe-xiaoche"
 m5emu = "qebabe-xiaoche"
 
 # ============================================================================================

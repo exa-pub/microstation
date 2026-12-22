@@ -7,6 +7,7 @@
 [board]
 vendor = "Spotpear"
 title = "Spotpear ESP32-S3 1.28\" round Box"
+url = "https://spotpear.cn/wiki/ESP32-S3-N16R8-AI-DeepSeek-XiaoZhi-XiaGe-Qwen-DouBao-1.28-inch-Round-LCD-BOX-TouchScreen.html"
 m5emu = "sp-esp32-s3-1.28-box"
 verified = "emulator"
 touch = [240, 240]

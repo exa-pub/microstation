@@ -7,6 +7,7 @@
 [board]
 vendor = "Labplus"
 title = "Labplus mPython V3"
+url = "https://mpython-esp32s3-doc.readthedocs.io/zh-cn/latest/1_hardware/1_2_Technical_parameters.html"
 m5emu = "mpython-v3"
 verified = "emulator"
 

@@ -7,6 +7,7 @@
 vendor = "WK"
 verified = "emulator"
 title = "WK ESP32-S3 Dev Board (0.91\" OLED)"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/wk-esp32s3-dev"
 m5emu = "wk-esp32-s3-dev"
 
 # ============================================================================================

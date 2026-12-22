@@ -7,6 +7,7 @@
 [board]
 vendor = "Xiaozhi Vietnam"
 title = "Xiaozhi Vietnam S3 LCD 2.4 ML307"
+url = "https://github.com/TienHuyIoT/xiaozhi-esp32_vietnam/tree/develop_vn/main/boards/xiaozhi-ai-iot-vietnam-s3-lcd-2.4-ml307"
 m5emu = "xiaozhi-vietnam-s3-lcd-2.4-ml307"
 verified = "emulator"
 

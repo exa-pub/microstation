@@ -9,6 +9,7 @@
 vendor = "LCEDA"
 verified = "emulator"
 title = "LCEDA EDA-Robot-Pro"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/lceda-course-examples/eda-robot-pro"
 m5emu = "eda-robot-pro"
 
 # ============================================================================================

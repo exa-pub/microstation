@@ -9,6 +9,7 @@
 [board]
 vendor = "LILYGO"
 title = "LILYGO T-Deck"
+url = "https://github.com/Xinyuan-LilyGO/T-Deck"
 m5emu = "t-deck"
 verified = "emulator"
 touch = [240, 320]

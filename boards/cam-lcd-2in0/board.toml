@@ -11,6 +11,7 @@
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-CAM with the 2\" LCD"
+url = "https://docs.waveshare.com/ESP32-S3-CAM-OVxxxx"
 m5emu = "esp32-s3-cam-lcd-2"
 limit = "USB power only"
 

@@ -8,6 +8,7 @@
 [board]
 vendor = "Guition"
 title = "Guition JC3636K718C (knob)"
+url = "https://github.com/M0LTE/esp32-knob/blob/main/docs/hardware.md"
 m5emu = "jc3636k718c"
 touch = [360, 360]
 verified = "emulator"

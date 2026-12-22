@@ -13,6 +13,7 @@
 [board]
 vendor = "Nologo"
 title = "Nologo Xingzhi Metal 1.54\""
+url = "https://www.nologo.tech/product/intelligence/ai_chatbot/xiaozhi_cnc/xiaozhi_cnc.html"
 m5emu = "xingzhi-metal-1.54"
 limit = "the touch may not respond"
 

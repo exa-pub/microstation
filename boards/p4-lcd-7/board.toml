@@ -7,6 +7,7 @@
 [board]
 vendor = "Waveshare"
 title = "ESP32-P4-WIFI6-Touch-LCD-7"
+url = "https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-X"
 m5emu = "esp32-p4-wifi6-touch-lcd-7"
 verified = "emulator"
 

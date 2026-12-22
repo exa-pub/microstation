@@ -6,6 +6,7 @@
 [board]
 vendor = "Spotpear"
 title = "Spotpear Ball v1 (1.28\" round)"
+url = "https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Spotpear%20Balls/README.md"
 m5emu = "spotpear-ball-v1"
 verified = "emulator"
 
