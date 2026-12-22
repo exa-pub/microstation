@@ -8,6 +8,7 @@
 [board]
 vendor = "Assistant Core"
 title = "Assistant Core 1.83\" 2-mic"
+url = "https://github.com/assistant-core/xiaozhi-esp32/tree/assistantcore/main/boards/assistantcore-1.83-2mic"
 m5emu = "assistantcore-1.83-2mic"
 verified = "emulator"
 

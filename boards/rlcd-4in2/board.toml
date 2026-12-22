@@ -10,6 +10,7 @@
 vendor = "Waveshare"
 verified = "emulator"
 title = "Waveshare ESP32-S3-RLCD-4.2"
+url = "https://docs.waveshare.com/ESP32-S3-RLCD-4.2"
 m5emu = "esp32-s3-rlcd-4.2"
 
 # ============================================================================================

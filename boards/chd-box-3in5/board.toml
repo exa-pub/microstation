@@ -6,6 +6,7 @@
 [board]
 vendor = "CHD"
 title = "CHD ESP32-S3-BOX (3.5\")"
+url = "https://github.com/78/xiaozhi-esp32/blob/main/main/boards/chd/chd-esp32s3-box/README.md"
 m5emu = "chd-esp32-s3-box-lcd35"
 touch = [480, 320]
 

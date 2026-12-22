@@ -1,9 +1,9 @@
 # Try another board
 
-For the boards of [the list](../boards.md) without a release. They are tested in the emulator
-only: the screen, the sound or the power may be wrong on the real one.
+For the boards of [the catalog](../catalog.md) tested in the emulator only: the screen, the sound
+or the power may be wrong on the real one.
 
-You need the [toolchain](../../CONTRIBUTING.md#toolchain) and the board's id from the list. For the
+You need the [toolchain](../../CONTRIBUTING.md#toolchain) and the board's id from the catalog. For the
 M5Stack CoreS3 (`cores3`):
 
 ```sh

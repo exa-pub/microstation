@@ -6,6 +6,7 @@
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-LCD-1.54"
+url = "https://www.waveshare.com/esp32-s3-lcd-1.54.htm"
 m5emu = "esp32-s3-lcd-1.54"
 verified = "emulator"
 

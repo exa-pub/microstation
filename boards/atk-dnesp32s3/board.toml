@@ -8,6 +8,7 @@
 [board]
 vendor = "Alientek"
 title = "Alientek ATK-DNESP32S3"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/alientek/atk-dnesp32s3"
 m5emu = "atk-dnesp32s3"
 verified = "emulator"
 

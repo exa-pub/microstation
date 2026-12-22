@@ -8,6 +8,7 @@
 [board]
 vendor = "LCDWIKI"
 title = "LCDWIKI ES3C35P 3.5\" ESP32-S3 Display"
+url = "https://www.lcdwiki.com/zh/3.5inch_ESP32-S3_Display"
 m5emu = "es3c35p"
 verified = "emulator"
 touch = [320, 480]

@@ -10,6 +10,7 @@
 [board]
 vendor = "Assistant Core"
 title = "Assistant Core 2.0\" Touch"
+url = "https://github.com/assistant-core/xiaozhi-esp32/tree/assistantcore/main/boards/assistantcore-2.0-touch"
 m5emu = "assistantcore-2.0-touch"
 
 # ============================================================================================

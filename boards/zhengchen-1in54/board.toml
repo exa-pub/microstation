@@ -8,6 +8,7 @@
 [board]
 vendor = "Zhengchen"
 title = "Zhengchen 1.54\" TFT"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/zhengchen/1.54tft-wifi"
 m5emu = "zhengchen-1.54tft"
 verified = "emulator"
 

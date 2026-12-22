@@ -6,6 +6,7 @@
 [board]
 vendor = "Movecall"
 title = "Movecall Moji"
+url = "https://oshwhub.com/movecall/moji-xiaozhi-ai-derivative-editi"
 m5emu = "movecall-moji"
 verified = "emulator"
 

@@ -10,6 +10,7 @@
 [board]
 vendor = "Waveshare"
 title = "ESP32-P4-Nano + 10.1-DSI-TOUCH-A"
+url = "https://docs.waveshare.com/ESP32-P4-NANO"
 m5emu = "esp32-p4-nano-10.1-a"
 verified = "emulator"
 

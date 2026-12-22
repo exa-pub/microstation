@@ -9,6 +9,7 @@
 [board]
 vendor = "LILYGO"
 title = "LILYGO T-CameraPlus-S3 V1.0-V1.1"
+url = "https://lilygo.cc/products/t-camera-plus-s3"
 m5emu = "t-cameraplus-s3"
 touch = [240, 240]
 verified = "emulator"

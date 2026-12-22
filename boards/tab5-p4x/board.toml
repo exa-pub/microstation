@@ -9,6 +9,7 @@
 [board]
 vendor = "M5Stack"
 title = "Tab5 (ESP32-P4 v3)"
+url = "https://docs.m5stack.com/en/core/Tab5"
 m5emu = "tab5-p4x"
 verified = "emulator"
 

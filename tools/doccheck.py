@@ -23,7 +23,7 @@ HARD = 5000
 USUAL_README, USUAL_DECISION, USUAL_DOC = 1500, 2500, 3000
 # Not limited in size: the lists of boards, generated from the descriptors (tools/boarddesc):
 # this file, and the part of the README between these markers.
-UNLIMITED = {"docs/boards.md"}
+UNLIMITED = {"docs/catalog.md"}
 GENERATED = re.compile(r"^<!-- boards:.*?^<!-- /boards -->$", re.M | re.S)
 # Not docs: upstream files, test output, and files the firmware ships to the device (the
 # bot's skill text, the app API reference served as /API.md, the device's own /README.md).

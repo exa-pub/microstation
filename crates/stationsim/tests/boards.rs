@@ -30,7 +30,7 @@ fn presets_map_to_the_ui_presets() {
 }
 
 /// The sign-in's QR code (longer than the WiFi setup's) reads on every board's screen but the
-/// 128×32 OLEDs and the 160×160 round ones: those boards cannot be set up, and docs/boards.md
+/// 128×32 OLEDs and the 160×160 round ones: those boards cannot be set up, and docs/catalog.md
 /// says so (`too_small` of tools/boarddesc's `list`).
 #[test]
 fn the_sign_in_code_reads_on_every_screen_but_the_smallest() {

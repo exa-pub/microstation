@@ -13,6 +13,7 @@
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-Touch-LCD-1.54"
+url = "https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.54"
 m5emu = "esp32-s3-touch-lcd-1.54"
 
 # ============================================================================================

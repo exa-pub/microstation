@@ -7,6 +7,7 @@
 [board]
 vendor = "Alientek"
 title = "Alientek ESP32 AI Chat Robot (DNESP32S3M)"
+url = "https://www.openedv.com/docs/boards/esp32/ATK-CHAT_ROBOT.html"
 m5emu = "atk-dnesp32s3m"
 verified = "emulator"
 

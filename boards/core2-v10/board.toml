@@ -6,6 +6,7 @@
 [board]
 vendor = "M5Stack"
 title = "M5Stack Core2 v1.0"
+url = "https://docs.m5stack.com/en/core/Core2"
 m5emu = "core2-v1.0"
 touch = [320, 280]
 

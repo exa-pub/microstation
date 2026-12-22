@@ -9,6 +9,7 @@
 vendor = "Maza AI"
 verified = "emulator"
 title = "Maza AI ESP32-S3"
+url = "https://maza-ai.com/#board"
 m5emu = "maza-ai-esp32-s3"
 
 # ============================================================================================

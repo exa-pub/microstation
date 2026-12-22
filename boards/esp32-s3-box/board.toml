@@ -7,6 +7,7 @@
 [board]
 vendor = "Espressif"
 title = "Espressif ESP32-S3-BOX"
+url = "https://github.com/espressif/esp-box/blob/master/docs/hardware_overview/esp32_s3_box/hardware_overview_for_box.md"
 m5emu = "esp32-s3-box"
 
 # ============================================================================================

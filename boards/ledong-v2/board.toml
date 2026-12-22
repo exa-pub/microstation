@@ -9,6 +9,7 @@
 [board]
 vendor = "Labplus"
 title = "Labplus Ledong V2"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/labplus/ledong-v2"
 m5emu = "ledong-v2"
 verified = "emulator"
 

@@ -11,6 +11,7 @@
 [board]
 vendor = "RYMCU"
 title = "RYMCU BigSmart"
+url = "https://github.com/rymcu/BigSmart-Open"
 m5emu = "rymcu-bigsmart"
 touch = [320, 240]
 

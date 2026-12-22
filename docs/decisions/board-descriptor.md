@@ -14,7 +14,7 @@
 
 **The wiring** is m5emu's, the boards' source of truth: `[chip]` and `[wiring]` have its
 `device.toml` schema (m5emu `docs/wiring.md`), the keys the firmware reads. `[board]` adds
-the vendor, the m5emu id, the look's `touch` range, `limit` (what [people](../boards.md) must
+the vendor, the page of the board (`url`), the m5emu id, the look's `touch` range, `limit` (what [people](../catalog.md) must
 know) and `verified = "hardware"`: only those boards get release files
 ([ci-boards.md](ci-boards.md)).
 

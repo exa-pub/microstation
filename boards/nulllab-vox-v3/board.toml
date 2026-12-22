@@ -6,6 +6,7 @@
 [board]
 vendor = "Nulllab"
 title = "Nulllab AI-VOX V3"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/nulllab-ai-vox-v3"
 m5emu = "nulllab-ai-vox-v3"
 verified = "emulator"
 

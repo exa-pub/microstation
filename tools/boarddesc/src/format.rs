@@ -29,13 +29,15 @@ pub struct File {
 pub struct Meta {
     pub vendor: String,
     pub title: String,
+    /// The page of the board (the maker's; else the project its wiring is known from).
+    pub url: String,
     /// The device's id in m5emu's catalog.
     pub m5emu: Option<String>,
     /// The touch panel's range (m5emu's look `touch`): what a touch part without `size` reports.
     pub touch: Option<[u16; 2]>,
-    /// Where the board was tested: `hardware` (it gets release files) or `emulator`.
+    /// Where the board was tested: `hardware` or `emulator` (what each means: docs/catalog.md).
     pub verified: Option<String>,
-    /// What does not work and stops a normal use, for people (docs/boards.md): "USB power only".
+    /// What does not work and stops a normal use, for people (docs/catalog.md): "USB power only".
     pub limit: Option<String>,
 }
 

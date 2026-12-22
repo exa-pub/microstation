@@ -8,6 +8,7 @@
 [board]
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-Touch-LCD-3.5B"
+url = "https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5B"
 m5emu = "esp32-s3-touch-lcd-3.5b"
 verified = "emulator"
 touch = [320, 480]

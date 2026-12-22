@@ -7,6 +7,7 @@
 [board]
 vendor = "Yunliao"
 title = "Yunliao S3"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/yunliao-s3"
 m5emu = "yunliao-s3"
 verified = "emulator"
 

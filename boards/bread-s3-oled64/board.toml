@@ -6,6 +6,7 @@
 vendor = "DIY"
 verified = "emulator"
 title = "Bread Compact ESP32-S3 (0.96\" OLED)"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/bread-compact-wifi"
 m5emu = "bread-compact-s3-128x64"
 
 # ============================================================================================

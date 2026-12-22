@@ -9,6 +9,7 @@
 [board]
 vendor = "CyberAI"
 title = "CyberAI Cyber VoCat v2.0"
+url = "https://github.com/78/xiaozhi-esp32/tree/main/main/boards/cyberai"
 m5emu = "cyber-vocat-v2.0"
 verified = "emulator"
 touch = [360, 360]

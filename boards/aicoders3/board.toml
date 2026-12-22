@@ -5,6 +5,7 @@
 [board]
 vendor = "AiCoder"
 title = "AiCoderS3"
+url = "https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Under_Development/testing/AiCoderS3.yaml"
 m5emu = "aicoders3"
 verified = "emulator"
 
