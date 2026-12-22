@@ -26,8 +26,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # one of each SoC, audio topology and display class (docs/decisions/ci-boards.md)
 REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3", "touch-lcd-1in83",
                    "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher", "bread-s3-lcd", "t-circle-s3-v11",
-                   "yunliao-s3", "bread-s3-oled64", "s3-audio-board", "doit-aibox",
-                   "cores3", "lcd-ev-board", "atk-s3-box", "voice-pe", "p4-func-ev-v16"]
+                   "yunliao-s3", "bread-s3-oled64", "cores3", "lcd-ev-board", "atk-s3-box",
+                   "p4-func-ev-v16"]
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
 # (tools/boarddesc: dcs_table, touch_driver, line_host)
 DRIVER_CHIPS = {
@@ -36,8 +36,6 @@ DRIVER_CHIPS = {
     "dcs-qspi": ["st77916", "co5300", "sh8601", "spd2010", "axs15231b", "st77922"],
     "rgb-panel": ["st7701s", "gc9503", "st7262"],
     "dsi-panel": ["ek79007", "ili9881c", "jd9365", "st7701s", "st7701", "hx8394", "st7102"],
-    "xmos": ["xu316", "xvf3800"],
-    "tlv320aic3x": ["tlv320aic3204", "tlv320aic3104"],
     "ssd16xx": ["ssd1681", "ssd1677", "ssd1608", "ssd16xx", "ssd2683"],
     "ssd1306": ["ssd1306", "sh1106"],
     "ft6336u": ["ft6336u", "ft6206", "ft6236", "ft5x06", "ft5336", "ft3168", "ft6146"],
@@ -67,9 +65,7 @@ def load_boards():
         boards[id] = {
             "soc": soc,
             "verified": d["board"].get("verified"),
-            # (a status light's strip is driven by ws2812)
-            "chips": {p.get("chip") for p in d.get("wiring", {}).get("part", []) if p.get("chip")}
-            | ({"ws2812"} if "strip" in d.get("station", {}).get("light", {}) else set()),
+            "chips": {p.get("chip") for p in d.get("wiring", {}).get("part", []) if p.get("chip")},
         }
     for b in boards.values():
         b["release"] = b["verified"] == "hardware"

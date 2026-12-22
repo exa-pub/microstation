@@ -1389,7 +1389,6 @@ dependencies = [
  "station",
  "ui-compact",
  "ui-epaper",
- "ui-headless",
  "ui-oled",
  "ui-round",
  "ui-touch-rect",
@@ -1493,15 +1492,6 @@ version = "0.1.0"
 dependencies = [
  "embedded-graphics-core",
  "uikit",
- "uimodel",
-]
-
-[[package]]
-name = "ui-headless"
-version = "0.1.0"
-dependencies = [
- "embedded-graphics-core",
- "uifocus",
  "uimodel",
 ]
 

@@ -31,8 +31,8 @@ runs (`[station.bus]`), the roles (`screen.part`, `input.touch`, `audio.*`, `pow
 the power-up sequence, the panel set-up, the ES7210's slots and microphone inputs, key roles,
 the UI profile where needed, tuning measured on the board. The caps derive from both halves
 (a part of kind `rtc` gives `rtc: true`, one key without touch `KeyClass::One`). `echo_ref`:
-`codec-internal`, `board-loopback` (the speaker's signal on a microphone input), `dsp`,
-`software-only`, `none`.
+`codec-internal`, `board-loopback` (the speaker's signal on a microphone input), `software-only`,
+`none`.
 
 The runtime:
 
@@ -63,8 +63,6 @@ The runtime:
   its set-up. The AXS15231B takes no row address there: every flush sends the rows from 0
   down to the lowest dirty one. A touch chip may have an I2C bus of its own; no other part shares it.
 - An OLED (SSD1306, SH1106) sits on the board's `i2c` bus.
-- Without a screen, `[station.light]` names the status light: a `strip` of the wiring (`chip`
-  `ws2812` or `sk6812`, on the RMT) or a plain LED's `line` (then not the keys' blink LED).
 - RGB panels: a bus `kind = "rgb"`, the set-up a `spi` bus ([rgb-panels.md](rgb-panels.md));
   i80 panels: `kind = "i80"`.
 

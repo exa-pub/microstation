@@ -113,10 +113,6 @@ pub struct AudioCaps {
     /// control of full-duplex calls. A codec's DAC loopback, or a board's own copy of what it
     /// wrote, delayed to match.
     pub echo_ref: bool,
-    /// The microphone stream is already free of what the speaker plays: a voice DSP in front
-    /// of the microphones cancels the echo with the playback it forwards. Calls run full duplex
-    /// without the station's echo control.
-    pub echo_cancelled: bool,
 }
 
 /// What the board is, handed to the core at start-up. Portable code takes every hardware fact
@@ -156,18 +152,11 @@ impl BoardCaps {
     /// Calls run full duplex: the microphone stays open while the bot speaks. Only where the
     /// board can run both directions and hand out the speaker's signal with the microphone's
     /// ([`AudioCaps::echo_ref`]): the audio task's echo control needs it (`callaudio::echo`), and a
-    /// call without echo control would hear the bot and let it interrupt itself; or where a DSP
-    /// has already taken the echo out ([`AudioCaps::echo_cancelled`]). Elsewhere calls run in
-    /// turns.
+    /// call without echo control would hear the bot and let it interrupt itself. Elsewhere
+    /// calls run in turns.
     pub fn duplex_calls(&self) -> bool {
         let audio = &self.audio;
-        audio.mic && audio.speaker && audio.full_duplex && (audio.echo_ref || audio.echo_cancelled)
-    }
-
-    /// The audio task runs its own echo control on the microphone (a full-duplex call on a
-    /// board whose reference arrives with the microphone).
-    pub fn echo_control(&self) -> bool {
-        self.duplex_calls() && self.audio.echo_ref
+        audio.mic && audio.speaker && audio.full_duplex && audio.echo_ref
     }
 
     /// The descriptor the UI is built from.

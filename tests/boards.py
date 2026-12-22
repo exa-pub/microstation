@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
-drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it
-(without a screen: the status light moves, its LEDs take frames, and a key press changes it),
+drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it,
 an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker
 plays (what its codec, DAC or amplifier puts out reaches the host), and where the speaker's signal
 is wired back to the ADC (board loopback) or the codec returns it (codec-internal), the reference
@@ -39,8 +38,6 @@ SHOT_A, SHOT_B, MIC_AT, DUPLEX_AT, TAP_AT, END = 7.0, 8.5, 9.0, 11.0, 15.0, 16.0
 # the keys' and the knob's branches: a press (or a detent) at KEY_AT, the screen at KEY_SHOT
 # (after the next screen's set-up), against a branch without either
 KEY_AT, KEY_SHOT = 8.6, 11.0
-# a headless board's light: the bring-up console's `shot` of its pixels this long after the key
-LIGHT_SHOTS = [0.3 + 0.25 * k for k in range(6)]
 
 
 def board(id):
@@ -94,7 +91,7 @@ def run(id, image):
     b = board(id)
     dev, soc = b["board"]["m5emu"], b["chip"]["soc"]
     st = b["station"]
-    audio, screen, touch = st.get("audio", {}), st.get("screen"), st.get("input", {}).get("touch")
+    audio, screen, touch = st.get("audio", {}), st["screen"], st.get("input", {}).get("touch")
     parts = {p["id"]: p for p in b.get("wiring", {}).get("part", [])}
     d = os.path.join(EVIDENCE, id)
     os.makedirs(d, exist_ok=True)
@@ -104,7 +101,7 @@ def run(id, image):
     out.append(f"wiring: {summary.split(': ', 1)[1]}")
     out += [f"  note: {n}" for n in notes]
     errs += [f"wiring: {x}" for x in diffs]
-    w, h = screen["pixels"] if screen else (0, 0)
+    w, h = screen["pixels"]
     # the console's lines: m5emu's `serial` is an S3's or a P4's USB port (and the ESP32's UART0)
     ser = "uart0" if soc in ("esp32s3", "esp32p4") and st.get("console") == "uart" else "serial"
     # the first recording starts the codec (whose start is muted for its settling), the second
@@ -142,15 +139,10 @@ def run(id, image):
 
     steps = []
     # (an e-paper's refresh takes 2.2 s)
-    shot = KEY_SHOT + 2 if screen and screen.get("refresh") == "slow" else KEY_SHOT
-    # without a screen: the light, and its talk key pressed once
-    light = None if screen else st.get("light")
-    light_shots = [f"{KEY_AT + t:.2f} {ser} shot" for t in LIGHT_SHOTS] if light else []
-    if light and keys:
-        steps = tap(keys[0], KEY_AT, 150)
+    shot = KEY_SHOT + 2 if screen.get("refresh") == "slow" else KEY_SHOT
     # (a keypad's keys are read beside a touch panel)
     keypad = any("keypad" in k for k in keys)
-    if screen and (knob or not touch or keypad):
+    if knob or not touch or keypad:
         if len(keys) == 1 and not knob:
             steps = tap(keys[0], KEY_AT, 80) + tap(keys[0], KEY_AT + 0.2, 80)
         elif keys:
@@ -162,19 +154,18 @@ def run(id, image):
     # its contacts' quadrature by hand, 2 ms a phase)
     # A compact screen's first card has nothing to turn to: there the detent comes after the
     # key's press, on the next screen, and is compared with the key's branch.
-    round_ = bool(screen) and screen.get("corner_radius", 0) * 2 >= min(screen.get("pixels", [1, 1]))
-    after = screen and knob and not round_ and steps
+    round_ = screen.get("corner_radius", 0) * 2 >= min(screen.get("pixels", [1, 1]))
+    after = knob and not round_ and steps
     at = KEY_AT + 1.0 if after else KEY_AT
     named = next((k["encoder"] for k in wkeys if k["id"] == st.get("input", {}).get("knob")), None)
     detent = [f"{at + 0.002 * i:.3f} gpio {named[p]} {l}" for i, (p, l) in
               enumerate([(0, 0), (1, 0), (0, 1), (1, 1)])] if named else [f"{at} knob cw 1"]
-    turn = ((steps if after else []) + detent) if screen and knob else []
+    turn = ((steps if after else []) + detent) if knob else []
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
-    panel = bool(screen and screen.get("backlight") == "panel")
+    panel = screen.get("backlight") == "panel"
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
     press = None
-    # (a headless board without a key still gets its light's shots: korvo-1)
-    if steps or turn or levels or light_shots:
+    if steps or turn or levels:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")
@@ -186,17 +177,10 @@ def run(id, image):
         if turn:
             branches.insert(2, branch("turn", turn))
         if steps:
-            branches.insert(2, branch("key", steps + light_shots))
-        if light_shots:
-            # (its shots come before the trunk's microphone: before the main branch)
-            branches.insert(next(i for i, x in enumerate(branches) if x["name"] == "main"), branch("idle", light_shots))
-        else:
-            branches.append({"name": "idle", "seconds": shot, "screenshot": "idle.png", "stdout": "idle.out",
-                             "stderr": "idle.err"})
+            branches.insert(2, branch("key", steps))
+        branches.append({"name": "idle", "seconds": shot, "screenshot": "idle.png", "stdout": "idle.out",
+                         "stderr": "idle.err"})
         press = ("the keys" if steps else "") + (" and " if steps and turn else "") + ("the knob" if turn else "")
-    if not screen:
-        for x in branches:
-            x.pop("screenshot", None)
     with open(os.path.join(d, "branches.jsonl"), "w") as f:
         f.write("".join(json.dumps(x) + "\n" for x in branches))
     # a WiFi co-processor runs its own firmware: the C6's ESP-Hosted slave, if there is one
@@ -241,13 +225,11 @@ def run(id, image):
     out.append(f"I2C: {len(want) - len(missing)} of {len(want)} chips answered" + (f"; not {', '.join(hex(a) for a in missing)}" if missing else ""))
     # (an IMU, a current monitor, a fuel gauge, a charger, a sensor, a camera, an RTC or a
     # co-processor the station never reads may stay silent)
-    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov3660", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030", "stm8", "lsm6ds3tr_c", "ina226", "sc2336") and "address" in v}
+    quiet = {v["address"] for v in parts.values() if v.get("chip") in ("bmi270", "mpu6886", "icm_42607_p", "qmi8658", "qma6100p", "sc7a20", "ina3221", "bq27220", "sy6970", "shtc3", "aht20", "ltr_303als", "ov2640", "ov5640", "gc2145", "gc0308", "ltr553", "rx8130ce", "stm32g030", "stm8", "lsm6ds3tr_c", "ina226", "sc2336") and "address" in v}
     if set(missing) - quiet:
         errs.append(f"I2C chips did not answer: {', '.join(hex(a) for a in sorted(set(missing) - quiet))}")
     # ---- the first screen: drawn (no colour covers 99.5 % of it) and the same 1.5 s later
     try:
-        if not screen:
-            raise LookupError
         _, _, a = png_pixels(os.path.join(d, "a.png"))
         _, _, bb = png_pixels(os.path.join(d, "b.png"))
         count = {}
@@ -302,10 +284,6 @@ def run(id, image):
                 errs.append("the panel's brightness did not dim the screen")
             if dark > 0.5:
                 errs.append("the panel's brightness did not darken the screen")
-    except LookupError:
-        out.append("screen: none the firmware drives")
-        if light:
-            light_checks(d, b, light, report, press, out, errs)
     except (OSError, AssertionError, zlib.error) as e:
         errs.append(f"no screenshot: {e}")
     # ---- the microphone heard 1 kHz: ~2000 zero crossings in a second
@@ -345,64 +323,6 @@ def run(id, image):
     with open(os.path.join(d, "result.txt"), "w") as f:
         f.write("\n".join(out + [f"FAIL: {e}" for e in errs]) + "\n")
     return out, errs, wall
-
-
-def light_shots(path):
-    """-> the `shot` dumps in a console log: each a list of RGB565 pixels."""
-    shots, cur = [], []
-    for line in open(path, errors="replace").read().splitlines():
-        line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
-        if not line.startswith("#S "):
-            continue
-        body = line[3:]
-        if body.startswith("end"):
-            data, px = bytes.fromhex("".join(cur)), []
-            for k in range(0, len(data) - 2, 3):
-                px += [data[k + 1] << 8 | data[k + 2]] * data[k]
-            shots.append(px)
-            cur = []
-        else:
-            cur.append(body)
-    return shots
-
-
-def hue(px):
-    """A pixel's colour in a word."""
-    r, g, b = (px >> 11) * 255 // 31, (px >> 5 & 63) * 255 // 63, (px & 31) * 255 // 31
-    if max(r, g, b) < 24:
-        return "off"
-    if r > 2 * g and r > 2 * b:
-        return "red"
-    if r > b and g > b and r >= g:
-        return "amber"
-    if b > r and b >= g:
-        return "blue"
-    if g > r and g > b:
-        return "green"
-    return "white"
-
-
-def light_checks(d, b, light, report, press, out, errs):
-    """A headless board: its light moves (setup waits for the user), a key press changes it, and
-    a strip's LEDs took the frames."""
-    idle = light_shots(os.path.join(d, "idle.out")) if os.path.exists(os.path.join(d, "idle.out")) else []
-    key = light_shots(os.path.join(d, "key.out")) if press and os.path.exists(os.path.join(d, "key.out")) else []
-    words = lambda shots: " ".join("/".join(sorted({hue(p) for p in s})) for s in shots)
-    out.append(f"light: idle {words(idle) or 'no shots'}")
-    if len(idle) < len(LIGHT_SHOTS):
-        errs.append(f"the light: {len(idle)} of {len(LIGHT_SHOTS)} shots")
-    elif len({tuple(s) for s in idle}) < 2:
-        errs.append("the light does not move while setup waits")
-    if press:
-        out.append(f"light: key  {words(key) or 'no shots'}")
-        if not key or key == idle:
-            errs.append("the light did not answer the key")
-    if "strip" in light:
-        m = re.search(rf"\[emu\] leds {re.escape(light['strip'])}: (\d+) refreshes", report)
-        n = int(m.group(1)) if m else 0
-        out.append(f"leds: {n} frames reached the {light['strip']}")
-        if n < 2:
-            errs.append(f"the {light['strip']}'s LEDs took no frames")
 
 
 def main():

@@ -18,11 +18,10 @@
 - **Representatives:** one per SoC, audio topology and display class: Core2 v1.3 and v1.1,
   e-paper, BOX-3, Touch-LCD-1.83, MagiClick 2.5 (compact), Touch-LCD-1.85C (round, QSPI),
   SenseCAP Watcher (knob), Bread Compact S3 LCD (I2S microphone and amplifier), T-Circle-S3
-  V1.1 (PDM microphone), Yunliao S3 (ES8388), Bread Compact S3 OLED 128×64 (oled), S3 Audio
-  Board (headless, an SK6812 ring), DOIT AIBox (headless, a plain LED), CoreS3 (AW88298 and
-  ES7210), ESP32-S3-LCD-EV-Board (RGB panel), ATK-DNESP32S3-BOX (i80 panel), Voice PE (XMOS
-  DSP), P4X Function-EV (ESP32-P4, the C6 co-processor). A new UI profile, audio topology,
-  display bus or SoC adds its pilot.
+  V1.1 (PDM microphone), Yunliao S3 (ES8388), Bread Compact S3 OLED 128×64 (oled), CoreS3
+  (AW88298 and ES7210), ESP32-S3-LCD-EV-Board (RGB panel), ATK-DNESP32S3-BOX (i80 panel), P4X
+  Function-EV (ESP32-P4, the C6 co-processor). A new UI profile, audio topology, display bus or
+  SoC adds its pilot.
 - **Per board:** a production link (with the OTA slot check) and a bring-up link. The P4's
   smoke test runs its C6 with the ESP-Hosted 2.12.3 slave LILYGO publishes.
 

@@ -44,12 +44,7 @@ m5pm1 = { path = "../power/m5pm1" }
 aw88298 = { path = "../audio/aw88298" }
 aw87559 = { path = "../audio/aw87559" }
 lp5562 = { path = "../led/lp5562" }
-ws2812 = { path = "../led/ws2812" }
 rgb-panel = { path = "../display/rgb-panel" }
-xmos = { path = "../audio/xmos" }
-tlv320aic3x = { path = "../audio/tlv320aic3x" }
-pcm5122 = { path = "../audio/pcm5122" }
-tas2780 = { path = "../audio/tas2780" }
 ssd1306 = { path = "../display/ssd1306" }
 st7305 = { path = "../display/st7305" }
 ssd16xx = { path = "../display/ssd16xx" }

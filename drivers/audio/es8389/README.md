@@ -13,5 +13,5 @@ runtime.
 - `[[wiring.part]]` `chip = "es8389"`, `bus`, `address` (0x10–0x13 by AD1/AD0), `supply` if switched;
   `inputs` (left and right: `diff`, `single-a`, `single-b`).
 - The I2S bus's `mclk` (required: the driver does not clock from BCLK).
-- `[station.audio] echo_ref = "codec-internal"` (BOX2, Korvo-1), or the ES7210's board loopback where
+- `[station.audio] echo_ref = "codec-internal"` (BOX2), or the ES7210's board loopback where
   the ES8389 only plays (Touch-LCD-7C). `[station]`: PGA gain, DAC volume.

@@ -12,7 +12,8 @@ A profile is the screens of one class of screen and input; the board's class pic
 | `compact` | small colour, 1–3 keys, no touch (128×128 to 280×240, bars like 160×80) |
 | `round` | round colour (240–466 across), touch, a knob or keys |
 | `oled` | 1-bit and fast, keys (128×64, 128×32) |
-| `headless` | no screen: a status light and a key |
+
+A board needs a screen: without one WiFi setup and sign-in can't be done (`boarddesc` refuses it).
 
 `compact`, `round` and `oled` share `uifocus`: the screens as sets of items with one focused, the
 navigation, the keys' gestures and the widgets. Every input becomes an intent (next,
@@ -42,12 +43,6 @@ beside their text. 128×32 has no room for a QR code.
 E-paper elsewhere: the 1.54"'s grid, more rows a page, its pictures centred; a bar (under
 160 px tall) sets them side by side. The 3.97" draws at 400×240, doubled (1:1 type: 1.5 mm).
 
-Headless: the status light is the board's screen, one pixel per LED (a plain LED one 1-bit
-pixel). Colour says the state (amber setup, blue listening, green speaking, red error), motion
-or rhythm says it is busy. The talk key: held talks, a press calls the main bot, hangs up,
-interrupts or stops. Questions that need a screen get their safe answer (deny, later, skip).
-Setup without a screen (the Wi‑Fi page's link, the sign-in link) is not there yet.
-
 ## Why
 
 - The same product on every board: one state machine means one behaviour, tested once; a
@@ -56,7 +51,5 @@ Setup without a screen (the Wi‑Fi page's link, the sign-in link) is not there 
   glass curves away; a dial and an arc are what a round screen does well.
 - Buttons in place of the e-paper's up/down where there are enough keys: select is one press,
   without the double-press wait.
-- A light as a screen keeps the UI task, its timing and the contract as they are; the frontend
-  stays a pure state machine, tested on the host like the others.
 - The e-paper keeps its own navigation for now: its pages, slow refresh and two-key model are
   measured on the board.

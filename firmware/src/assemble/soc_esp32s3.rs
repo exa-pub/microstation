@@ -32,13 +32,9 @@ pub type ConsoleRx = esp_hal::uart::UartRx<'static, esp_hal::Async>;
     board_display = "dcs-spi",
     board_display = "dcs-qspi",
     board_display = "dcs-i80",
-    board_display = "rgb",
-    board_codec = "dsp"
+    board_display = "rgb"
 )))]
 const HEAP_STATIC: usize = 112 * 1024;
-/// (a voice DSP's 32-bit stereo rings take 24 KiB more: `audio_codec`)
-#[cfg(board_codec = "dsp")]
-const HEAP_STATIC: usize = 88 * 1024;
 #[cfg(any(
     board_display = "dcs-spi",
     board_display = "dcs-qspi",

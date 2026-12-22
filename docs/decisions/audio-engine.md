@@ -18,8 +18,8 @@
   a shared port. A PDM microphone sits on I2S0, the only port with the PDM filter.
 - An I2S MEMS microphone is read as 32-bit words in the slot its L/R strap picks (it needs
   64 bit clocks a frame); its gain and a PDM microphone's are digital, in 6 dB steps. On the
-  speaker's port (no codec there: the Otto Robot CAM, the Onju Voice) the port's slots are 32
-  bits both ways, the amplifier's word in both.
+  speaker's port (no codec there: the Otto Robot CAM) the port's slots are 32 bits both ways,
+  the amplifier's word in both.
 - `[station.codec]` holds the engine's rate and levels also without a codec chip:
   `mic_adc_db` and `mic_adc_loud_db` are the gain the firmware switches for a loud source;
   `mic_pga_db` only for an ES8311's microphone.
@@ -30,10 +30,6 @@
   only with the microphone on the codec, not with a TDM ADC.
 - An amplifier without an enable pin is switched by its supply, unless the microphone shares
   that supply: then it is on while the audio runs. A board without an `i2c` bus runs without one.
-- A voice DSP (XU316, XVF3800; the firmware in its own flash) is the codec and the microphone:
-  32-bit stereo at its rates, resampled at the edge. It cancels the echo: calls run full
-  duplex without the station's echo control. An XU316 drives the clocks (the SoC's I2S its
-  slave).
 
 ## Why
 
@@ -41,7 +37,6 @@
   mute, one resampler for both directions, the codec's lingering. A second module per wiring
   would copy it.
 - One rate for both ports keeps one decimator and one clock plan; the call's rates stay as
-  decided ([call-audio-rates.md](call-audio-rates.md)). A DSP's rates are its firmware's.
-- A DSP takes seconds to boot and its DAC needs its clocks: once at boot, not per stream.
+  decided ([call-audio-rates.md](call-audio-rates.md)).
 - An I2S amplifier reads the top bits of a 32-bit slot as it reads a 16-bit one, so sharing
   its port with a microphone costs only a transmit ring of 32-bit words.
