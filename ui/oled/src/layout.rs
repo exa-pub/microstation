@@ -65,7 +65,8 @@ impl Lay {
         Rect::new(q.right() + 2, 0, self.w - q.right() - 2, self.h)
     }
 
-    /// How the chat is set: plain text, the user's lines framed on the right.
+    /// How the chat is set: plain text, the user's lines framed on the right, everything on the
+    /// rows of the screen, so that no line is ever cut in half.
     pub fn chat_style(&self) -> Style {
         let col = self.w - 4;
         Style {
@@ -74,9 +75,10 @@ impl Lay {
             bubble: col * 9 / 10,
             pad_x: 3,
             pad_y: 0,
-            gap: 2,
+            gap: 0,
             card_h: ROW,
             fonts: Fonts::SMALL,
+            tight: true,
         }
     }
 

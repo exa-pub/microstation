@@ -109,6 +109,8 @@ pub struct Para<'a> {
     pub max_lines: u16,
     /// Line alignment.
     pub align: Align,
+    /// No space between blocks: every line, a rule too, is a line of the regular face high.
+    pub tight: bool,
 }
 
 impl<'a> Para<'a> {
@@ -120,6 +122,7 @@ impl<'a> Para<'a> {
             md: false,
             max_lines: 0,
             align: Align::Left,
+            tight: false,
         }
     }
 
@@ -131,6 +134,7 @@ impl<'a> Para<'a> {
             md: true,
             max_lines: 0,
             align: Align::Left,
+            tight: false,
         }
     }
 
@@ -797,14 +801,15 @@ fn layout<'a>(
 
         // (taken up at a mark: its line's top, the gap before the block is in it)
         let resumed = from.take();
-        if resumed.is_none() {
+        if resumed.is_none() && !p.tight {
             y += gap;
         }
         gap = 0;
         if block == Block::Rule {
+            let h = if p.tight { lh } else { 9 };
             let go_on = sink(&VLine {
                 y,
-                h: 9,
+                h,
                 x: 0,
                 start: Inline::new("", false),
                 end: 0,
@@ -821,7 +826,7 @@ fn layout<'a>(
             if !go_on {
                 break 'blocks;
             }
-            y += 9;
+            y += h;
             m.w = width;
             continue;
         }
@@ -1025,7 +1030,7 @@ fn draw_line(
     }
     match l.block {
         Block::Rule => {
-            c.fill(Rect::new(x, top + 4, width, 1), col.dim.mix(col.bg, 16));
+            c.fill(Rect::new(x, top + l.h / 2, width, 1), col.dim.mix(col.bg, 16));
             return;
         }
         Block::Code => c.fill(Rect::new(x, top, width, l.h), col.code_bg),

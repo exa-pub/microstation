@@ -146,6 +146,7 @@ impl Lay {
             gap: if small { 3 } else { 6 },
             card_h: self.m.row_h,
             fonts: if small { Fonts::SMALL } else { Fonts::BODY },
+            tight: false,
         }
     }
 

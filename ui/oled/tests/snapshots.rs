@@ -86,6 +86,72 @@ fn the_buttons_card_shows_every_key_whole() {
 }
 
 #[test]
+fn a_chat_scrolls_by_whole_lines() {
+    use uimodel::{ChatRow, ChatUpdate, Model, RowKind};
+    let row = |id, kind, text: &str| ChatRow {
+        id,
+        kind,
+        text: text.into(),
+        pending: false,
+    };
+    let rows = vec![
+        row(1, RowKind::Notice, "Today 4:11 AM"),
+        row(2, RowKind::User, "Water the plants"),
+        row(
+            3,
+            RowKind::Bot,
+            "# Plants\n\nNoted:\n- ficus\n- fern\n\n---\n\n```\nwater 2\n```\nThat is all.",
+        ),
+        row(4, RowKind::File, "clock.wasm\n12 KB"),
+        row(5, RowKind::Bot, "Noted.\n\nFriday at nine.\n\nThat is all."),
+        row(6, RowKind::Call, "Voice chat · 12 min"),
+    ];
+    for (dir, desc) in boards() {
+        // the newest end after every row, then every page up to the first
+        let mut sims = Vec::new();
+        for n in 1..=rows.len() {
+            let mut sim = Sim::new(desc, false);
+            sim.ev(Event::Go(Route::Chat));
+            sim.ev(Event::Model(Model::Chat(ChatUpdate::Open {
+                bot: 1,
+                session: 7,
+                title: "Grok".into(),
+                rows: rows[..n].to_vec(),
+                more_older: false,
+            })));
+            sims.push(sim);
+        }
+        let mut sim = sims[rows.len() - 1].clone();
+        for _ in 0..40 {
+            sim.intent(Intent::Prev);
+            sims.push(sim.clone());
+        }
+        let mut seen = String::new();
+        for sim in &sims {
+            let mut t = Texts::default();
+            sim.ui.draw(&mut t);
+            for (i, run) in t.0.iter().enumerate() {
+                assert!(!run.clipped, "{dir}: {run:?} is cut");
+                assert_eq!(run.rect.y % 16, 0, "{dir}: {run:?} is off the rows");
+                let over = t.0[..i].iter().find(|r| r.rect.intersects(&run.rect));
+                assert_eq!(over, None, "{dir}: drawn over by {run:?}");
+                seen.push_str(&run.text);
+            }
+        }
+        for text in [
+            "Plants",
+            "fern",
+            "water 2",
+            "12 KB",
+            "Friday at nine.",
+            "12 min",
+        ] {
+            assert!(seen.contains(text), "{dir}: {text:?} was never shown");
+        }
+    }
+}
+
+#[test]
 fn every_pixel_is_black_or_white() {
     for (dir, desc) in boards() {
         for scene in SCENES.iter().chain(MORE) {

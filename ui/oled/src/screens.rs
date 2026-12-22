@@ -859,6 +859,30 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Oled, view: Rect, at: ChatAt) {
                 c.fill(e, th.text);
             }
         }
+        if matches!(b.kind, RowKind::File | RowKind::UserFile | RowKind::Call) {
+            // a card is one line: the name, a file's size on the right
+            let r = Rect::new(x + s.pad_x, y, b.w - 2 * s.pad_x, b.h);
+            let (name, size) = text_s.split_once('\n').unwrap_or((text_s, ""));
+            let sw = if size.is_empty() {
+                0
+            } else {
+                text::measure(&SMALL, size) + 6
+            };
+            let name = if b.kind == RowKind::Call {
+                content::call_row(name, &SMALL, r.w)
+            } else {
+                name.into()
+            };
+            line(
+                c,
+                Rect::new(r.x, r.y, r.w - sw, r.h),
+                &name,
+                th.text,
+                Align::Left,
+            );
+            line(c, r, size, th.text, Align::Right);
+            continue;
+        }
         text::draw_para_marked(
             c,
             x + s.pad_x,

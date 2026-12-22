@@ -1271,10 +1271,16 @@ fn ui_block(
             } else {
                 text::measure(&SMALL, sub) + 8
             };
+            let tw = b.w - 34 - sw;
+            let name = if b.kind == RowKind::Call {
+                content::call_row(name, s.fonts.regular, tw)
+            } else {
+                name.into()
+            };
             kit::line(
                 c,
-                Rect::new(x + 30, y, b.w - 34 - sw, b.h),
-                name,
+                Rect::new(x + 30, y, tw, b.h),
+                &name,
                 s.fonts.regular,
                 th.text,
                 th.surface,
