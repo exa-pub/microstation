@@ -15,9 +15,9 @@
   what ships must not depend on what an earlier run left. It costs little, because a job of
   `board-files.yml` compiles the dependencies once and links a dozen boards. The promote and
   the candidates use that same workflow, so only the version differs.
-- **Symbols of the emulator-tested boards are names without line numbers:** full debug
-  information is 13 MB per board compressed, for all of them about the 2 GB GitHub takes in one file.
-  The image is the same commit's, so a build with line numbers can be made when needed.
+- **Symbols of the emulator-tested boards are function names, without line numbers:** full debug
+  information is 13 MB per board compressed, for all of them about the 2 GB GitHub takes in one
+  file. An image is the same only with the same debug setting, so all of them build that way.
 - **Which boards run** (`tools/ci/plan.py`):
   - pull request: the boards the change touches (their directory, a driver they use, or
     every board for shared code) and the representatives, with the m5emu smoke test;

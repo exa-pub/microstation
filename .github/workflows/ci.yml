@@ -192,6 +192,10 @@ jobs:
       - name: Host tests
         run: python3 tests/host.py shard ${{ matrix.shard }}
 
+      - name: Publishing (tools/ci/publish.py on a GitHub in memory)
+        if: matrix.shard == '1/3'
+        run: python3 tools/ci/test_publish.py
+
       - name: WiFi page (wasm build, node encoder, Rust receiver)
         if: matrix.shard == '1/3'
         run: web/wifi/test/run.sh

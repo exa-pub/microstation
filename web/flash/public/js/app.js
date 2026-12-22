@@ -177,8 +177,10 @@ function renderDevice() {
     installed.append(sub);
   }
   $('p-slot').textContent = inst && inst.slot ? inst.slot : '—';
-  $('guide').hidden = !b;
-  if (b) $('guide').href = b.docs;
+  $('board-links').hidden = !b;
+  if (!b) return;
+  $('board-url').href = b.url;
+  $('guide').href = b.docs;
 }
 
 /** How a board was tested, and what its owner should know, in a line. */
