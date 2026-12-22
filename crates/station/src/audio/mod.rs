@@ -571,7 +571,7 @@ pub async fn audio_task<A: AudioIn, O: AudioOut>(
                     speaker.as_mut(),
                     cmd,
                     &mut wire,
-                    caps.echo_control().then_some(&mut echo),
+                    caps.duplex_calls().then_some(&mut echo),
                 )
                 .await;
                 state(AudioState::Idle);

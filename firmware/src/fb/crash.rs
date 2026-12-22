@@ -8,7 +8,6 @@ use uikit::{
 };
 
 /// Paint the crash picture into any target (the board calls this once per band).
-#[cfg_attr(board_display = "light", allow(dead_code))]
 pub fn draw_crash_text<D: DrawTarget<Color = Rgb565>>(target: &mut D, title: &str, text: &str) {
     let size = target.bounding_box().size;
     let full = Rect::new(0, 0, size.width as i32, size.height as i32);

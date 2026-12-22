@@ -5,8 +5,7 @@
 - **P4 silicon v3 (P4X) only.** esp-hal lays out RAM for the v3 ROM; the image is built with
   Zba, Zbb and Zbs, which v3 has (ChaCha20 a third faster, SHA-256 a quarter).
 - **The P4 builds the station's binary.** Its WiFi is the ESP32-C6 behind ESP-Hosted
-  ([esp-hosted.md](esp-hosted.md)); screen, touch and audio are absent until their drivers
-  exist (the headless profile, no microphone: WiFi is set up on the console in tests).
+  ([esp-hosted.md](esp-hosted.md)), its screens are MIPI-DSI ([dsi-panels.md](dsi-panels.md)).
 - **Updates are the other chips':** same package, slots, trial and rollback. The image
   header's chip id comes from the descriptor's chip (`fwupdate::image::chip_of_soc`, a
   `const fn`). The running slot is the flash page the MMU maps for the application

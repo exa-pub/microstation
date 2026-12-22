@@ -127,17 +127,6 @@ board-bread-s3-lcd = ["chip-esp32s3", "audiokit/ram-hot"]
 # Bread Compact ESP32-S3 with an SSD1306 OLED, 128x64 and 128x32 (emulator-verified only)
 board-bread-s3-oled64 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-bread-s3-oled32 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-AUDIO-Board: no screen, an SK6812 ring (emulator-verified only)
-board-s3-audio-board = ["chip-esp32s3", "audiokit/ram-hot"]
-# Voice boards with an XMOS DSP in front of the microphones (ESP32-S3): headless; the DSP
-# cancels the echo. Home Assistant Voice PE, Seeed ReSpeaker Lite and XVF3800,
-# FutureProofHomes Satellite1. Emulator-verified only.
-board-voice-pe = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
-board-respeaker-lite = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
-board-respeaker-xvf = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
-board-satellite1 = ["chip-esp32s3", "audiokit/ram-hot", "audiokit/rate-48k-up"]
-# DOIT S3 AIBox: no screen, a plain LED (emulator-verified only)
-board-doit-aibox = ["chip-esp32s3", "audiokit/ram-hot"]
 # OLED boards, 128x64 and 128x32 (emulator-verified only)
 board-bread-s3-nt26 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-wk-s3-dev = ["chip-esp32s3", "audiokit/ram-hot"]
@@ -148,12 +137,6 @@ board-eda-robot-pro = ["chip-esp32s3", "audiokit/ram-hot"]
 board-minispk-0in96 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
 board-kevin-box-1 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-kevin-box-2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Headless boards (emulator-verified only)
-board-korvo-1 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-board-atom-echos3r = ["chip-esp32s3", "audiokit/ram-hot"]
-board-dfrobot-ai-cam = ["chip-esp32s3", "audiokit/ram-hot"]
-board-eda-super-bear = ["chip-esp32s3", "audiokit/ram-hot"]
-board-esp32-s3-cam = ["chip-esp32s3", "audiokit/ram-hot"]
 # 1-bit glasses on the e-paper profile: the reflective LCD, SSD1677, SSD2683, the SSD1608 class
 # (emulator-verified only)
 board-rlcd-4in2 = ["chip-esp32s3", "audiokit/ram-hot"]
@@ -246,10 +229,6 @@ board-cores3 = ["chip-esp32s3", "audiokit/ram-hot"]
 board-cores3-se = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack StackChan (ESP32-S3): the CoreS3 head on the servo base. Emulator-verified only.
 board-stackchan = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack AtomS3R-CAM and AtomS3R-M12 + Atomic Echo Base (ESP32-S3): headless, one key.
-# Emulator-verified only.
-board-atoms3r-cam-echo = ["chip-esp32s3", "audiokit/ram-hot"]
-board-atoms3r-m12-echo = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack StickS3 (ESP32-S3): compact, M5PM1 (its power key: back, twice: off). Emulator-verified only.
 board-sticks3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # M5Stack StopWatch (ESP32-S3): round AMOLED, M5PM1, M5IOE1. Emulator-verified only.
@@ -268,8 +247,8 @@ board-yuying-313lcd = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 # ES8311 without MCLK, ES8389. Emulator-verified only.
 board-atk-s3-box = ["chip-esp32s3", "audiokit/ram-hot"]
 board-atk-s3-box2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): the station without screen and
-# audio, its WiFi the ESP32-C6 (boards/p4-func-ev-v16/board.toml). Emulator-verified only.
+# Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): EK79007 on MIPI-DSI,
+# ES8311, its WiFi the ESP32-C6 (boards/p4-func-ev-v16/board.toml). Emulator-verified only.
 board-p4-func-ev-v16 = ["chip-esp32p4"]
 # Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, -7, -8, -10.1, -4.3, -5 and the round -3.4C, -4C (ESP32-P4 v3):
 # MIPI-DSI panels, ES8311 + ES7210, the ESP32-C6 for WiFi. Emulator-verified only.
@@ -293,8 +272,6 @@ board-corep4x = ["chip-esp32p4"]
 board-sp-muma-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Otto Robot, the camera board (ESP32-S3): an I2S microphone on the amplifier's port. Emulator-verified only.
 board-otto-robot-cam = ["chip-esp32s3", "audiokit/ram-hot"]
-# Onju Voice (ESP32-S3): headless, SK6812s; an I2S microphone on the amplifier's port. Emulator-verified only.
-board-onju-voice = ["chip-esp32s3", "audiokit/ram-hot"]
 # LCKFB SZPI ESP32-S3 (ESP32-S3): ES8311 + ES7210, the panel's select on a PCA9557. Emulator-verified only.
 board-szpi-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Waveshare ESP32-S3-Touch-LCD-1.46 (ESP32-S3): round SPD2010, an I2S microphone and DAC. Emulator-verified only.
@@ -393,7 +370,6 @@ ui-epaper = { path = "../ui/epaper" }
 ui-compact = { path = "../ui/compact" }
 ui-round = { path = "../ui/round" }
 ui-oled = { path = "../ui/oled" }
-ui-headless = { path = "../ui/headless" }
 # firmware self-update: the boot check here, the service in crates/station
 fwupdate = { path = "../crates/fwupdate" }
 
@@ -480,7 +456,6 @@ halbus = { path = "../drivers/bus/halbus" }
 ssd16xx = { path = "../drivers/display/ssd16xx" }
 ssd1306 = { path = "../drivers/display/ssd1306" }
 st7305 = { path = "../drivers/display/st7305" }
-ws2812 = { path = "../drivers/led/ws2812" }
 es8311 = { path = "../drivers/audio/es8311" }
 es8156 = { path = "../drivers/audio/es8156" }
 es8388 = { path = "../drivers/audio/es8388" }
@@ -514,10 +489,6 @@ si5351 = { path = "../drivers/misc/si5351" }
 m5pm1 = { path = "../drivers/power/m5pm1" }
 lp5562 = { path = "../drivers/led/lp5562" }
 aw88298 = { path = "../drivers/audio/aw88298" }
-xmos = { path = "../drivers/audio/xmos" }
-tlv320aic3x = { path = "../drivers/audio/tlv320aic3x" }
-pcm5122 = { path = "../drivers/audio/pcm5122" }
-tas2780 = { path = "../drivers/audio/tas2780" }
 aw87559 = { path = "../drivers/audio/aw87559" }
 es7210 = { path = "../drivers/audio/es7210" }
 es7243e = { path = "../drivers/audio/es7243e" }
@@ -586,9 +557,6 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.release.package.ui-oled]
-opt-level = "s"
-
-[profile.release.package.ui-headless]
 opt-level = "s"
 
 [profile.release.package.uifocus]

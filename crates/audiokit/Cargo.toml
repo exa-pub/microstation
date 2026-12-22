@@ -12,8 +12,6 @@ default = ["rate-44k1"]
 std = []
 # Resampler tables for 44.1 kHz sources (about 9 kB of flash).
 rate-44k1 = []
-# 16 and 24 kHz up to 48 kHz (a voice DSP's link)
-rate-48k-up = []
 # MP3 clips in `clip::ClipDecoder` (nanomp3-core: safe-Rust port of minimp3; about 23 kB of
 # decoder state, boxed).
 mp3 = ["dep:nanomp3-core"]
@@ -30,7 +28,7 @@ nanomp3-core = { version = "0.2", default-features = false, optional = true }
 
 [dev-dependencies]
 # Enables every feature for the tests of this crate.
-audiokit = { path = ".", features = ["std", "synth", "mp3", "rate-44k1", "rate-48k-up"] }
+audiokit = { path = ".", features = ["std", "synth", "mp3", "rate-44k1"] }
 # An independent MP3 decoder (MIT OR Apache-2.0 in this configuration) to cross-check ours.
 sori-mp3 = { version = "0.1", default-features = false, features = ["alloc", "huffman-lut"] }
 

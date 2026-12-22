@@ -20,9 +20,9 @@ use station::platform::Screen;
 /// Bytes per hand-over: four rows of 480 pixels, fewer of a wider screen.
 const XFER_BYTES: usize = 4 * 480 * 2;
 
-/// Rows per hand-over of a screen `w` pixels wide (a board without a screen has none).
+/// Rows per hand-over of a screen `w` pixels wide.
 const fn batch(w: usize) -> usize {
-    if w == 0 { 1 } else { XFER_BYTES / (w * 2) }
+    XFER_BYTES / (w * 2)
 }
 
 /// Where the framebuffer is (set once by the board; wire byte order, 2 bytes per pixel).
