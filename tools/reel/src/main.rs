@@ -50,10 +50,18 @@ impl Track {
         Ok(Track { frames, marks })
     }
 
-    /// The picture on the screen at `t`.
+    /// The picture on the screen at `t`. One that gives way within 50 ms is a panel still being
+    /// written (the Core2's takes about 45 ms): the finished one is shown, not a torn one that
+    /// would stay for a whole frame of the animation.
     fn at(&self, t: f64) -> &Img {
-        let i = self.frames.partition_point(|f| f.0 <= t);
-        &self.frames[i.saturating_sub(1)].1
+        let mut i = self.frames.partition_point(|f| f.0 <= t).max(1) - 1;
+        for _ in 0..3 {
+            match self.frames.get(i + 1) {
+                Some(next) if next.0 - self.frames[i].0 < 0.05 => i += 1,
+                _ => break,
+            }
+        }
+        &self.frames[i].1
     }
 
     /// `MARK[+SECONDS][*SPEED]` -> (start, speed).
