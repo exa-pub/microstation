@@ -4,10 +4,19 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::list::{input, released, too_small, KINDS};
+use crate::list::{input, too_small};
 use crate::Board;
 
 pub const FILE: &str = "web/flash/public/js/board-data.js";
+
+/// The groups of the installer's list, by UI profile.
+const KINDS: [(&str, &str); 5] = [
+    ("touch-rect", "Touch screen"),
+    ("round", "Round screen"),
+    ("compact", "Small colour screen with keys"),
+    ("oled", "OLED with keys"),
+    ("epaper", "E-paper and reflective screen"),
+];
 
 /// The partition table a board ships with, as firmware/build.sh picks it.
 fn table(b: &Board) -> &'static str {
@@ -61,7 +70,7 @@ pub fn boards_js(root: &Path) -> Result<String, String> {
                 sc.pixels[0] * sc.scale,
                 sc.pixels[1] * sc.scale,
                 json(&input(b)),
-                released(b),
+                b.board.verified.as_deref() == Some("hardware"),
             );
             if let Some(limit) = &b.board.limit {
                 let _ = write!(s, ",\"limit\":{}", json(limit));

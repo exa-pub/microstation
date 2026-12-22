@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::Board;
 
 /// The kinds of screen, by UI profile: (profile, heading).
-pub(crate) const KINDS: [(&str, &str); 5] = [
+const KINDS: [(&str, &str); 5] = [
     ("touch-rect", "Touch screen"),
     ("round", "Round screen"),
     ("compact", "Small colour screen with keys"),
@@ -22,7 +22,7 @@ const END: &str = "<!-- /boards -->\n";
 /// Vendors that name no maker: their boards go by their own names.
 const NO_MAKER: [&str; 4] = ["DIY", "Generic", "Unbranded", "xiaozhi"];
 
-pub(crate) fn released(b: &Board) -> bool {
+fn released(b: &Board) -> bool {
     b.board.verified.as_deref() == Some("hardware")
 }
 
