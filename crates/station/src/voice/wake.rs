@@ -30,7 +30,7 @@ use grokvoice::dictation::{DictationConfig, DictationPath};
 use uimodel::{Action, Model, TalkFail, TalkModel, ToastKind};
 
 use super::chat::{Mic, VoiceNet};
-use super::{TalkState, Voice};
+use super::{TalkKey, TalkState, Voice};
 use crate::hub::{AudioOwner, ChatPort};
 use crate::ui_port::UiPort;
 use crate::platform::Platform;
@@ -152,14 +152,13 @@ impl<P: Platform> Voice<P> {
                     }
                 }
                 super::speech::end_chain(self, chat, "push-to-talk");
-                self.talk_reply.reset();
-                self.talk_start.signal(());
+                self.talk_keys.clear();
+                self.talk_key(TalkKey::Start);
             }
-            Action::TalkEnd => self.talk_reply.signal(true),
+            Action::TalkEnd => self.talk_key(TalkKey::End),
             Action::TalkCancel => {
                 let state = self.talk.borrow().clone();
                 match state {
-                    TalkState::Busy => self.talk_reply.signal(false),
                     // closed while the bot works on it, or the replies stopped: no more of
                     // them are spoken (they still land in the chat)
                     TalkState::Waiting { .. } => {
@@ -169,10 +168,17 @@ impl<P: Platform> Voice<P> {
                     TalkState::Answering { .. } => {
                         super::speech::end_chain(self, chat, "stopped by the user")
                     }
-                    TalkState::Idle => {}
+                    // (`Idle`: a recording just asked for may not have begun yet)
+                    TalkState::Busy | TalkState::Idle => self.talk_key(TalkKey::Cancel),
                 }
             }
             _ => {}
+        }
+    }
+
+    fn talk_key(&self, key: TalkKey) {
+        if self.talk_keys.try_send(key).is_err() {
+            log::warn!("talk: key queue full");
         }
     }
 }
@@ -196,13 +202,15 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
             match select3(
                 hub.shared.wake_events.receive(),
                 voice.call_requests.receive(),
-                voice.talk_start.wait(),
+                voice.talk_keys.receive(),
             )
             .await
             {
                 Either3::First(event) => self.on_wake(event).await,
                 Either3::Second(request) => self.on_call_request(request).await,
-                Either3::Third(()) => self.talk().await,
+                Either3::Third(TalkKey::Start) => while self.talk().await {},
+                // (nothing records any more)
+                Either3::Third(TalkKey::End | TalkKey::Cancel) => {}
             }
         }
     }
@@ -565,8 +573,9 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
     // ------------------------------------------------------------------------ push-to-talk
 
     /// Push-to-talk: record until `TalkEnd` (or the cap), recognise, send to the main bot. Its
-    /// replies are spoken ([`spoken_reply`]). `TalkCancel` drops it on the way.
-    async fn talk(&self) {
+    /// replies are spoken ([`spoken_reply`]). `TalkCancel` drops it on the way. True: so did
+    /// another `TalkStart`, which is to be served now.
+    async fn talk(&self) -> bool {
         let hub = &self.voice.hub;
         let voice = self.voice;
         let fail = async |why: TalkFail| {
@@ -574,6 +583,7 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
             self.ui
                 .model(Model::Talk(Some(TalkModel::Failed(why))))
                 .await;
+            false
         };
         let online = {
             let view = hub.view.borrow();
@@ -600,25 +610,25 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
         let mut buf = [0i16; 320];
         let cap = Timer::after(TALK_MAX);
         let mut cap = core::pin::pin!(cap);
-        let send = loop {
-            match select3(lease.read(&mut buf), voice.talk_reply.wait(), cap.as_mut()).await {
+        let end = loop {
+            match select3(lease.read(&mut buf), voice.talk_keys.receive(), cap.as_mut()).await {
                 Either3::First(Ok(n)) => pcm.extend_from_slice(&buf[..n]),
                 Either3::First(Err(e)) => {
                     log::warn!("talk: microphone: {e:?}");
                     break None;
                 }
-                Either3::Second(send) => break Some(send),
-                Either3::Third(()) => break Some(true),
+                Either3::Second(key) => break Some(key),
+                Either3::Third(()) => break Some(TalkKey::End),
             }
         };
         drop(lease);
         let ms = pcm.len() as u32 * 1000 / preroll::RATE;
-        match send {
-            Some(true) if pcm.len() >= TALK_MIN_SAMPLES => {}
-            Some(false) => {
+        match end {
+            Some(TalkKey::End) if pcm.len() >= TALK_MIN_SAMPLES => {}
+            Some(key @ (TalkKey::Cancel | TalkKey::Start)) => {
                 log::info!("talk: cancelled by the user ({ms} ms recorded)");
                 *voice.talk.borrow_mut() = TalkState::Idle;
-                return;
+                return key == TalkKey::Start;
             }
             _ => {
                 log::info!("talk: nothing to send ({ms} ms recorded)");
@@ -635,12 +645,21 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
             MESSAGE_TIMEOUT,
             transcribe(self.session, VoiceNet(hub.clone()), None, &pieces),
         );
-        let heard = match select(request, voice.talk_reply.wait()).await {
+        let stop = async {
+            loop {
+                // (released after the cap had ended the recording: nothing new)
+                match voice.talk_keys.receive().await {
+                    TalkKey::End => {}
+                    key => break key,
+                }
+            }
+        };
+        let heard = match select(request, stop).await {
             Either::First(heard) => heard,
-            Either::Second(_) => {
+            Either::Second(key) => {
                 log::info!("talk: cancelled by the user");
                 *voice.talk.borrow_mut() = TalkState::Idle;
-                return;
+                return key == TalkKey::Start;
             }
         };
         let text = match heard {
@@ -666,8 +685,8 @@ impl<P: Platform, C: Connector, T: TokenStore> Wake<'_, '_, P, C, T> {
             })))
             .await;
         self.chat.send_voice(bot, text);
+        false
     }
-
 
     // --------------------------------------------------------------------- the `call` command
 

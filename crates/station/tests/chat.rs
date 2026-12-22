@@ -1138,6 +1138,48 @@ fn push_to_talk_to_a_spoken_reply_on_paper() {
     lab.no_violations();
 }
 
+/// BOOT held a moment too short over an answer, with the panel slower than the long press, and
+/// slower than the whole hold: the recording ends with the release, nothing is recognised or
+/// sent.
+#[test]
+fn a_short_hold_over_an_answer_records_nothing_on_paper() {
+    let lab = lab(stationsim::boards::EPAPER_1IN54_V2);
+    lab.go(async |c| {
+        lab.sign_in(c, false).await;
+        lab.machine().await;
+        c.settle(3000).await;
+        c.world.mic.borrow_mut().noise = 0;
+        let clip = utterance(16_000, 200, 1300, 7);
+        for (n, flush_ms) in [(1, 650), (2, 1500)] {
+            c.world.display.borrow_mut().flush_time = embassy_time::Duration::from_millis(300);
+            script_stt(&lab, "Is it raining?");
+            c.world.mic_play(&clip);
+            let from = mark(c);
+            c.key(Key::A, 2600).await;
+            wait_model(c, from, "the answer", |m| {
+                matches!(m, Model::Talk(Some(TalkModel::Answering { .. }))).then_some(())
+            })
+            .await;
+            c.settle(3000).await;
+            c.world.display.borrow_mut().flush_time =
+                embassy_time::Duration::from_millis(flush_ms);
+            let from = mark(c);
+            c.key(Key::A, 900).await;
+            c.sleep(2 * flush_ms + 1000).await;
+            assert!(devices_free(c), "{flush_ms} ms: the microphone is still open");
+            let got = actions_since(c, from);
+            assert!(
+                got.ends_with(&[Action::TalkStart, Action::TalkCancel]),
+                "{flush_ms} ms: {got:?}"
+            );
+            assert_eq!(lab.fake.recordings().len(), n, "{flush_ms} ms");
+            assert_eq!(lab.fake.sent_messages().len(), n, "{flush_ms} ms");
+        }
+    })
+    .unwrap();
+    lab.no_violations();
+}
+
 /// Cancel, a recording that is too short, and a microphone the shell is using.
 #[test]
 fn dictation_cancelled_too_short_and_a_busy_microphone() {

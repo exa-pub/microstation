@@ -74,6 +74,15 @@ else
         --target $TARGET "$@"
 fi
 ELF=${CARGO_TARGET_DIR:-target}/$TARGET/release/$BIN
+# The main stack is what the statics leave of the internal RAM; a call takes 27.5 KB of it. An
+# image with less would overflow at its first call, on the board.
+if [ "$SOC" != esp32p4 ]; then
+    STACK=$(xtensa-$SOC-elf-size -A "$ELF" | awk '$1 == ".stack" { print $2 }')
+    if [ "${STACK:-0}" -lt 30000 ]; then
+        echo "build.sh: $BOARD: main stack ${STACK:-unknown} bytes, less than 30000" >&2
+        exit 1
+    fi
+fi
 espflash save-image --chip "$SOC" --merge $PAD --flash-size ${FLASH_MB}mb --flash-mode dio --flash-freq $FREQ \
     --partition-table $TABLE "$ELF" "$OUT" >/dev/null
 [ "$FLASH_MB" = 8 ] && echo "$TABLE" > "$OUT.table"

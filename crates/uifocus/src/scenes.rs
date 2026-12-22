@@ -543,6 +543,14 @@ pub static MORE: &[Scene] = &[
             signed_in(d);
             go(d, Route::Home);
             d.intent(Intent::Hold);
+            d.tick(1_000);
+            d.intent(Intent::HoldUp);
+            model(
+                d,
+                Model::Talk(Some(TalkModel::Thinking {
+                    heard: "Какая завтра погода?".into(),
+                })),
+            );
             model(
                 d,
                 Model::Talk(Some(TalkModel::Answering {
