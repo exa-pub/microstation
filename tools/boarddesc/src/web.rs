@@ -13,9 +13,9 @@ pub const FILE: &str = "web/flash/public/js/board-data.js";
 const KINDS: [(&str, &str); 5] = [
     ("touch-rect", "Touch screen"),
     ("round", "Round screen"),
-    ("compact", "Small colour screen with keys"),
+    ("compact", "Small screen with keys"),
     ("oled", "OLED with keys"),
-    ("epaper", "E-paper and reflective screen"),
+    ("epaper", "E-paper, reflective screen"),
 ];
 
 /// The partition table a board ships with, as firmware/build.sh picks it.
