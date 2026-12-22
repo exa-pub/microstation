@@ -1,0 +1,101 @@
+# The release files of the emulator-tested boards (docs/decisions/ci-boards.md): full image, update
+# package, manifest and symbols, as artifacts `boards-*`. For a stable release (ci.yml) and for a
+# candidate (candidate-boards.yml), so both are built the same way: from the sources at `ref`, with
+# the commit's time as the build time. A job compiles the dependencies once and links its boards.
+# A board that fails turns its job red and is named there; the others' files are still there.
+name: Board files
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build (empty = the event's own)
+        type: string
+        required: true
+      version:
+        description: vX.Y.Z or vX.Y.Z-rc.N
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - id: plan
+        run: |
+          set -euo pipefail
+          grep -q 'plan.py files' tools/ci/plan.py || { echo "::error::this commit cannot build every board's files: take a later candidate"; exit 1; }
+          files="$(python3 tools/ci/plan.py files)"
+          echo "matrix={\"include\":$files}" >>"$GITHUB_OUTPUT"
+          jq -r '.[] | "- \(.name): \(.boards)"' <<<"$files" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: files (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/esp
+        with:
+          token: ${{ github.token }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: firmware-crates-${{ hashFiles('firmware/Cargo.lock', 'tools/fwpack/Cargo.lock') }}
+          restore-keys: firmware-crates-
+
+      - name: Build
+        env:
+          SOC: ${{ matrix.soc }}
+          BOARDS: ${{ matrix.boards }}
+          VERSION: ${{ inputs.version }}
+          DIST: ${{ github.workspace }}/dist
+        run: |
+          # the commit's time as the build time: the lower bound of the station's clock
+          STATION_BUILD_UNIX="$(git log -1 --format=%ct)" tools/ci/boards.sh files
+
+      - name: Check
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          # no path of the build machine in what ships
+          if grep -r -a -l -e "$GITHUB_WORKSPACE" -e "$HOME" dist/; then
+            echo "absolute build paths in the images" >&2; exit 1
+          fi
+          ls -l dist
+
+      # (compressed already, but for the padding between the parts of a full image)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: boards-${{ matrix.soc }}-${{ strategy.job-index }}
+          path: dist/
+          compression-level: 1
+          retention-days: 2
+          if-no-files-found: error

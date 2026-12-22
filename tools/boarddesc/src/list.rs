@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::Board;
 
 /// The kinds of screen, by UI profile: (profile, heading).
-const KINDS: [(&str, &str); 5] = [
+pub(crate) const KINDS: [(&str, &str); 5] = [
     ("touch-rect", "Touch screen"),
     ("round", "Round screen"),
     ("compact", "Small colour screen with keys"),
@@ -22,13 +22,13 @@ const END: &str = "<!-- /boards -->\n";
 /// Vendors that name no maker: their boards go by their own names.
 const NO_MAKER: [&str; 4] = ["DIY", "Generic", "Unbranded", "xiaozhi"];
 
-fn released(b: &Board) -> bool {
+pub(crate) fn released(b: &Board) -> bool {
     b.board.verified.as_deref() == Some("hardware")
 }
 
 /// No room for the QR codes of the WiFi setup and the sign-in: a 32 pixel OLED, a round glass
 /// that cuts their corners (`crates/stationsim/tests/boards.rs` reads the code on every screen).
-fn too_small(b: &Board) -> bool {
+pub(crate) fn too_small(b: &Board) -> bool {
     b.screen.pixels[1] < if b.ui_profile() == Ok("round") { 240 } else { 64 }
 }
 
@@ -43,7 +43,7 @@ fn of_kind<'a>(boards: &'a [(String, Board)], profile: &str) -> Vec<&'a Board> {
     v
 }
 
-fn input(b: &Board) -> String {
+pub(crate) fn input(b: &Board) -> String {
     let keys = match b.keys_class() {
         "Abc" => "3 touch keys",
         "Knob" => "knob",

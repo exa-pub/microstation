@@ -8,6 +8,9 @@
 #   tools/ci/boards.sh link             # SOC, PROD, BRINGUP (board ids), PROD_DIR, BRINGUP_DIR
 #                                       # (target directories), PROD_HIT, BRINGUP_HIT (`true`:
 #                                       # restored exactly), JOBS (links at once, default nproc)
+#   tools/ci/boards.sh files            # SOC, BOARDS, VERSION, DIST: the release files of those
+#                                       # boards (.github/workflows/board-files.yml), built from
+#                                       # the sources: the dependencies once, for all of them
 #   tools/ci/boards.sh save DIR         # before saving: without the boards' own crate, with the
 #                                       # list of the sources it was built from
 #
@@ -66,6 +69,17 @@ image() {
             [ "$size" -le $((slot)) ] || { ok=FAIL; echo "image $size bytes, slot $((slot))" >>"$log"; }
             slot=$((slot))
         fi
+    elif [ "$mode" = files ]; then
+        # (its own directory first: DIST gets only what is complete)
+        local tmp=$DIST/.$id
+        CARGO_TARGET_DIR=$dir firmware/release.sh "$id" "$VERSION" "$tmp" >"$log" 2>&1 || ok=FAIL
+        if [ $ok = ok ]; then
+            size=$(stat -c %s "$tmp/$id-${VERSION#v}-app.bin")
+            # the symbols for backtraces, without the image that the other files carry
+            "$OBJCOPY" --only-keep-debug "$tmp/$id-${VERSION#v}.elf" && rm "$tmp/$id-${VERSION#v}-app.bin" \
+                && mv "$tmp"/* "$DIST/" || ok=FAIL
+        fi
+        rm -rf "$tmp"
     else
         local extra=(--features bringup)
         CARGO_TARGET_DIR=$dir OUT=$OUT/$id.bin firmware/build.sh "$id" "${extra[@]}" >"$log" 2>&1 || ok=FAIL
@@ -77,11 +91,66 @@ image() {
     echo "$id $mode: $ok in $((SECONDS - t0)) s${size:+, $size bytes}${free:+, $free KiB free}"
 }
 
+# what failed, by name, with the end of its log
+failures() {
+    local f
+    for f in $(grep '| FAIL |' "$RESULTS" | awk -F' *\\| *' '{ print $2 "." $3 }'); do
+        echo "::error::$f failed"
+        echo "::group::$f (failed)"
+        tail -n 80 "$LOGS/$f.log"
+        echo "::endgroup::"
+    done
+}
+
 # the images of one slot, one after the other
 worker() {
     local mode=$1 dir=$2
     shift 2
     for id in "$@"; do image "$mode" "$id" "$dir"; done
+}
+
+# The release files of BOARDS. A board that fails is reported and leaves the others' files.
+files() {
+    : "${SOC:?}" "${BOARDS:?}" "${VERSION:?}" "${DIST:?}"
+    export CARGO_PROFILE_RELEASE_DEBUG=0  # (names in backtraces, no line numbers: docs/decisions/ci-boards.md)
+    case $SOC in
+        esp32p4) OBJCOPY=riscv32-esp-elf-objcopy ;;
+        *) OBJCOPY=xtensa-$SOC-elf-objcopy ;;
+    esac
+    export PATH="$HOME/.cargo/bin:$PATH"
+    . "$HOME/export-esp.sh"
+    mkdir -p "$DIST" "$LOGS"
+    : >"$RESULTS"
+    (cd tools/fwpack && cargo build -q --release --locked --target-dir "$ROOT/.target/fwpack")
+    export FWPACK=$ROOT/.target/fwpack/release/fwpack
+    local base=$ROOT/.target/ci/files jobs=${JOBS:-$(nproc)} ids k i
+    read -ra ids <<<"$BOARDS"
+    local want=${#ids[@]}
+    # the dependencies are compiled with the first image, then copied: one cargo per directory
+    image files "${ids[0]}" "$base"
+    ids=("${ids[@]:1}")
+    [ "$jobs" -le ${#ids[@]} ] || jobs=${#ids[@]}
+    prune "$base"
+    for ((k = 1; k < jobs; k++)); do cp -a "$base" "$base.$k" & done
+    wait
+    for ((k = 0; k < jobs; k++)); do
+        local dir=$base mine=()
+        [ $k -eq 0 ] || dir=$base.$k
+        for ((i = k; i < ${#ids[@]}; i += jobs)); do mine+=("${ids[i]}"); done
+        worker files "$dir" "${mine[@]}" &
+    done
+    wait
+    rm -rf "$base".[0-9]*
+    {
+        echo "### $SOC release files"
+        echo
+        echo "| Board | | Image, bytes | | | Seconds | Result |"
+        echo "| --- | --- | ---: | --- | --- | ---: | --- |"
+        sort "$RESULTS"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    [ "$(grep -c '| ok |' "$RESULTS")" -eq "$want" ] && return 0
+    failures
+    return 1
 }
 
 link() {
@@ -145,24 +214,21 @@ link() {
         echo "| --- | --- | ---: | ---: | ---: | ---: | --- |"
         sort "$RESULTS"
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-    local failed=0 f
+    local failed=0
     [ "$(wc -l <"$RESULTS")" -eq $want ] || { echo "$((want - $(wc -l <"$RESULTS"))) images without a result"; failed=1; }
     for mode in prod bringup; do
         if grep -q "| $mode | .*| FAIL |" "$RESULTS"; then failed=1
         elif [ $failed = 0 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then echo "${mode}_ok=true" >>"$GITHUB_OUTPUT"
         fi
     done
-    for f in $(grep '| FAIL |' "$RESULTS" | awk -F' *\\| *' '{ print $2 "." $3 }'); do
-        echo "::group::$f (failed)"
-        tail -n 80 "$LOGS/$f.log"
-        echo "::endgroup::"
-    done
+    failures
     return $failed
 }
 
 case "${1:-}" in
     sources) shift; sources "$@" ;;
     link) link ;;
+    files) files ;;
     save) save "$2" ;;
-    *) sed -n '2,18p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,21p' "$0" >&2; exit 2 ;;
 esac
