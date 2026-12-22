@@ -35,7 +35,7 @@ in the emulator.
 
 Guides for the boards tested on hardware: [M5Stack Core2 v1.3](docs/install/core2-v13.md),
 [Waveshare ESP32-S3-ePaper-1.54 V2](docs/install/epaper-1in54-v2.md). For the others:
-[Try another board](docs/install/other-boards.md).
+[Install on another board](docs/install/other-boards.md).
 
 ## Features
 

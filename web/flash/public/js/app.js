@@ -507,7 +507,7 @@ function renderPicker() {
       group.setAttribute('aria-label', heading);
       group.innerHTML = '<div class="picker-group" aria-hidden="true"><b></b><span></span></div>';
       group.querySelector('b').textContent = heading;
-      if (!b.hardware) group.querySelector('span').textContent = 'tested only in the emulator so far';
+      if (!b.hardware) group.querySelector('span').textContent = 'tested in the emulator';
       list.append(group);
     }
     const row = document.createElement('div');
