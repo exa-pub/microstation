@@ -103,6 +103,13 @@ export async function launch() {
         async click(selector) {
           await page.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('no ${selector}'); e.click(); return true; })()`);
         },
+        /** Types into the focused field, over what is selected there. */
+        async type(text) { await s('Input.insertText', { text }); },
+        async key(key) {
+          const windowsVirtualKeyCode = { Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[key];
+          await s('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode, text: key === 'Enter' ? '\r' : undefined });
+          await s('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode });
+        },
         /** `full`: the whole page, not just the window. */
         async screenshot(file, { full = false } = {}) {
           await new Promise((r) => setTimeout(r, 150));

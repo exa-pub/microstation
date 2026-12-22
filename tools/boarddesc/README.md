@@ -8,6 +8,9 @@ UI profile. The format: [board-descriptor.md](../../docs/decisions/board-descrip
 `cargo run --example list` writes the catalog of boards for people, [docs/catalog.md](../../docs/catalog.md),
 and their number in the README; a test fails when they are out of date.
 
+`cargo run --example web` writes the installer's boards, `web/flash/public/js/board-data.js`: the
+usable ones, which are also the boards with release files.
+
 `m5emu.py` holds the wiring half to m5emu's: `import DEVICE` drafts a descriptor from
 `m5emu --wiring`, `verify ID...` compares one with it (`tests/boards.py` runs it).
 

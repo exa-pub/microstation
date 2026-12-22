@@ -4,9 +4,9 @@
 # * push to main: every board, beside ci.yml's candidate, which does not wait for this;
 # * nightly, and "Run workflow": every board, with the smoke test.
 #
-# A shard links the production image (that has no release files: ci.yml's release job builds
-# those) and the bring-up image of its boards, four links at once, each on its own copy of the
-# dependency build restored from the cache `fwdeps-<chip>-<kind>-…`: the crates a board's image
+# A shard links the production image (but for the boards tested on hardware, which ci.yml builds
+# for every version) and the bring-up image of its boards, four links at once, each on its own
+# copy of the dependency build restored from the cache `fwdeps-<chip>-<kind>-…`: the crates a board's image
 # links do not depend on the board (its feature changes only `station-fw`). Runs on main and
 # nightly save that build when it changed; pull requests only restore. The key's first hash covers
 # what cargo does not track (its configuration, the toolchain, MbedTLS's C settings): a change

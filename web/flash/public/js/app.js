@@ -1,6 +1,6 @@
 // The flasher window: Device (sidebar), Firmware (releases and options), status bar, console.
-import { BOARDS, boardById, boardFromChip, boardFromUsb, isUsbJtag, usbFilters } from './boards.js';
-import { CHECKSUMS, defaultRelease, fullImageName, parseChecksums, parseReleases, releasesForBoard } from './releases.js';
+import { BOARDS, boardById, boardsLike, isUsbJtag, mismatch, recognise, searchBoards, usbFilters, usbName } from './boards.js';
+import { CHECKSUMS, boardsWithImages, defaultRelease, fullImageName, parseChecksums, parseReleases, releasesForBoard } from './releases.js';
 import { checkMergedImage, sha256Hex } from './image.js';
 import { FlashError, Station } from './flasher.js';
 
@@ -15,8 +15,8 @@ const state = {
   port: null,
   station: null,
   device: null, // what Station.connect() read
-  detected: null, // the board of the chip
-  board: null, // the board chosen (the detected one unless overridden)
+  board: null, // the board recognised or chosen; null: nobody knows yet
+  picked: false, // the board was chosen by hand
   releases: null, // parsed list, or an Error, or null while loading
   candidates: false,
   release: null,
@@ -59,11 +59,12 @@ function toggleConsole(open) {
 const ERRORS = {
   busy: () => ['The serial port is busy', 'Another program has it open: a serial monitor, espflash, the Arduino IDE or another browser tab. Close it and connect again.'],
   noAnswer: () => (isS3Port()
-    ? ['The board did not answer', 'Its loader did not reply to any reset. Hold BOOT (the upper button) while you plug the USB cable in, release it, then choose Connect without reset. The console shows every step tried.']
+    ? ['The board did not answer', 'Its loader did not reply to any reset. Hold its BOOT button while you plug the USB cable in, release it, then choose Connect without reset. The console shows every step tried.']
     : ['The board did not answer', 'Unplug the USB cable, plug it in again and connect again. A charge-only cable carries no data: try another one. The console shows every step tried.']),
-  unknownChip: (chip) => ['Not a supported board', `The chip is an ${chip}. MicroStation runs on the M5Stack Core2 v1.3 (ESP32) and the Waveshare ESP32-S3-ePaper-1.54 V2 (ESP32-S3).`],
-  smallFlash: (size, board) => [`Only ${size} of flash`, `The ${board.name} has ${board.flashBytes / MB} MB. This looks like another board.`],
-  wrongChip: (board) => ['The board does not match the chip', `The connected chip is an ${state.device.chipName}; the ${board.name} has an ${board.chip}. Choose the board that is connected.`],
+  noBoard: (device) => ['Not a supported board', `No supported board has ${BOARDS.some((b) => b.chip === device.chipName) ? chipText(device) : `an ${device.chipName}`}.`],
+  noFlashSize: () => ['The flash did not answer', 'Its size could not be read, so the board cannot be checked. Unplug the USB cable, plug it in again and connect again.'],
+  oldRevision: (device) => ['This chip is too old', `The ESP32-P4 boards need chip revision v3 or later; this one is v${Math.floor(device.revision / 100)}.${device.revision % 100}.`],
+  wrongBoard: (board) => ['The board does not match', `The connected one has ${chipText(state.device)}; the ${board.name} has ${chipText({ ...board, chipName: board.chip })}. Choose the board that is connected.`],
   lost: () => ['The device was disconnected', 'Plug it in again and connect.'],
   releases: (detail) => ['Could not load the releases', `${detail}. Check the internet connection.`],
   download: (detail) => ['Download failed', `${detail}. Check the internet connection and try again. Nothing was written.`],
@@ -71,6 +72,11 @@ const ERRORS = {
   image: (detail) => ['The image does not fit this chip', `${detail} Nothing was written.`],
   write: (detail) => ['Writing failed', `${detail}. Connect again and install again; until an install completes the station may not start. The console shows where the transfer stopped.`],
 };
+
+/** "an ESP32-S3 with 16 MB of flash" */
+function chipText({ chipName, flashBytes }) {
+  return `an ${chipName} with ${flashBytes / MB} MB of flash`;
+}
 
 function isS3Port() {
   const p = state.port || state.lastPort;
@@ -117,9 +123,9 @@ function renderConnection() {
     $('conn-text').textContent = 'Connecting…';
   } else if (state.station && d) {
     conn.dataset.state = 'on';
-    $('conn-text').textContent = `${d.chipName} · ${usbName()}`;
+    $('conn-text').textContent = `${d.chipName} · ${usbName(state.port.getInfo ? state.port.getInfo() : {})}`;
   } else {
-    conn.dataset.state = $('banner').hidden || !['busy', 'noAnswer', 'lost', 'unknownChip', 'smallFlash'].includes($('banner').dataset.code) ? 'none' : 'error';
+    conn.dataset.state = $('banner').hidden || !['busy', 'noAnswer', 'lost', 'noBoard', 'noFlashSize', 'oldRevision'].includes($('banner').dataset.code) ? 'none' : 'error';
     $('conn-text').textContent = 'No device';
   }
   btn.textContent = state.station ? 'Disconnect' : 'Connect…';
@@ -127,36 +133,29 @@ function renderConnection() {
   $('connect-more').disabled = btn.disabled || !!state.station;
 }
 
-function usbName() {
-  const info = state.port && state.port.getInfo ? state.port.getInfo() : {};
-  const b = boardFromUsb(info);
-  const u = b && b.usb.find((x) => x.vid === info.usbVendorId && x.pid === info.usbProductId);
-  return u ? u.what.replace(/ USB-UART bridge$/, '').replace(/^ESP32-S3 /, '') : 'USB';
-}
-
 function renderDevice() {
   const d = state.device;
   for (const id of ['intro', 'device-empty', 'start', 'boards']) $(id).hidden = !!d;
   $('device-info').hidden = !d;
+  renderMoreBoards();
   if (!d) return;
-  const sel = $('board');
-  if (!sel.options.length) {
-    for (const b of BOARDS) sel.add(new Option(b.name, b.id));
-  }
-  for (const o of sel.options) {
-    const b = boardById(o.value);
-    o.textContent = b === state.detected ? `${b.name} (detected)` : b.name;
-  }
-  sel.value = state.board ? state.board.id : '';
-  sel.disabled = state.phase === 'installing';
+  const b = state.board;
+  $('board').disabled = state.phase === 'installing';
+  $('board').dataset.id = b ? b.id : '';
+  $('board').classList.toggle('empty', !b);
+  $('board-name').textContent = b ? b.name : 'Choose your board…';
+  const wrong = b && mismatch(b, d);
+  const others = boardsLike(d).filter((x) => x !== b).length;
   const note = $('board-note');
-  const match = state.board && state.board.chip === d.chipName;
-  note.className = 'field-note' + (match ? '' : ' bad');
-  note.textContent = match
-    ? (state.board === state.detected ? 'Recognised by its chip.' : 'Chosen by hand.')
-    : `Needs an ${state.board.chip}; this is an ${d.chipName}.`;
+  note.className = 'field-note' + (wrong ? ' bad' : '');
+  if (!b) note.textContent = `${others} boards have this chip and flash size: only you can tell which one it is.`;
+  else if (wrong) note.textContent = `Needs ${chipText({ ...b, chipName: b.chip })}.`;
+  else if (!others) note.textContent = 'Recognised by its chip and flash size.';
+  else if (state.picked) note.textContent = `Make sure this is your board: ${others} others have the same chip and flash size, and this firmware does not work on them.`;
+  else note.textContent = `Recognised by its chip and flash size. ${others} other boards have the same: choose yours if it is one of them.`;
+  $('board-test').textContent = b ? testedText(b) : '';
   $('p-chip').textContent = d.chip || d.chipName;
-  $('p-flash').textContent = d.flashSize ? d.flashSize.replace('MB', ' MB') : 'unknown';
+  $('p-flash').textContent = `${d.flashBytes / MB} MB`;
   $('p-mac').textContent = d.mac || 'unknown';
   const info = state.port.getInfo ? state.port.getInfo() : {};
   $('p-usb').textContent = info.usbVendorId != null ? `${hex4(info.usbVendorId)}:${hex4(info.usbProductId)}` : 'unknown';
@@ -178,14 +177,22 @@ function renderDevice() {
     installed.append(sub);
   }
   $('p-slot').textContent = inst && inst.slot ? inst.slot : '—';
-  $('guide').href = (state.board || state.detected).docs;
+  $('board-links').hidden = !b;
+  if (!b) return;
+  $('board-url').href = b.url;
+  $('guide').href = b.docs;
+}
+
+/** How a board was tested, and what its owner should know, in a line. */
+function testedText(b) {
+  return (b.hardware ? 'Tested on hardware.' : 'Tested only in the emulator so far.') + (b.limit ? ` Known limit: ${b.limit}.` : '');
 }
 
 function boardReleases() {
   if (!Array.isArray(state.releases)) return [];
   if (state.board) return releasesForBoard(state.releases, state.board.id, { candidates: state.candidates });
   // no board yet: every release with an image for some board
-  return state.releases.filter((r) => BOARDS.some((b) => releasesForBoard([r], b.id, { candidates: state.candidates }).length));
+  return state.releases.filter((r) => boardsWithImages([r], { candidates: state.candidates }).length);
 }
 
 function pickDefaultRelease() {
@@ -210,7 +217,7 @@ function renderReleases() {
   }
   const list = boardReleases();
   pickDefaultRelease();
-  $('fw-note').textContent = state.board ? `Images for the ${state.board.name}` : 'Connect a device to see the images for its board';
+  $('fw-note').textContent = state.board ? `Images for the ${state.board.name}` : state.device ? 'Choose your board to see its images' : 'Connect a device to see the images for its board';
   if (!list.length) {
     $('rows-empty').textContent = state.board
       ? (state.candidates ? `No release has an image for the ${state.board.name} yet.` : `No stable release for the ${state.board.name} yet. Show the release candidates to see test versions.`)
@@ -285,7 +292,7 @@ function renderOptions() {
 function renderPlan() {
   const b = state.board;
   const r = state.release;
-  const ok = state.station && b && r && b.chip === state.device.chipName;
+  const ok = state.station && b && r && !mismatch(b, state.device);
   $('details').hidden = !ok;
   if (!ok) return;
   const name = fullImageName(b.id, r.version.text);
@@ -293,6 +300,7 @@ function renderPlan() {
   const hex = (n) => '0x' + n.toString(16).toUpperCase().padStart(6, '0');
   const erase = installMode() === 'erase';
   const rows = [
+    ['Board', `${escapeHtml(b.name)} <span class="muted">· must be the one connected</span>`],
     ['Image', `<span class="mono">${name}</span> <span class="muted">· ${(bytes / MB).toFixed(2)} MB, from the GitHub release ${r.tag}</span>`],
     ['Writes', erase
       ? `erases <span class="mono">${hex(0)} – ${hex(b.flashBytes)}</span>, then writes <span class="mono">${hex(0)} – ${hex(bytes)}</span>`
@@ -311,7 +319,8 @@ function installMode() {
 function readyProblem() {
   if (!SERIAL) return NO_SERIAL;
   if (!state.station) return 'Connect a station by USB to begin.';
-  if (state.board.chip !== state.device.chipName) return 'Choose the board that matches the chip.';
+  if (!state.board) return 'Choose your board.';
+  if (mismatch(state.board, state.device)) return 'Choose the board that matches the chip.';
   if (!state.release) return 'Choose a version.';
   return null;
 }
@@ -342,10 +351,7 @@ function setStatus(text, kind = '') {
 }
 
 const hex4 = (n) => (n == null ? '????' : n.toString(16).padStart(4, '0'));
-const parseSize = (s) => {
-  const m = /^(\d+)(KB|MB)$/.exec(s || '');
-  return m ? +m[1] * (m[2] === 'MB' ? MB : 1024) : 0;
-};
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function formatDate(iso, withTime = false) {
   const d = iso ? new Date(iso) : null;
   if (!d || isNaN(d)) return '—';
@@ -369,8 +375,7 @@ async function connect({ reset = true } = {}) {
   state.port = port;
   state.lastPort = port;
   const info = port.getInfo ? port.getInfo() : {};
-  const guess = boardFromUsb(info);
-  log(`Port USB ${hex4(info.usbVendorId)}:${hex4(info.usbProductId)}${guess ? `, looks like the ${guess.name}` : ''}`);
+  log(`Port USB ${hex4(info.usbVendorId)}:${hex4(info.usbProductId)} (${usbName(info)})`);
   state.phase = 'connecting';
   render();
   try {
@@ -378,25 +383,20 @@ async function connect({ reset = true } = {}) {
     if (!reset) log('Connecting without reset: the board should wait in download mode (BOOT held while plugging in).');
     const device = await station.connect({ reset });
     state.port = station.port; // a new object if the device re-enumerated
-    const board = boardFromChip(device.chipName);
-    log(`Chip ${device.chip || device.chipName}, flash ${device.flashSize || 'unknown'}, MAC ${device.mac || 'unknown'}`);
-    if (!board) {
+    log(`Chip ${device.chip || device.chipName}, flash ${device.flashBytes ? device.flashBytes / MB + ' MB' : 'unknown'}, MAC ${device.mac || 'unknown'}`);
+    const refused = refusal(device);
+    if (refused) {
       await station.restart();
+      state.port = null;
       state.phase = 'idle';
-      return showError('unknownChip', device.chipName);
-    }
-    const bytes = parseSize(device.flashSize);
-    if (bytes && bytes < board.flashBytes) {
-      await station.restart();
-      state.phase = 'idle';
-      return showError('smallFlash', device.flashSize.replace('MB', ' MB'), board);
+      return showError(refused, device);
     }
     state.station = station;
     state.device = device;
-    state.detected = board;
-    state.board = board;
+    if (!state.picked) state.board = recognise(device);
     state.phase = 'ready';
     pickDefaultRelease();
+    if (state.board && mismatch(state.board, device)) showError('wrongBoard', state.board);
   } catch (e) {
     log(String((e && e.message) || e), true);
     state.port = null;
@@ -406,6 +406,16 @@ async function connect({ reset = true } = {}) {
   } finally {
     render();
   }
+  // the chip does not say which board it is: ask
+  if (state.device && !state.board) openPicker();
+}
+
+/** Why no board can be behind this chip (a key of ERRORS), or null. */
+function refusal(device) {
+  const chip = BOARDS.filter((b) => b.chip === device.chipName);
+  if (chip.length && !device.flashBytes) return 'noFlashSize';
+  if (chip.length && chip.every((b) => mismatch(b, device) === 'revision')) return 'oldRevision';
+  return boardsLike(device).length ? null : 'noBoard';
 }
 
 async function disconnect() {
@@ -422,10 +432,133 @@ function forget() {
   state.station = null;
   state.port = null;
   state.device = null;
-  state.detected = null;
   state.board = null;
+  state.picked = false;
   state.phase = 'idle';
   pickDefaultRelease();
+}
+
+// ---- the picker: every board with an image, or those like the connected chip
+
+/** The boards on offer in the releases shown, and those that only candidates have. */
+function boardsOnOffer() {
+  const releases = Array.isArray(state.releases) ? state.releases : [];
+  const like = state.device ? boardsLike(state.device) : BOARDS;
+  const all = boardsWithImages(releases, { candidates: true }).filter((b) => like.includes(b));
+  const now = state.candidates ? all : boardsWithImages(releases).filter((b) => like.includes(b));
+  return { now, later: all.length - now.length };
+}
+
+function showCandidates(on) {
+  state.candidates = on;
+  $('rc').checked = on;
+  pickDefaultRelease();
+  render();
+}
+
+function renderMoreBoards() {
+  const { now, later } = boardsOnOffer();
+  const more = now.filter((b) => !b.hardware).length;
+  for (const el of document.querySelectorAll('.more-boards')) {
+    el.hidden = !more && !later;
+    el.querySelector('.more-title').textContent = more ? `${more} more boards` : `${later} more boards in the release candidates`;
+  }
+  // chosen before connecting
+  const b = state.board;
+  $('chosen').hidden = !b;
+  $('chosen-name').textContent = b ? b.name : '';
+  $('chosen-test').textContent = b ? testedText(b) : '';
+}
+
+const canChoose = () => $('mobile').getClientRects().length === 0;
+
+function openPicker() {
+  $('picker-search').value = '';
+  $('picker-title').textContent = canChoose() ? 'Choose your board' : 'Boards';
+  renderPicker();
+  if (!$('picker').open) $('picker').showModal();
+  // (a phone's keyboard would cover the list)
+  if (canChoose()) $('picker-search').focus(); else $('picker-list').focus();
+  const at = $('picker-list').querySelector('[aria-selected="true"]');
+  if (at) at.scrollIntoView({ block: 'center' }); else $('picker-list').scrollTop = 0;
+}
+
+function renderPicker() {
+  const { now, later } = boardsOnOffer();
+  const query = $('picker-search').value;
+  const found = searchBoards(now, query);
+  const choose = canChoose();
+  const like = state.device ? ` like the connected one: ${chipText(state.device)}` : '';
+  $('picker-note').textContent = !now.length ? `No stable release yet for a board${like}.`
+    : !found.length ? `No board matches “${query.trim()}”.`
+      : `${found.length} ${found.length === 1 ? 'board' : 'boards'}${like}.`;
+  $('picker-later').hidden = !later;
+  $('picker-rc-text').textContent = `${later} ${now.length ? 'more' : 'boards'} in the release candidates`;
+  const list = $('picker-list');
+  list.textContent = '';
+  let group = null;
+  let title = null;
+  for (const b of found) {
+    const heading = b.hardware ? 'Tested on hardware' : b.kind;
+    if (heading !== title) {
+      title = heading;
+      group = document.createElement('div');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', heading);
+      group.innerHTML = '<div class="picker-group" aria-hidden="true"><b></b><span></span></div>';
+      group.querySelector('b').textContent = heading;
+      if (!b.hardware) group.querySelector('span').textContent = 'tested only in the emulator so far';
+      list.append(group);
+    }
+    const row = document.createElement('div');
+    row.className = 'picker-row';
+    row.id = `pick-${b.id}`;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(b === state.board));
+    row.innerHTML = '<b></b><span class="picker-screen"></span><span class="picker-sub"></span><code></code>';
+    row.querySelector('b').textContent = b.name;
+    row.querySelector('.picker-screen').textContent = b.screen;
+    row.querySelector('.picker-sub').textContent = [`${b.chip}, ${b.flashMb} MB`, b.input, b.limit].filter(Boolean).join(' · ');
+    row.querySelector('code').textContent = b.id;
+    if (choose) row.addEventListener('click', () => chooseBoard(b));
+    group.append(row);
+  }
+  list.classList.toggle('choose', choose);
+  // Enter takes the first match of a search
+  activate(query.trim() ? list.querySelector('.picker-row') : null);
+}
+
+/** Marks the row that Enter takes (the focus stays in the search field). */
+function activate(row) {
+  for (const r of $('picker-list').querySelectorAll('.active')) r.classList.remove('active');
+  if (row && canChoose()) {
+    row.classList.add('active');
+    row.scrollIntoView({ block: 'nearest' });
+    $('picker-search').setAttribute('aria-activedescendant', row.id);
+  } else $('picker-search').removeAttribute('aria-activedescendant');
+}
+
+function pickerKey(e) {
+  const rows = [...$('picker-list').querySelectorAll('.picker-row')];
+  const at = rows.findIndex((r) => r.classList.contains('active'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const to = e.key === 'ArrowDown' ? at + 1 : Math.max(at, 1) - 1;
+    activate(rows[Math.min(to, rows.length - 1)] || null);
+  } else if (e.key === 'Enter' && at >= 0 && canChoose()) {
+    e.preventDefault();
+    chooseBoard(boardById(rows[at].id.slice('pick-'.length)));
+  }
+}
+
+function chooseBoard(b) {
+  state.board = b;
+  state.picked = true;
+  $('picker').close();
+  log(`Board chosen: ${b.name}`);
+  if ($('banner').dataset.code === 'wrongBoard') clearError();
+  pickDefaultRelease();
+  render();
 }
 
 // ---- releases
@@ -450,7 +583,7 @@ async function loadReleases() {
 
 /** The phone layout's latest release: the newest stable one with an image for some board. */
 function renderLatest() {
-  const list = Array.isArray(state.releases) ? state.releases.filter((r) => !r.candidate && BOARDS.some((b) => r.assets.has(fullImageName(b.id, r.version.text)))) : [];
+  const list = Array.isArray(state.releases) ? state.releases.filter((r) => boardsWithImages([r]).length) : [];
   $('m-latest').hidden = !list.length;
   if (!list.length) return;
   $('m-latest-ver').textContent = list[0].version.text;
@@ -606,9 +739,10 @@ function showDone(on) {
   add('Version', r.version.text + (r.candidate ? ' (release candidate)' : ''), true);
   add('Settings', erase ? 'Erased: set up WiFi and sign in again' : 'Kept: WiFi networks, sign-in and apps');
   add('MAC', device.mac || 'unknown', true);
-  $('done-hint').textContent = board.chip === 'ESP32-S3'
-    ? 'Screen unchanged after a minute? Unplug USB and plug it in again.'
-    : 'Screen dark after a minute? Press the reset button on the bottom of the Core2.';
+  $('done-hint').textContent = board.chip === 'ESP32'
+    ? 'Screen dark after a minute? Press the reset button on the bottom of the Core2.'
+    : 'Screen unchanged after a minute? Unplug USB and plug it in again.';
+  $('done-tell').hidden = board.hardware;
   setStatus(`Installed MicroStation ${r.version.text} on the ${board.name}.`, 'ok');
 }
 
@@ -629,7 +763,7 @@ function start() {
     try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch { /* private mode */ }
   });
   for (const list of document.querySelectorAll('.board-list')) {
-    for (const b of BOARDS) {
+    for (const b of BOARDS.filter((x) => x.hardware)) {
       const li = document.createElement('li');
       li.innerHTML = `${b.icon}<b></b><span></span>`;
       li.querySelector('b').textContent = b.name;
@@ -665,19 +799,18 @@ function start() {
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openMenu(false); $('connect-more').focus(); } });
   document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) openMenu(false); });
   $('connect-noreset').addEventListener('click', () => { openMenu(false); connect({ reset: false }); });
-  $('board').addEventListener('change', (e) => {
-    state.board = boardById(e.target.value);
-    log(`Board set by hand: ${state.board.name}`);
-    if (state.board.chip !== state.device.chipName) showError('wrongChip', state.board);
-    else if ($('banner').dataset.code === 'wrongChip') clearError();
-    pickDefaultRelease();
-    render();
+  $('board').addEventListener('click', openPicker);
+  for (const more of document.querySelectorAll('.more-boards')) more.addEventListener('click', openPicker);
+  $('picker-close').addEventListener('click', () => $('picker').close());
+  $('picker').addEventListener('click', (e) => { if (e.target === $('picker')) $('picker').close(); }); // beside it
+  $('picker-search').addEventListener('input', renderPicker);
+  $('picker-search').addEventListener('keydown', pickerKey);
+  $('picker-rc').addEventListener('click', () => {
+    showCandidates(true);
+    renderPicker();
+    if (canChoose()) $('picker-search').focus();
   });
-  $('rc').addEventListener('change', (e) => {
-    state.candidates = e.target.checked;
-    pickDefaultRelease();
-    render();
-  });
+  $('rc').addEventListener('change', (e) => showCandidates(e.target.checked));
   document.querySelectorAll('input[name="mode"]').forEach((i) => i.addEventListener('change', render));
   $('install').addEventListener('click', install);
   $('banner-close').addEventListener('click', () => { clearError(); render(); });

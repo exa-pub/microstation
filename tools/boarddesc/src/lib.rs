@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 pub mod format;
 pub mod list;
+pub mod web;
 
 pub use format::{Chip, Meta};
 

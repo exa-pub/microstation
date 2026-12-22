@@ -8,22 +8,23 @@
 import fs from 'node:fs';
 import { serve } from './server.mjs';
 import { launch } from './cdp.mjs';
-import { githubReleases, releaseAssets } from './fixtures.mjs';
+import { ALL, ALL_PLAN, CANDIDATE_PLAN, releaseAssets, releasesIndex } from './fixtures.mjs';
 
 const args = process.argv.slice(2);
 const shotsAt = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
 
 // ---- GitHub, as the Worker sees it
-const assets = await releaseAssets();
-const upstream = { apiDown: false, corrupt: false, apiCalls: 0 };
+// (two boards in the stable releases, every board in the newest candidate; then in a stable one too)
+const candidateAssets = await releaseAssets(CANDIDATE_PLAN);
+const allAssets = await releaseAssets(ALL_PLAN);
+const upstream = { assets: candidateAssets, listDown: false, corrupt: false };
 globalThis.fetch = async (url) => {
   url = String(url);
-  if (url.startsWith('https://api.github.com/repos/exa-pub/microstation/releases')) {
-    upstream.apiCalls++;
-    return upstream.apiDown ? new Response('rate limited', { status: 403 }) : new Response(JSON.stringify(githubReleases(assets)));
+  if (url === 'https://github.com/exa-pub/microstation/releases/download/rc/releases.json') {
+    return upstream.listDown ? new Response('no', { status: 503 }) : new Response(JSON.stringify(releasesIndex(upstream.assets)));
   }
   const m = /^https:\/\/github\.com\/exa-pub\/microstation\/releases\/download\/([^/]+)\/([^/]+)$/.exec(url);
-  const body = m && assets[`${m[1]}/${m[2]}`];
+  const body = m && upstream.assets[`${m[1]}/${m[2]}`];
   if (!body) return new Response('not found', { status: 404 });
   const bytes = upstream.corrupt && m[2].endsWith('.bin') ? body.map((b, i) => (i === body.length - 1 ? b ^ 1 : b)) : body;
   return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
@@ -64,6 +65,116 @@ function check(cond, what) {
   if (!cond) { failures++; console.log(`FAIL ${what}`); } else console.log(`ok   ${what}`);
 }
 
+/** Choosing among all boards: before and after connecting, with two and with all of them released. */
+async function boards({ open, connect, shot, C, text, rowsText, banner, shown, flashEq }) {
+  const ready = (page) => page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
+  const rows = (page) => page.eval(`[...document.querySelectorAll('.picker-row')].map((r) => r.id.slice(5))`);
+  const isOpen = (page) => page.eval(`document.getElementById('picker').open`);
+  const search = async (page, q) => { await page.eval(`document.getElementById('picker-search').select()`); await page.type(q); };
+  const installDisabled = (page) => page.eval(`document.getElementById('install').disabled`);
+  const done = async (page) => {
+    await page.waitFor(`!document.getElementById('done').hidden || !document.getElementById('banner').hidden`, 30000);
+    return !(await page.eval(`document.getElementById('done').hidden`));
+  };
+
+  // two boards released, the others in a candidate
+  upstream.assets = candidateAssets;
+  let page = await open();
+  await ready(page);
+  C((await page.eval(`document.querySelectorAll('#board-list li').length`)) === 2 && (await page.eval(`document.querySelector('.board-more').innerText`)).includes(`${ALL.length - 2} more boards in the release candidates`), 'boards: the two tested on hardware, and how many more the candidates have');
+  await page.click('.board-more');
+  C((await rows(page)).length === 2 && await shown(page, '#picker-later'), 'picker: the released boards, and a way to those of the candidates');
+  await shot(page, '20-picker-two-boards');
+  await page.click('#picker-rc');
+  C((await rows(page)).length === ALL.length && !(await shown(page, '#picker-later')) && await page.eval(`document.getElementById('rc').checked`), 'picker: with the candidates every board');
+  await search(page, 'm5stack tab5');
+  C((await rows(page)).join() === 'tab5-p4x', 'picker: search by maker and name');
+  await page.key('Enter');
+  C(!(await isOpen(page)) && (await text(page, 'chosen-name')) === 'M5Stack Tab5' && (await rowsText(page)) === '0.2.0-rc.2*', 'picker: Enter chooses the match; its releases are listed');
+  C((await text(page, 'chosen-test')).includes('Tested only in the emulator so far'), 'chosen: says how it was tested');
+  await shot(page, '21-chosen');
+  await page.close();
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'cores3', installed: null });
+  C(await isOpen(page) && (await rows(page)).length === 0 && (await text(page, 'picker-note')).startsWith('No stable release yet for a board like the connected one'), 'S3 with 16 MB, no stable release for it: the picker says so');
+  await shot(page, '19-connected-only-candidates');
+  await page.click('#picker-rc');
+  C((await rows(page)).includes('cores3'), 'S3 with 16 MB: its boards in the candidates');
+  await page.close();
+
+  // every board released
+  upstream.assets = allAssets;
+  page = await open();
+  await ready(page);
+  C((await page.eval(`document.querySelector('.board-more').innerText`)).startsWith(`${ALL.length - 2} more boards`), 'boards: all released: how many more');
+  await shot(page, '22-empty-all-boards');
+  await page.click('.board-more');
+  C((await rows(page)).length === ALL.length && (await rows(page)).slice(0, 2).sort().join() === 'core2-v13,epaper-1in54-v2' && !(await shown(page, '#picker-later')), 'picker: every board, those tested on hardware first');
+  await shot(page, '23-picker');
+  await search(page, 'waveshare 1.8');
+  await shot(page, '24-picker-search');
+  await page.key('ArrowDown');
+  C((await page.eval(`document.querySelector('.picker-row.active').id === document.querySelectorAll('.picker-row')[1].id && document.getElementById('picker-search').getAttribute('aria-activedescendant') === document.querySelector('.picker-row.active').id`)), 'picker: the arrow keys move along the matches');
+  await search(page, 'nothing like it');
+  C((await rows(page)).length === 0 && (await text(page, 'picker-note')).includes('No board matches'), 'picker: no match says so');
+  await page.key('Escape');
+  C(!(await isOpen(page)), 'picker: Escape closes it');
+
+  // a chip that many boards have: the person chooses, among those that fit
+  await connect(page, { board: 'cores3', installed: null });
+  C(await isOpen(page) && await installDisabled(page) && (await page.eval(`document.getElementById('board').dataset.id`)) === '', 'S3 with 16 MB: no guess, the picker opens');
+  const like = await rows(page);
+  C(like.includes('cores3') && !like.includes('epaper-1in54-v2') && !like.includes('core2-v13') && !like.includes('tab5-p4x') && (await text(page, 'picker-note')).includes('ESP32-S3 with 16 MB'), `S3 with 16 MB: only the boards that fit (${like.length})`);
+  await shot(page, '25-connected-picker');
+  await page.key('Escape');
+  C(await installDisabled(page) && (await text(page, 'sb-msg')) === 'Choose your board.', 'S3 with 16 MB: no install without a board');
+  await shot(page, '26-connected-no-board');
+  await page.click('#board');
+  await search(page, 'cores3');
+  await page.click('#pick-cores3');
+  C(!(await installDisabled(page)) && (await text(page, 'board-note')).includes('Make sure this is your board') && (await text(page, 'board-test')).includes('emulator'), 'chosen: Install is on; the board must be this one, tested in the emulator');
+  await shot(page, '27-connected-chosen');
+  await page.click('#install');
+  C(await done(page) && await flashEq(page, 'v0.2.0', 'cores3-0.2.0-full.bin') && await page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(0x820000, 0x820004)) === 'wifi'`), 'CoreS3: installed, kv untouched');
+  C(await shown(page, '#done-tell'), 'CoreS3: asks how it runs');
+  await shot(page, '28-done-emulator-tested');
+  await page.close();
+
+  // the ESP32-P4: its flash layout, and revision v3 only
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'corep4x', revision: 103 });
+  C((await banner(page)) === 'oldRevision' && (await text(page, 'banner-body')).includes('v1.3'), 'ESP32-P4 v1: refused');
+  await shot(page, '29-error-p4-revision');
+  await connect(page, { board: 'corep4x', installed: null });
+  const p4 = await rows(page);
+  C(p4.includes('corep4x') && p4.every((id) => id.startsWith('p4-') || id === 'corep4x' || id === 'tab5-p4x'), `ESP32-P4 with 16 MB: its boards (${p4.length})`);
+  await page.click('#pick-corep4x');
+  await page.click('#install');
+  C(await done(page) && await flashEq(page, 'v0.2.0', 'corep4x-0.2.0-full.bin') && await page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(0xc20000, 0xc20004)) === 'wifi' && !window.__fake.port.device.forceDownload`), 'ESP32-P4: installed, kv untouched, booted the firmware');
+  await page.close();
+
+  // what cannot be, or is not the board chosen before
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'cores3', flashMb: 4 });
+  C((await banner(page)) === 'noBoard' && (await text(page, 'banner-body')).includes('ESP32-S3 with 4 MB'), 'S3 with 4 MB: no such board');
+  await page.click('.board-more');
+  await search(page, 'cores3');
+  await page.key('Enter');
+  await connect(page, { board: 'core2-v13' });
+  C((await banner(page)) === 'wrongBoard' && await installDisabled(page) && !(await isOpen(page)), 'error: another board connected than the one chosen blocks Install');
+  await shot(page, '09-error-wrong-board');
+  await page.click('#board');
+  C((await rows(page)).every((id) => id.startsWith('core2-')), 'wrong board: the picker lists those that fit');
+  await page.click('#pick-core2-v13');
+  C((await banner(page)) === null && !(await installDisabled(page)), 'wrong board: choosing the connected one clears it');
+  C(page.errors.length === 0, `boards: no script errors ${page.errors.join('; ')}`);
+  await page.close();
+  upstream.assets = candidateAssets;
+}
+
 async function run({ width, height, dark, tag, checks }) {
   const shot = async (page, name) => {
     if (!shotsAt) return;
@@ -98,7 +209,7 @@ async function run({ width, height, dark, tag, checks }) {
   // 1 empty: releases, no device
   let page = await open();
   await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
-  C((await rowsText(page)) === '0.1.1* 0.1.0', 'empty: stable releases, newest selected, no draft, no rolling rc');
+  C((await rowsText(page)) === '0.1.1* 0.1.0', 'empty: stable releases, newest selected');
   C(await page.eval(`(() => { const s = document.querySelector('.statusbar').getBoundingClientRect(); return s.bottom === innerHeight && document.documentElement.scrollHeight === innerHeight; })()`), 'layout: the status bar ends at the window\'s bottom, nothing scrolls the page');
   C(await page.eval(`document.getElementById('install').disabled`), 'empty: Install is disabled');
   C(/^[\d.–]+ MB$/.test(await page.eval(`document.querySelector('#rows td.num').textContent`)), 'empty: image sizes shown before a board is known');
@@ -110,8 +221,8 @@ async function run({ width, height, dark, tag, checks }) {
 
   // 2 Core2 connected: detected, installed version from ota_1
   await connect(page, { board: 'core2-v13' });
-  C(await page.eval(`window.__fake.filters.some((f) => f.usbVendorId === 0x303a) && window.__fake.filters.some((f) => f.usbVendorId === 0x1a86)`), 'connect: the port chooser filters by the boards\' USB ids');
-  C((await page.eval(`document.getElementById('board').value`)) === 'core2-v13', 'connected: Core2 recognised by its chip');
+  C(await page.eval(`window.__fake.filters.some((f) => f.usbVendorId === 0x303a) && window.__fake.filters.some((f) => f.usbVendorId === 0x1a86)`), 'connect: the port chooser filters by the makers of USB ports');
+  C((await page.eval(`document.getElementById('board').dataset.id`)) === 'core2-v13', 'connected: Core2 recognised by its chip');
   C((await text(page, 'p-installed')).includes('0.1.0') && (await text(page, 'p-slot')) === 'ota_1', 'connected: installed 0.1.0, booting ota_1');
   C((await page.eval(`[...document.querySelectorAll('#rows tr')].map((r) => r.querySelector('td:nth-child(2)').textContent).join(' | ')`)) === '0.1.1Latest | 0.1.0Installed', 'connected: Latest and Installed marked');
   C((await text(page, 'p-mac')) === '••:••:••:••:12:34', 'connected: MAC masked');
@@ -161,7 +272,7 @@ async function run({ width, height, dark, tag, checks }) {
   page = await open();
   await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
   await connect(page, { board: 'epaper-1in54-v2' });
-  C((await page.eval(`document.getElementById('board').value`)) === 'epaper-1in54-v2', 'S3: e-paper board recognised');
+  C((await page.eval(`document.getElementById('board').dataset.id`)) === 'epaper-1in54-v2', 'S3: e-paper board recognised');
   C((await rowsText(page)) === '0.1.1* 0.1.0', 'S3: the releases with an e-paper image');
   await page.eval(`document.querySelector('input[name="mode"][value="erase"]').click()`);
   await shot(page, '06-s3-erase');
@@ -177,7 +288,7 @@ async function run({ width, height, dark, tag, checks }) {
   page = await open();
   await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
   await connect(page, { board: 'epaper-1in54-v2', macOpen: true, reenumerate: true, stallInApp: true });
-  C((await page.eval(`document.getElementById('board').value`)) === 'epaper-1in54-v2', 'S3 behind a resetting open and a re-enumerating USB: connected');
+  C((await page.eval(`document.getElementById('board').dataset.id`)) === 'epaper-1in54-v2', 'S3 behind a resetting open and a re-enumerating USB: connected');
   await page.click('#connect'); // disconnect
   // BOOT held while plugging in: the loader waits, Connect without reset
   await page.click('#connect-more');
@@ -186,6 +297,8 @@ async function run({ width, height, dark, tag, checks }) {
   await connect(page, { board: 'epaper-1in54-v2', inRom: true }, '#connect-noreset');
   C((await page.eval(`document.getElementById('conn').dataset.state`)) === 'on' && (await page.eval(`window.__fake.port.device.boots.length`)) === 0 && (await text(page, 'log')).includes('Attempt 1/2: no reset'), 'connect without reset: no reset, connected');
   await page.close();
+
+  await boards({ open, connect, shot, C, text, rowsText, banner, shown, flashEq });
 
   // errors
   page = await open();
@@ -198,10 +311,6 @@ async function run({ width, height, dark, tag, checks }) {
   C((await text(page, 'banner-action')) === 'Try again' && (await text(page, 'banner-action2')) === 'Connect without reset', 'error: S3 banner offers Try again and Connect without reset');
   await shot(page, '08-error-boot');
   await connect(page, { board: 'core2-v13' });
-  await page.eval(`(() => { const s = document.getElementById('board'); s.value = 'epaper-1in54-v2'; s.dispatchEvent(new Event('change')); })()`);
-  C((await banner(page)) === 'wrongChip' && (await page.eval(`document.getElementById('install').disabled`)), 'error: wrong board for the chip blocks Install');
-  await shot(page, '09-error-wrong-board');
-  await page.eval(`(() => { const s = document.getElementById('board'); s.value = 'core2-v13'; s.dispatchEvent(new Event('change')); })()`);
   upstream.corrupt = true;
   await page.send('Network.clearBrowserCache');
   const before = await page.eval(`Array.from(window.__fake.port.device.flash.subarray(0, 64)).join()`);
@@ -216,12 +325,12 @@ async function run({ width, height, dark, tag, checks }) {
   C(true, 'checksum: Retry installs');
   await page.close();
 
-  upstream.apiDown = true;
+  upstream.listDown = true;
   page = await open();
   await page.waitFor(`!document.getElementById('banner').hidden`);
   C((await banner(page)) === 'releases', 'error: releases unavailable');
   await shot(page, '11-error-releases');
-  upstream.apiDown = false;
+  upstream.listDown = false;
   await page.close();
 
   // Firefox, Safari: the whole window with real releases; Connect and Install disabled, and why
@@ -253,7 +362,7 @@ async function small({ width, height, dark, touch, serial, tag, checks }) {
   C(await shown('#mobile') && !(await shown('.window')), 'the phone page, not the window');
   C(await page.eval(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#mobile *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5)`), 'nothing wider than the screen');
   const body = await page.eval(`document.getElementById('mobile').innerText`);
-  C(['MicroStation', 'A pocket client for your Grok bots on M5Stack Core2 and Waveshare e-paper', 'Call a bot by voice', serial ? 'Installing needs a wider window' : 'Installing needs a computer', serial ? '960 pixels' : 'Chrome or Edge',
+  C(['MicroStation', 'A pocket client for your Grok bots on M5Stack Core2, Waveshare e-paper and other ESP32 boards', 'Call a bot by voice', serial ? 'Installing needs a wider window' : 'Installing needs a computer', serial ? '960 pixels' : 'Chrome or Edge',
     'M5Stack Core2 v1.3', 'Waveshare ESP32-S3-ePaper-1.54 V2', '0.1.1'].every((t) => body.includes(t)), 'what it is, the boards, that it needs a computer, the latest release');
   C(await page.eval(`(() => { const h = [...document.querySelectorAll('#mobile a')].map((a) => a.href);
     return h.includes('https://github.com/exa-pub/microstation') && h.includes('https://github.com/exa-pub/microstation#readme')
@@ -265,6 +374,21 @@ async function small({ width, height, dark, touch, serial, tag, checks }) {
     await page.screenshot(`${shotsAt}/${tag}.png`, { full: true });
     shotCount++;
   }
+  // every board, to look up (the last phones: with all of them released)
+  await page.click('.m-section .more-boards');
+  await page.eval(`document.getElementById('picker-rc').offsetParent && document.getElementById('picker-rc').click()`);
+  C((await page.eval(`document.querySelectorAll('.picker-row').length`)) === ALL.length, 'every board in the list');
+  C(await page.eval(`(() => { const p = document.getElementById('picker'); return p.scrollWidth <= p.clientWidth && [...p.querySelectorAll('.picker-row *')].every((e) => e.getBoundingClientRect().right <= innerWidth); })()`), 'the list fits the screen');
+  if (shotsAt) {
+    await page.screenshot(`${shotsAt}/${tag}-picker.png`);
+    await page.eval(`(() => { const s = document.getElementById('picker-search'); s.value = 'm5stack'; s.dispatchEvent(new Event('input')); })()`);
+    await page.screenshot(`${shotsAt}/${tag}-picker-search.png`);
+    shotCount += 2;
+  }
+  await page.click('.picker-row');
+  C(await page.eval(`document.getElementById('picker').open`), 'a tap on a board chooses nothing');
+  await page.click('#picker-close');
+  C(!(await page.eval(`document.getElementById('picker').open`)), 'the list closes');
   await page.close();
 }
 

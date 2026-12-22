@@ -34,10 +34,14 @@ case $SOC/$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC") in
     */8) TABLE=partitions-8mb.csv ;;
     *) TABLE=partitions.csv ;;
 esac
+case $SOC in
+    esp32p4) TARGET=riscv32imafc-unknown-none-elf ;;
+    *) TARGET=xtensa-$SOC-none-elf ;;
+esac
 if [ "$ID" = core2-v13 ]; then
-    ELF=${CARGO_TARGET_DIR:-target}/xtensa-$SOC-none-elf/release/station-fw
+    ELF=${CARGO_TARGET_DIR:-target}/$TARGET/release/station-fw
 else
-    ELF=${CARGO_TARGET_DIR:-target/$ID}/xtensa-$SOC-none-elf/release/station-fw
+    ELF=${CARGO_TARGET_DIR:-target/$ID}/$TARGET/release/station-fw
 fi
 for var in $(env | sed -n 's/^\(STATION_[A-Z0-9_]*\)=.*/\1/p'); do
     [ "$var" = STATION_BUILD_UNIX ] || unset "$var"

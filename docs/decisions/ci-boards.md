@@ -2,12 +2,22 @@
 
 ## Decision
 
-- **Release files only for boards verified on hardware** (`verified = "hardware"` in the
-  descriptor). Emulator-verified boards are built and tested, never published: a release
-  would carry hundreds of untested images, the manifest has no "experimental" mark, and a
-  candidate would wait for all of them.
-- **The candidate waits for the tests and the release boards only** (`ci.yml`, built from
-  the crates' sources). Every other board runs in `boards.yml`, beside it.
+- **Every usable board gets release files:** a board that passes in the emulator counts as
+  working. Usable = it can show the setup's QR codes, one rule for the lists of boards, the
+  release files and the installer (`tools/boarddesc`). `verified = "hardware"` in the
+  descriptor says how a board was tested; people see that where they choose one.
+- **A stable release is complete.** One usable board that does not build stops the promote,
+  which names it.
+- **A candidate waits for the tests and the boards tested on hardware only** (`ci.yml`). The
+  others get their files into some candidates ([channels](release-channels.md)); a board that
+  does not build is left out there and turns that run red.
+- **Release files are built from the sources**, never from the cached dependency build below:
+  what ships must not depend on what an earlier run left. It costs little, because a job of
+  `board-files.yml` compiles the dependencies once and links a dozen boards. The promote and
+  the candidates use that same workflow, so only the version differs.
+- **Symbols of the emulator-tested boards are function names, without line numbers:** full debug
+  information is 13 MB per board compressed, for all of them about the 2 GB GitHub takes in one
+  file. An image is the same only with the same debug setting, so all of them build that way.
 - **Which boards run** (`tools/ci/plan.py`):
   - pull request: the boards the change touches (their directory, a driver they use, or
     every board for shared code) and the representatives, with the m5emu smoke test;
@@ -34,7 +44,7 @@
   the blob list it was built from; files unchanged since get an old date, so cargo recompiles
   only what changed. What cargo does not track (its configuration, the toolchain, MbedTLS's C
   settings) is in the key's prefix: a change there starts from nothing.
-- No debug information in these builds: smaller caches, nothing is published from them.
+- No debug information in these builds: smaller caches.
 - A shard links four images at once (fat LTO is one thread), each in its own copy of the
   build: cargo locks a target directory.
 

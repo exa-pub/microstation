@@ -16,10 +16,10 @@ import {
 const FAST_BAUD = 921600;
 const ROM_BAUD = 115200;
 
-// ESP32-S3: RTC_CNTL_OPTION1_REG, bit 0 FORCE_DOWNLOAD_BOOT. Entering the ROM loader through the
-// USB Serial/JTAG port can leave it set, and then every reset boots into download mode again.
-// esptool clears it before its hard reset; esptool-js does not.
-const S3_RTC_CNTL_OPTION1 = 0x6000812c;
+// RTC_CNTL_OPTION1_REG (on the P4 LP_SYSTEM_REG_SYS_CTRL_REG) and its FORCE_DOWNLOAD_BOOT bit.
+// Entering the ROM loader through the USB Serial/JTAG port can leave it set, and then every reset
+// boots into download mode again. esptool clears it before its hard reset; esptool-js does not.
+const FORCE_DOWNLOAD_BOOT = { 'ESP32-S3': [0x6000812c, 0x1], 'ESP32-P4': [0x50110008, 0x4] };
 
 const SYNC_TRIES = 5; // per reset strategy, as esptool
 const READ_BUFFER = 64 * 1024;
@@ -306,14 +306,19 @@ export class Station {
       chip = await withTimeout(L.identifyChipByMagic(), 5000, 'reading the chip magic');
     }
     L.applyDetectedChip(chip);
-    const out = { chipName: chip.CHIP_NAME, chip: null, mac: '', flashSize: null, installed: null };
+    const out = { chipName: chip.CHIP_NAME, chip: null, mac: '', flashBytes: 0, revision: 0, installed: null };
     try { out.chip = await withTimeout(chip.getChipDescription(L), 5000, 'chip description'); } catch { /* optional */ }
     this.log(`Chip is ${out.chip || chip.CHIP_NAME}`);
     try { out.mac = maskMac(await withTimeout(chip.readMac(L), 5000, 'MAC')); } catch { /* optional */ }
+    // (esptool's number, 301 for v3.1; the page needs the ESP32-P4's)
+    try { out.revision = await withTimeout(chip.getChipRevision(L), 5000, 'revision'); } catch { /* optional */ }
     if (chip.postConnect) await withTimeout(chip.postConnect(L), 5000, 'post-connect');
     await withTimeout(L.runStub(), 20000, 'starting the flasher stub');
     if (L.romBaudrate !== L.baudrate) await withTimeout(L.changeBaud(), 20000, 'changing the baud rate');
-    try { out.flashSize = await withTimeout(L.detectFlashSize(), 5000, 'flash size'); } catch { /* optional */ }
+    try {
+      const size = /^(\d+)MB$/.exec(await withTimeout(L.detectFlashSize(), 5000, 'flash size'));
+      if (size) out.flashBytes = size[1] * 1024 * 1024;
+    } catch { /* 0: unknown */ }
     return out;
   }
 
@@ -384,9 +389,10 @@ export class Station {
   async restart() {
     if (!this.transport) return;
     try {
-      if (this.loader && this.loader.chip && this.loader.chip.CHIP_NAME === 'ESP32-S3') {
+      const force = this.chip && FORCE_DOWNLOAD_BOOT[this.chip.CHIP_NAME];
+      if (force) {
         try {
-          await withTimeout(this.loader.writeReg(S3_RTC_CNTL_OPTION1, 0, 0x1), 3000, 'clearing the forced download boot');
+          await withTimeout(this.loader.writeReg(force[0], 0, force[1]), 3000, 'clearing the forced download boot');
         } catch (e) {
           this.log('Clearing the forced download boot failed: ' + (e.message || e));
         }

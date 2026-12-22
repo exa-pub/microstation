@@ -293,9 +293,9 @@ fn a_station_updates_from_the_latest_github_release() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The boards the CI releases, by their ids (`BoardCaps.id`): those whose descriptor
+/// The boards tested on hardware, by their ids (`BoardCaps.id`): those whose descriptor
 /// (`boards/<id>/board.toml`) says `verified = "hardware"`.
-fn released(root: &Path) -> Vec<String> {
+fn tested(root: &Path) -> Vec<String> {
     let mut ids: Vec<String> = std::fs::read_dir(root.join("boards"))
         .unwrap()
         .filter_map(|e| {
@@ -309,6 +309,22 @@ fn released(root: &Path) -> Vec<String> {
         .collect();
     ids.sort();
     ids
+}
+
+/// Every board with release files: the installer's list (tools/boarddesc writes it).
+fn usable(root: &Path) -> Vec<String> {
+    std::fs::read_to_string(root.join("web/flash/public/js/board-data.js"))
+        .unwrap()
+        .lines()
+        .filter_map(|l| {
+            Some(
+                l.strip_prefix("  {\"id\":\"")?
+                    .split_once('"')?
+                    .0
+                    .to_string(),
+            )
+        })
+        .collect()
 }
 
 /// The firmware asks where release.sh publishes, under the names release.sh gives: every name
@@ -349,8 +365,10 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         "release.sh"
     );
     let ci = read(".github/workflows/ci.yml");
-    let boards = released(&root);
-    assert!(boards.contains(&"core2-v13".to_string()), "{boards:?}");
+    let tested = tested(&root);
+    let boards = usable(&root);
+    assert!(tested.contains(&"core2-v13".to_string()), "{tested:?}");
+    assert!(tested.iter().all(|id| boards.contains(id)), "{boards:?}");
     for id in &boards {
         // the descriptor names the board by its directory (firmware/build.rs reads it by the feature)
         let desc = read(&format!("boards/{id}/board.toml"));
@@ -374,28 +392,36 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         );
         assert!(BoardId::new(id).is_some(), "{id} fits a package header");
     }
-    // the CI's release matrix is the plan's list, which reads the same descriptors
+    // the CI builds the plan's boards: those tested on hardware for every version, the others in
+    // the jobs of board-files.yml
     assert!(
         ci.contains("board: ${{ fromJSON(needs.plan.outputs.release) }}")
             && ci.contains("release=\"$(python3 tools/ci/plan.py release)\""),
         ".github/workflows/ci.yml: the release job builds the plan's boards"
     );
-    let plan = Command::new("python3")
-        .arg(root.join("tools/ci/plan.py"))
-        .arg("release")
-        .output()
-        .unwrap();
-    assert!(
-        plan.status.success(),
-        "{}",
-        String::from_utf8_lossy(&plan.stderr)
-    );
-    let quoted: Vec<String> = boards.iter().map(|id| format!("\"{id}\"")).collect();
+    let plan = |what: &str| {
+        let out = run(Command::new("python3")
+            .arg(root.join("tools/ci/plan.py"))
+            .arg(what));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let quoted: Vec<String> = tested.iter().map(|id| format!("\"{id}\"")).collect();
     assert_eq!(
-        String::from_utf8(plan.stdout).unwrap().trim(),
+        plan("release").trim(),
         format!("[{}]", quoted.join(", ")),
         "tools/ci/plan.py release"
     );
+    let mut planned: Vec<String> = plan("files")
+        .split("\"boards\": \"")
+        .skip(1)
+        .flat_map(|s| s.split('"').next().unwrap().split(' '))
+        .map(str::to_string)
+        .chain(tested)
+        .collect();
+    planned.sort();
+    let mut boards = boards;
+    boards.sort();
+    assert_eq!(planned, boards, "tools/ci/plan.py files");
 }
 
 /// The two channels on the releases the CI makes: candidates are pre-releases, their manifests

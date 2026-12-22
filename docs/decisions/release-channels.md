@@ -12,13 +12,24 @@
   - on: it reads `releases/download/rc/manifest-<board>.json`, the rolling pre-release `rc`. It
     holds the manifests of the newest build, candidate or stable, and is never "latest".
   - The choice applies from the next check.
+- **Every candidate has the files of the boards tested on hardware.** The emulator-tested
+  boards' files go into the newest candidate four times a day, or on demand
+  (`candidate-boards.yml`): all boards are about 1 GB and a dozen jobs, and there can be 40
+  candidates a day. Their manifests in `rc` name the newest candidate that has them.
+- **Only the two newest such candidates keep those files.** Older ones lose them, except a
+  package a manifest in `rc` still names; the second is for stations that are downloading.
+  Stable releases, tags and the files of the boards tested on hardware are never removed.
+- **A manifest in `rc` only moves up**, board by board.
+- **`rc` also holds `releases.json`**, the installer's list of releases, written by every
+  publishing run. GitHub's own list is megabytes with every board's assets and is limited to
+  60 requests an hour per address.
 - **Semver order:** development builds < `rc.1` < `rc.2` < the release
   (`0.2.0-dev < 0.2.0-rc.1 < 0.2.0`).
 - **Never downgrade.** The automatic check takes only a higher version. Switched off on
   `0.2.0-rc.3`, a station waits for `0.2.0`.
 - **Development builds** (`-g<sha>` from pull requests, `-dev` from local builds) never check
   by themselves. A candidate is a real version: it updates and is updated.
-- **A promote changes only the version.** Same commit, toolchain pins and build time (the
+- **A promote changes only the version**, for every usable board. Same commit, toolchain pins and build time (the
   commit's). The WiFi setup page deploys only on promote: its protocol is versioned (`?v=2`),
   so candidates work with the deployed page.
 

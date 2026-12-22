@@ -22,12 +22,12 @@ const NO_MAKER: [&str; 4] = ["DIY", "Generic", "Unbranded", "xiaozhi"];
 
 /// No room for the QR codes of the WiFi setup and the sign-in: a 32 pixel OLED, a round glass
 /// that cuts their corners (`crates/stationsim/tests/boards.rs` reads the code on every screen).
-fn too_small(b: &Board) -> bool {
+pub(crate) fn too_small(b: &Board) -> bool {
     b.screen.pixels[1] < if b.ui_profile() == Ok("round") { 240 } else { 64 }
 }
 
 /// The maker and the board's name.
-fn name(b: &Board) -> String {
+pub(crate) fn name(b: &Board) -> String {
     let (maker, name) = (b.board.vendor.as_str(), b.station.name.as_str());
     if NO_MAKER.contains(&maker) || name.to_lowercase().starts_with(&maker.to_lowercase()) {
         name.into()
@@ -36,7 +36,7 @@ fn name(b: &Board) -> String {
     }
 }
 
-fn controls(b: &Board) -> String {
+pub(crate) fn controls(b: &Board) -> String {
     let keys = match b.keys_class() {
         "Abc" => "3 keys",
         "Knob" => "knob",

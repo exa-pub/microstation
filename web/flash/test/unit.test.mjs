@@ -4,18 +4,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { BOARDS, boardFromChip, boardFromUsb, isUsbJtag, usbFilters } from '../public/js/boards.js';
+import { BOARDS, boardById, boardsLike, isUsbJtag, mismatch, recognise, searchBoards, usbFilters, usbName } from '../public/js/boards.js';
 import {
-  allowedAsset, compareVersions, defaultRelease, parseChecksums, parseReleases, parseTag, releasesForBoard,
+  allowedAsset, boardsWithImages, compareVersions, defaultRelease, parseChecksums, parseReleases, parseTag, releasesForBoard,
 } from '../public/js/releases.js';
 import {
   activeSlot, bootLayout, checkMergedImage, maskMac, maskMacs, parseAppDesc, parsePartitions,
 } from '../public/js/image.js';
 import { md5Hex } from '../public/js/md5.js';
 import { FlashError, Station } from '../public/js/flasher.js';
-import worker, { assetUpstream, trimReleases } from '../worker/index.js';
+import worker, { assetUpstream } from '../worker/index.js';
 import {
-  KV_MARK, LAYOUT, FakeSerial, REAL_PLAN, appImage, createFakePort, githubReleases, mergedImage, otadataEntry, releaseAssets,
+  ALL_PLAN, CANDIDATE_PLAN, KV_MARK, LAYOUT, FakeSerial, TWO_PLAN, appImage, createFakePort, mergedImage, otadataEntry, releaseAssets, releasesIndex,
 } from './fixtures.mjs';
 
 const quiet = () => {};
@@ -36,21 +36,21 @@ test('version order: candidates before their release, numerically', () => {
   assert.deepEqual(sorted, ['0.1.0', '0.2.0-rc.2', '0.2.0-rc.10', '0.2.0', '0.2.1-rc.1', '0.9.9', '0.10.0']);
 });
 
-test('releases: drafts and the rolling rc are left out, newest first', async () => {
-  const list = parseReleases(githubReleases(await releaseAssets()));
+test('releases: versions only, newest first', async () => {
+  const list = parseReleases([{ tag_name: 'rc', prerelease: true, assets: [] }, ...releasesIndex(await releaseAssets())]);
   assert.deepEqual(list.map((r) => r.tag), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
   assert.deepEqual(list.map((r) => r.candidate), [true, true, false, false]);
   // the promoted release sorts above its candidates
-  const promoted = parseReleases([...githubReleases(await releaseAssets()), { tag_name: 'v0.2.0', assets: [] }]);
+  const promoted = parseReleases([...releasesIndex(await releaseAssets()), { tag_name: 'v0.2.0', assets: [] }]);
   assert.equal(promoted[0].tag, 'v0.2.0');
   assert.equal(list[3].notes, 'https://github.com/exa-pub/microstation/releases/tag/v0.1.0');
-  assert.deepEqual(parseReleases({ message: 'rate limited' }), []);
+  assert.deepEqual(parseReleases({ message: 'not a list' }), []);
 });
 
 test('releases of a board: full image and checksums needed; candidates only when asked', async () => {
   // (v0.0.9 has no e-paper image, v0.2.0-rc.1 none for the Core2)
-  const plan = { ...REAL_PLAN, 'v0.2.0-rc.1': ['epaper-1in54-v2'], 'v0.0.9': ['core2-v13'] };
-  const list = parseReleases(githubReleases(await releaseAssets(plan)));
+  const plan = { ...TWO_PLAN, 'v0.2.0-rc.1': ['epaper-1in54-v2'], 'v0.0.9': ['core2-v13'] };
+  const list = parseReleases(releasesIndex(await releaseAssets(plan)));
   assert.deepEqual(releasesForBoard(list, 'core2-v13').map((r) => r.tag), ['v0.1.1', 'v0.1.0', 'v0.0.9']);
   assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2').map((r) => r.tag), ['v0.1.1', 'v0.1.0']);
   assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2', { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
@@ -73,30 +73,70 @@ test('checksums.txt: sha256sum lines, text and binary mode', () => {
 
 // ---- boards
 
-test('board detection: USB ids before connecting, the chip after', () => {
-  assert.equal(boardFromUsb({ usbVendorId: 0x1a86, usbProductId: 0x55d4 }).id, 'core2-v13');
-  assert.equal(boardFromUsb({ usbVendorId: 0x10c4, usbProductId: 0xea60 }).id, 'core2-v13');
-  assert.equal(boardFromUsb({ usbVendorId: 0x303a, usbProductId: 0x1001 }).id, 'epaper-1in54-v2');
-  assert.equal(boardFromUsb({ usbVendorId: 0x303a, usbProductId: 0x1002 }), null);
-  assert.equal(boardFromUsb({}), null);
-  assert.equal(boardFromChip('ESP32').id, 'core2-v13');
-  assert.equal(boardFromChip('ESP32-S3').id, 'epaper-1in54-v2');
-  assert.equal(boardFromChip('ESP32-C3'), null);
+const device = (chipName, mb, revision = 0) => ({ chipName, flashBytes: mb << 20, revision });
+
+test('boards: those tested on hardware first; recognised by chip and flash size, never guessed', () => {
+  assert.deepEqual(BOARDS.slice(0, 2).map((b) => b.id).sort(), ['core2-v13', 'epaper-1in54-v2']);
+  assert.ok(BOARDS.slice(2).every((b) => !b.hardware));
+  assert.equal(recognise(device('ESP32', 16)).id, 'core2-v13');
+  assert.equal(recognise(device('ESP32-S3', 8)).id, 'epaper-1in54-v2');
+  // no board tested on hardware fits: the person says which one it is
+  assert.ok(boardsLike(device('ESP32-S3', 16)).length > 50);
+  assert.equal(recognise(device('ESP32-S3', 16)), null);
+  assert.equal(recognise(device('ESP32-P4', 16, 301)), null);
+  assert.deepEqual(boardsLike(device('ESP32-C3', 4)), []);
+});
+
+test('boards: chip, flash size and the P4\'s revision must match', () => {
+  const s3 = boardById('cores3'), p4 = boardById('corep4x');
+  assert.equal(mismatch(s3, device('ESP32-S3', 16, 2)), null);
+  assert.equal(mismatch(s3, device('ESP32', 16)), 'chip');
+  assert.equal(mismatch(s3, device('ESP32-S3', 8)), 'flash');
+  assert.equal(mismatch(s3, device('ESP32-S3', 32)), 'flash');
+  assert.equal(mismatch(s3, device('ESP32-S3', 0)), 'flash'); // not read
+  assert.equal(mismatch(p4, device('ESP32-P4', 16, 300)), null);
+  assert.equal(mismatch(p4, device('ESP32-P4', 16, 103)), 'revision');
+  assert.equal(mismatch(p4, { ...device('ESP32-P4', 16), revision: undefined }), 'revision'); // not read
+  assert.equal(mismatch(p4, device('ESP32-P4', 32, 301)), 'flash');
+});
+
+test('boards: search by name, maker, id, chip and screen', () => {
+  const ids = (q) => searchBoards(BOARDS, q).map((b) => b.id);
+  assert.ok(ids('cores3').includes('cores3-se'));
+  assert.deepEqual(ids('m5stack tab5'), ['tab5-p4x']);
+  assert.ok(ids('waveshare amoled 1.8').includes('amoled-1in8'));
+  assert.ok(ids('ESP32-P4 1024x600').includes('p4-lcd-7b'));
+  assert.equal(ids('  ').length, BOARDS.length);
+  assert.deepEqual(ids('no such board'), []);
+});
+
+test('boards on offer: those with an image, in stable releases or also in candidates', async () => {
+  const offered = async (plan, options) => boardsWithImages(parseReleases(releasesIndex(await releaseAssets(plan))), options).length;
+  assert.equal(await offered(CANDIDATE_PLAN), 2);
+  assert.equal(await offered(CANDIDATE_PLAN, { candidates: true }), BOARDS.length);
+  assert.equal(await offered(ALL_PLAN), BOARDS.length);
+});
+
+test('USB: the chip\'s own port told from bridges; the chooser shows every maker of these ports', () => {
   assert.ok(isUsbJtag({ usbVendorId: 0x303a, usbProductId: 0x1001 }));
   assert.ok(!isUsbJtag({ usbVendorId: 0x1a86, usbProductId: 0x55d4 }));
-  assert.equal(usbFilters().length, 3);
+  assert.equal(usbName({ usbVendorId: 0x1a86, usbProductId: 0x55d4 }), 'CH9102');
+  assert.equal(usbName({ usbVendorId: 0x1a86, usbProductId: 0x7523 }), 'WCH');
+  assert.equal(usbName({}), 'USB');
+  assert.deepEqual(usbFilters().map((f) => f.usbVendorId), [0x303a, 0x1a86, 0x10c4, 0x0403]);
 });
 
 test('boards: the settings partition lies beyond any image (firmware/partitions*.csv)', () => {
-  const tables = { 'core2-v13': 'partitions.csv', 'epaper-1in54-v2': 'partitions-8mb.csv' };
   for (const b of BOARDS) {
-    const csv = readFileSync(new URL(`../../../firmware/${tables[b.id]}`, import.meta.url), 'utf8');
+    // (firmware/build.sh picks the table by the chip and the flash size)
+    const table = b.soc === 'esp32p4' ? 'partitions-p4.csv' : b.flashMb === 8 ? 'partitions-8mb.csv' : 'partitions.csv';
+    const csv = readFileSync(new URL(`../../../firmware/${table}`, import.meta.url), 'utf8');
     const rows = Object.fromEntries(csv.split('\n').filter((l) => /^\w/.test(l))
       .map((l) => l.split(',').map((x) => x.trim())).map(([name, , , off, size]) => [name, { off: Number(off), size: Number(size) }]));
     assert.equal(b.settingsAt, rows.kv.off, `${b.id}: kv`);
     // a merged image ends where ota_0 ends at most (release.sh checks it fits the slot)
     assert.ok(rows.ota_0.off + rows.ota_0.size <= rows.kv.off, `${b.id}: ota_0 ends before kv`);
-    assert.equal(b.flashBytes, rows.storage.off + rows.storage.size, `${b.id}: flash size`);
+    assert.ok(b.flashBytes >= rows.storage.off + rows.storage.size, `${b.id}: flash size`);
   }
 });
 
@@ -106,14 +146,15 @@ test('worker allow-list: this repository, version tags, full images and checksum
   const ok = [
     ['/fw/v0.1.0/core2-v13-0.1.0-full.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.1.0/core2-v13-0.1.0-full.bin'],
     ['/fw/v0.2.0-rc.1/epaper-1in54-v2-0.2.0-rc.1-full.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.2.0-rc.1/epaper-1in54-v2-0.2.0-rc.1-full.bin'],
+    ['/fw/v0.5.0/corep4x-0.5.0-full.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.5.0/corep4x-0.5.0-full.bin'],
     ['/fw/v0.1.0/checksums.txt', 'https://github.com/exa-pub/microstation/releases/download/v0.1.0/checksums.txt'],
   ];
   for (const [path, url] of ok) assert.equal(assetUpstream(path), url, path);
   for (const path of [
     '/fw/v0.1.0/core2-v13-0.1.1-full.bin', // another version than the tag
     '/fw/v0.1.0/core2-v13-0.1.0-app.bin', '/fw/v0.1.0/core2-v13-0.1.0.elf', '/fw/v0.1.0/core2-v13-0.1.0.gbfw',
-    '/fw/v0.1.0/manifest-core2-v13.json', '/fw/rc/checksums.txt', '/fw/latest/checksums.txt',
-    '/fw/v0.1.0/other-board-0.1.0-full.bin', '/fw/v0.1.0/../../x', '/fw/v0.1.0/%2e%2e%2fchecksums.txt',
+    '/fw/v0.1.0/manifest-core2-v13.json', '/fw/rc/checksums.txt', '/fw/rc/releases.json', '/fw/v0.1.0/debug-symbols-boards-0.1.0.zip', '/fw/latest/checksums.txt',
+    '/fw/v0.1.0/other-board-0.1.0-full.bin', '/fw/v0.1.0/cores3-cores3-0.1.0-full.bin', '/fw/v0.1.0/CoreS3-0.1.0-full.bin', '/fw/v0.1.0/../../x', '/fw/v0.1.0/%2e%2e%2fchecksums.txt',
     '/fw/v0.1.0/checksums.txt/x', '/fw/v0.1.0', '/fw/https:%2F%2Fevil.example%2Fx/checksums.txt',
   ]) assert.equal(assetUpstream(path), null, path);
   assert.ok(allowedAsset('v1.2.3', 'epaper-1in54-v2-1.2.3-full.bin'));
@@ -129,29 +170,22 @@ function withFetch(fake, fn) {
 const ctx = { waitUntil() {} };
 const env = { ASSETS: { fetch: async () => new Response('asset') } };
 
-test('worker /api/releases: trimmed, never cached by the browser, with a user agent; 502 when GitHub fails', async () => {
-  const raw = githubReleases(await releaseAssets());
+test('worker /api/releases: the list the CI writes, never cached by the browser; 502 when GitHub fails', async () => {
+  const list = releasesIndex(await releaseAssets());
   let seen;
-  await withFetch(async (url, init) => { seen = { url: String(url), init }; return new Response(JSON.stringify(raw)); }, async () => {
+  await withFetch(async (url, init) => { seen = { url: String(url), init }; return new Response(JSON.stringify(list)); }, async () => {
     const r = await worker.fetch(new Request('https://flash.microstation.ai/api/releases'), env, ctx);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('cache-control'), 'no-cache');
-    const body = await r.json();
-    assert.deepEqual(body.map((x) => x.tag_name), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
-    assert.deepEqual(Object.keys(body[0]).sort(), ['assets', 'prerelease', 'published_at', 'tag_name']);
-    assert.equal(seen.url, 'https://api.github.com/repos/exa-pub/microstation/releases?per_page=100');
+    assert.equal(r.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.deepEqual(await r.json(), list);
+    assert.equal(seen.url, 'https://github.com/exa-pub/microstation/releases/download/rc/releases.json');
     assert.equal(seen.init.headers['user-agent'], 'microstation-flash');
-    assert.equal(seen.init.headers.authorization, undefined);
   });
-  await withFetch(async (_u, init) => { seen = init; return new Response('{}'); }, async () => {
-    await worker.fetch(new Request('https://flash.microstation.ai/api/releases'), { ...env, GITHUB_TOKEN: 't' }, ctx);
-    assert.equal(seen.headers.authorization, 'Bearer t');
-  });
-  await withFetch(async () => new Response('rate limited', { status: 403 }), async () => {
+  await withFetch(async () => new Response('no', { status: 503 }), async () => {
     const r = await worker.fetch(new Request('https://flash.microstation.ai/api/releases'), env, ctx);
     assert.equal(r.status, 502);
   });
-  assert.deepEqual(trimReleases(null), []);
 });
 
 test('worker /fw: streams allowed assets, refuses the rest without asking GitHub', async () => {
@@ -224,14 +258,18 @@ test('MAC masking and MD5', () => {
 
 // ---- the flasher against the fake board
 
-for (const [board, erase] of [['core2-v13', false], ['epaper-1in54-v2', false], ['core2-v13', true], ['epaper-1in54-v2', true]]) {
+// (every flash layout: 16 MB, 8 MB, the S3 with 32 MB, the P4 with 16 and 32 MB)
+const CHIP_NAMES = { esp32: 'ESP32', esp32s3: 'ESP32-S3', esp32p4: 'ESP32-P4' };
+const LAYOUTS = ['core2-v13', 'epaper-1in54-v2', 'cores3', BOARDS.find((b) => b.soc === 'esp32s3' && b.flashMb === 32).id, 'corep4x', 'tab5-p4x', BOARDS.find((b) => b.soc === 'esp32p4' && b.flashMb === 32).id];
+for (const [board, erase] of [...new Set(LAYOUTS)].flatMap((b) => [[b, false], [b, true]])) {
   test(`flasher: ${board}, ${erase ? 'erase everything' : 'keep settings'}`, async () => {
     const port = createFakePort({ board });
     const st = new Station(port, quiet);
     const info = await st.connect();
     const l = LAYOUT[board];
-    assert.equal(info.chipName, l.chip === 'esp32' ? 'ESP32' : 'ESP32-S3');
-    assert.equal(info.flashSize, l.chip === 'esp32' ? '16MB' : '8MB');
+    assert.equal(info.chipName, CHIP_NAMES[l.chip]);
+    assert.equal(info.flashBytes, l.flashBytes);
+    assert.equal(mismatch(boardById(board), info), null);
     assert.deepEqual(info.installed, { app: { version: '0.1.0', project: 'station-fw', date: '2026-12-13' }, slot: 'ota_1' });
     assert.match(info.mac, /^••:••:••:••:[0-9A-F]{2}:[0-9A-F]{2}$/);
     const img = mergedImage(board, '0.1.0', 50000);
@@ -298,4 +336,12 @@ test('flasher: no answer fails in seconds, busy port is told apart, no reset whe
   assert.deepEqual(port.device.boots, []);
   await st.restart();
   assert.deepEqual(port.device.boots, ['app']);
+});
+
+test('flasher: an ESP32-P4 before v3 is told apart', async () => {
+  const st = new Station(createFakePort({ board: 'corep4x', revision: 103 }), quiet);
+  const info = await st.connect();
+  assert.equal(info.revision, 103);
+  assert.equal(mismatch(boardById('corep4x'), info), 'revision');
+  await st.restart();
 });

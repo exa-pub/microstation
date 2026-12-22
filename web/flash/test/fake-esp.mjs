@@ -6,7 +6,7 @@
 // - classic (Core2: USB-UART bridge, two transistors): EN is low while RTS=1 and DTR=0, IO0 is
 //   low while DTR=1 and RTS=0; the chip starts 3 ms after EN is released (its RC delay), into
 //   the ROM loader if IO0 is low then.
-// - usbJtag (ESP32-S3's own USB port): DTR=1 with RTS=0 arms download mode; RTS=1 with DTR=0
+// - usbJtag (the S3's and the P4's own USB port): DTR=1 with RTS=0 arms download mode; RTS=1 with DTR=0
 //   resets, into the loader if armed. Entering the loader this way sets FORCE_DOWNLOAD_BOOT,
 //   and while that bit is set every reset ends in the loader again (the download-mode loop).
 import { md5Hex } from '../public/js/md5.js';
@@ -21,8 +21,15 @@ export const CHIPS = {
   esp32s3: {
     name: 'ESP32-S3', usb: { usbVendorId: 0x303a, usbProductId: 0x1001 }, wiring: 'usbJtag',
     magic: 0x9, chipId: 9, romStatus: 2, spiBase: 0x60002000, w0: 0x58,
-    flashId: 0x1740c8, flashBytes: 8 << 20, forceDownloadReg: 0x6000812c,
+    flashId: 0x1740c8, flashBytes: 8 << 20, forceDownloadReg: 0x6000812c, forceDownloadBit: 1,
     regs: { 0x60007044: 0x0000ea38, 0x60007048: 0x00000200 }, // MAC 02:00:00:00:EA:38
+  },
+  esp32p4: {
+    name: 'ESP32-P4', usb: { usbVendorId: 0x303a, usbProductId: 0x1001 }, wiring: 'usbJtag',
+    magic: 0x0, chipId: 18, romStatus: 2, spiBase: 0x5008d000, w0: 0x58,
+    flashId: 0x184046, flashBytes: 16 << 20, forceDownloadReg: 0x50110008, forceDownloadBit: 4,
+    regs: { 0x5012d044: 0x00004b04, 0x5012d048: 0x00000200, 0x5012d04c: 0x31 }, // MAC …:4B:04, revision v3.1
+    revisionReg: 0x5012d04c,
   },
 };
 
@@ -50,10 +57,13 @@ async function inflate(chunks) {
 export class FakeDevice {
   /**
    * @param chip a key of CHIPS; flash: initial contents (Uint8Array of the chip's flash size);
-   * silent: the loader never answers; blockDelay: ms per written block
+   * silent: the loader never answers; blockDelay: ms per written block; revision: the
+   * ESP32-P4's, 103 for v1.3
    */
-  constructor({ chip, flash, silent = false, blockDelay = 0 }) {
+  constructor({ chip, flash, silent = false, blockDelay = 0, revision = null }) {
     this.c = CHIPS[chip];
+    if (flash) this.c = { ...this.c, flashBytes: flash.length, flashId: (this.c.flashId & 0xffff) | (Math.log2(flash.length) << 16) };
+    if (revision !== null) this.c = { ...this.c, regs: { ...this.c.regs, [this.c.revisionReg]: (Math.floor(revision / 100) << 4) | (revision % 100) } };
     this.flash = flash || new Uint8Array(this.c.flashBytes).fill(0xff);
     this.silent = silent;
     this.blockDelay = blockDelay;
@@ -106,7 +116,7 @@ export class FakeDevice {
     if (this.onBoot) this.onBoot(mode);
     this.defl = null;
     this.regs = new Map(Object.entries(this.c.regs).map(([k, v]) => [Number(k), v]));
-    if (this.c.forceDownloadReg) this.regs.set(this.c.forceDownloadReg, this.forceDownload ? 1 : 0);
+    if (this.c.forceDownloadReg) this.regs.set(this.c.forceDownloadReg, this.forceDownload ? this.c.forceDownloadBit : 0);
     this.send(new TextEncoder().encode(mode === 'rom'
       ? 'ESP-ROM\r\nboot:0x23 (DOWNLOAD)\r\nwaiting for download\r\n'
       : 'ESP-ROM\r\nboot:0x8 (SPI_FAST_FLASH_BOOT)\r\nI (31) boot: ESP-IDF 2nd stage bootloader\r\n'));
@@ -235,7 +245,7 @@ export class FakeDevice {
     this.regWrites.push({ addr, value, mask });
     const old = this.regs.get(addr) || 0;
     this.regs.set(addr, ((old & ~mask) | (value & mask)) >>> 0);
-    if (addr === this.c.forceDownloadReg) this.forceDownload = !!(this.regs.get(addr) & 1);
+    if (addr === this.c.forceDownloadReg) this.forceDownload = !!(this.regs.get(addr) & this.c.forceDownloadBit);
     if (addr === this.c.spiBase && value & (1 << 18)) {
       this.regs.set(this.c.spiBase, 0); // the command is done at once
       this.regs.set(this.c.spiBase + this.c.w0, this.c.flashId);

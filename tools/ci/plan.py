@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """The CI's board plan, from boards/*/board.toml.
 
-    python3 tools/ci/plan.py release        # the boards that get release files (JSON list)
+    python3 tools/ci/plan.py release        # the boards tested on hardware (JSON list): their release
+                                            # files are in every candidate
+    python3 tools/ci/plan.py files          # the build jobs of the other boards' release files (JSON
+                                            # matrix), in every stable release and some candidates
     python3 tools/ci/plan.py boards         # every board: id, SoC, images, verified (JSON)
     python3 tools/ci/plan.py shards --scope changed|all [--smoke] [--save] [--summary FILE]
                                             # the link jobs of a run (JSON matrix)
 
-Release files: boards with `verified = "hardware"` in `[board]`.
+Release files: every usable board, that is, one that can show the setup's codes. The rule is the
+board lists' (tools/boarddesc), which write the usable ones to web/flash/public/js/board-data.js.
+Tested on hardware: `verified = "hardware"` in `[board]`.
 Scope `changed` (pull requests): the representatives below plus the boards the change touches,
 from `git diff HEAD^1 HEAD` (the merge commit CI checks out):
 - `boards/<id>/`: that board; board features only in firmware/Cargo.toml: those boards;
@@ -16,8 +21,8 @@ from `git diff HEAD^1 HEAD` (the merge commit CI checks out):
 - any other input of the firmware build (firmware/, the crates it links, the board generator),
   the smoke test, the CI itself: every board;
 - anything else (docs, host tools, web pages): the representatives only.
-Scope `all`: every board. Each board links its production image (unless it gets
-release files: the release job builds those) and its bring-up image; `--smoke` runs
+Scope `all`: every board. Each board links its production image (unless it is
+tested on hardware: the release job builds those) and its bring-up image; `--smoke` runs
 tests/boards.py on each; `--save`: the first shard of each SoC saves the dependency caches.
 """
 import json, math, os, re, subprocess, sys, tomllib
@@ -51,10 +56,20 @@ DRIVER_CHIPS = {
 LINKS_PER_SHARD = 16
 # shards of one run at most (GitHub runs 20 jobs of a public repository at once)
 MAX_SHARDS = 18
+# boards per job of release files: a job compiles the dependencies once, then links four at a time
+FILES_PER_SHARD = 12
+USABLE = "web/flash/public/js/board-data.js"
+
+
+def usable():
+    """The ids of the boards with release files."""
+    with open(os.path.join(ROOT, USABLE)) as f:
+        return [json.loads(line.rstrip(",\n"))["id"] for line in f if line.startswith("  {")]
 
 
 def load_boards():
     boards = {}
+    with_files = set(usable())
     for id in sorted(os.listdir(os.path.join(ROOT, "boards"))):
         path = os.path.join(ROOT, "boards", id, "board.toml")
         if not os.path.exists(path):
@@ -65,11 +80,24 @@ def load_boards():
         boards[id] = {
             "soc": soc,
             "verified": d["board"].get("verified"),
+            "usable": id in with_files,
             "chips": {p.get("chip") for p in d.get("wiring", {}).get("part", []) if p.get("chip")},
         }
     for b in boards.values():
         b["release"] = b["verified"] == "hardware"
+    if missing := with_files - set(boards):
+        sys.exit(f"plan.py: {USABLE} names boards that are not there: {sorted(missing)}")
     return boards
+
+
+def files(boards):
+    """The build jobs of the release files of the boards that ci.yml's release job does not build."""
+    matrix = []
+    for soc in sorted({b["soc"] for b in boards.values()}):
+        ids = [id for id, b in boards.items() if b["soc"] == soc and b["usable"] and not b["release"]]
+        n = math.ceil(len(ids) / FILES_PER_SHARD)
+        matrix += [{"name": f"{soc} {k + 1}/{n}", "soc": soc, "boards": " ".join(ids[k::n])} for k in range(n)]
+    return matrix
 
 
 def firmware_deps():
@@ -190,6 +218,8 @@ def main():
     boards = load_boards()
     if args[:1] == ["release"]:
         print(json.dumps([id for id, b in boards.items() if b["release"]]))
+    elif args[:1] == ["files"]:
+        print(json.dumps(files(boards)))
     elif args[:1] == ["boards"]:
         print(json.dumps({id: {k: v for k, v in b.items() if k != "chips"} for id, b in boards.items()}, indent=1))
     elif args[:1] == ["shards"] and "--scope" in args:
