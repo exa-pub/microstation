@@ -1,19 +1,17 @@
 // flash.microstation.ai: the static page (public/) plus two same-origin endpoints, because a
 // browser cannot fetch GitHub release assets itself (no CORS on their redirect):
 //
-//   GET /api/releases        this repository's releases (cached; trimmed to what the page uses)
+//   GET /api/releases        the releases with their images: `releases.json` of the rolling
+//                            release `rc`, which the CI writes (tools/ci/publish.py index)
 //   GET /fw/<tag>/<asset>    one release asset, streamed: only checksums.txt and the boards'
 //                            full images of that tag (releases.js allowedAsset); nothing else
-//
-// Optional secret GITHUB_TOKEN (read-only) lifts GitHub's limit of 60 API requests an hour per
-// address; the cache keeps the API traffic low without it.
-import { REPO, TAG_RE, allowedAsset } from '../public/js/releases.js';
+import { CHECKSUMS, REPO, TAG_RE, allowedAsset } from '../public/js/releases.js';
 
-const API = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
 const DOWNLOAD = `https://github.com/${REPO}/releases/download`;
 const RELEASES_TTL = 300; // s: a new release shows within five minutes
 const LAST_GOOD_TTL = 7 * 86400; // s: served when GitHub fails
-const ASSET_TTL = 3600; // s: assets of a version tag do not change
+const IMAGE_TTL = 3600; // s: the images of a version tag do not change
+const CHECKSUMS_TTL = 60; // s: a candidate's list grows when it gets more boards
 const UA = 'microstation-flash';
 
 export default {
@@ -23,7 +21,7 @@ export default {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return text(405, 'method not allowed', { allow: 'GET, HEAD' });
       }
-      if (url.pathname === '/api/releases') return releases(url, env, ctx);
+      if (url.pathname === '/api/releases') return releases(url, ctx);
       return asset(url, ctx);
     }
     return env.ASSETS.fetch(request);
@@ -39,20 +37,7 @@ export function assetUpstream(pathname) {
   return `${DOWNLOAD}/${tag}/${name}`;
 }
 
-/** GitHub's release list → only what the page reads, only version tags, no drafts. */
-export function trimReleases(list) {
-  if (!Array.isArray(list)) return [];
-  return list
-    .filter((r) => r && !r.draft && TAG_RE.test(r.tag_name))
-    .map((r) => ({
-      tag_name: r.tag_name,
-      prerelease: !!r.prerelease,
-      published_at: r.published_at,
-      assets: (r.assets || []).map((a) => ({ name: a.name, size: a.size })),
-    }));
-}
-
-async function releases(url, env, ctx) {
+async function releases(url, ctx) {
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const key = new Request(`${url.origin}/api/releases`);
   const lastGoodKey = new Request(`${url.origin}/api/releases?last-good`);
@@ -60,11 +45,9 @@ async function releases(url, env, ctx) {
     const hit = await cache.match(key);
     if (hit) return forBrowser(hit);
   }
-  const headers = { accept: 'application/vnd.github+json', 'user-agent': UA, 'x-github-api-version': '2022-11-28' };
-  if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
   let upstream;
   try {
-    upstream = await fetch(API, { headers });
+    upstream = await fetch(`${DOWNLOAD}/rc/releases.json`, { headers: { 'user-agent': UA }, redirect: 'follow' });
   } catch {
     upstream = null;
   }
@@ -73,7 +56,7 @@ async function releases(url, env, ctx) {
     if (stale) return forBrowser(stale);
     return text(502, `GitHub answered ${upstream ? upstream.status : 'nothing'}`);
   }
-  const body = JSON.stringify(trimReleases(await upstream.json()));
+  const body = await upstream.text();
   const fresh = json(body, RELEASES_TTL);
   if (cache) {
     ctx.waitUntil(Promise.all([cache.put(key, fresh.clone()), cache.put(lastGoodKey, json(body, LAST_GOOD_TTL))]));
@@ -101,9 +84,10 @@ async function asset(url, ctx) {
   }
   const upstream = await fetch(upstreamUrl, { headers: { 'user-agent': UA }, redirect: 'follow' });
   if (!upstream.ok) return text(upstream.status === 404 ? 404 : 502, `GitHub answered ${upstream.status}`);
+  const checksums = upstreamUrl.endsWith(CHECKSUMS);
   const headers = {
-    'content-type': upstreamUrl.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream',
-    'cache-control': `public, max-age=${ASSET_TTL}`,
+    'content-type': checksums ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+    'cache-control': `public, max-age=${checksums ? CHECKSUMS_TTL : IMAGE_TTL}`,
     'x-content-type-options': 'nosniff',
   };
   const length = upstream.headers.get('content-length');

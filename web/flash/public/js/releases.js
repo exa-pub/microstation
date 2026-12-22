@@ -26,6 +26,11 @@ export function fullImageName(boardId, version) {
 
 export const CHECKSUMS = 'checksums.txt';
 
+/** The boards with an image in one of the releases. */
+export function boardsWithImages(releases, options) {
+  return BOARDS.filter((b) => releasesForBoard(releases, b.id, options).length);
+}
+
 /** Is `asset` a file the flasher may fetch from release `tag`? (the Worker's allow-list) */
 export function allowedAsset(tag, asset) {
   const v = parseTag(tag);
@@ -35,14 +40,14 @@ export function allowedAsset(tag, asset) {
 }
 
 /**
- * GitHub's release list → versions, newest first: [{tag, version, candidate, date, notes, assets}].
- * Drafts and tags that are not versions are left out; `assets` maps names to sizes.
+ * The list of releases → versions, newest first: [{tag, version, candidate, date, notes, assets}].
+ * Tags that are not versions are left out; `assets` maps names to sizes.
  */
 export function parseReleases(json) {
   if (!Array.isArray(json)) return [];
   const out = [];
   for (const r of json) {
-    if (!r || r.draft) continue;
+    if (!r) continue;
     const version = parseTag(r.tag_name);
     if (!version) continue;
     const assets = new Map();
@@ -53,7 +58,7 @@ export function parseReleases(json) {
       tag: r.tag_name,
       version,
       candidate: version.rc !== null || !!r.prerelease,
-      date: r.published_at || r.created_at || null,
+      date: r.published_at || null,
       notes: `https://github.com/${REPO}/releases/tag/${r.tag_name}`,
       assets,
     });

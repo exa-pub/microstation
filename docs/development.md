@@ -48,8 +48,9 @@ read in `firmware/build.rs` and the crates (`git grep STATION_`).
 ## Crash reports
 
 A panic prints a message and addresses; only the ELF of exactly that build decodes them
-(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has its boards' ELFs
-in `debug-symbols-X.Y.Z.zip`.
+(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has the ELFs
+in `debug-symbols-X.Y.Z.zip` (boards tested on hardware) and `debug-symbols-boards-X.Y.Z.zip`
+(the others: function names, no line numbers).
 
 ## Release cut
 
@@ -66,6 +67,9 @@ Before promoting a candidate:
    an update from the previous release.
 
 To promote: Actions → CI → Run workflow on `main`, with the candidate's tag (empty = the newest),
-or `gh workflow run ci.yml -f rc=vX.Y.Z-rc.N`. It tests and rebuilds that commit as `vX.Y.Z`,
-publishes it as the latest release and deploys the WiFi page. It refuses a version not above
-the latest release and a candidate built with other toolchain pins.
+or `gh workflow run ci.yml -f rc=vX.Y.Z-rc.N`. It tests and rebuilds that commit as `vX.Y.Z` for
+every usable board, publishes it as the latest release and deploys the WiFi page. It refuses a
+version not above the latest release, a candidate built with other toolchain pins, and a release
+without some board's files. The same on another branch builds that branch and publishes nothing.
+
+To give the newest candidate every board's files now: Actions → Candidate boards → Run workflow.

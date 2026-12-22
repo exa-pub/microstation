@@ -1,13 +1,22 @@
 // Test data: merged images, flash contents and a GitHub release list, shaped like the real ones
 // (partition tables of firmware/partitions*.csv, an application descriptor at 0x20 of each app).
-import { CHIPS, FakeDevice, FakePort, FakeSerial } from './fake-esp.mjs';
+import { FakeDevice, FakePort, FakeSerial } from './fake-esp.mjs';
 export { FakeSerial };
+import { BOARDS } from '../public/js/boards.js';
 import { crc32le } from '../public/js/image.js';
 
-export const LAYOUT = {
-  'core2-v13': { chip: 'esp32', chipId: 0, boot: 0x1000, slots: [0x20000, 0x420000], slot: 0x400000, kv: 0x820000 },
-  'epaper-1in54-v2': { chip: 'esp32s3', chipId: 9, boot: 0x0, slots: [0x20000, 0x3c0000], slot: 0x3a0000, kv: 0x760000 },
+// firmware/partitions.csv, partitions-8mb.csv and partitions-p4.csv
+const TABLES = {
+  0x820000: { slots: [0x20000, 0x420000], slot: 0x400000 },
+  0x760000: { slots: [0x20000, 0x3c0000], slot: 0x3a0000 },
+  0xc20000: { slots: [0x20000, 0x620000], slot: 0x600000 },
 };
+const CHIP = { esp32: { chipId: 0, boot: 0x1000 }, esp32s3: { chipId: 9, boot: 0x0 }, esp32p4: { chipId: 18, boot: 0x2000 } };
+
+/** Board id → its chip, flash and layout. */
+export const LAYOUT = Object.fromEntries(BOARDS.map((b) => [b.id, {
+  chip: b.soc, ...CHIP[b.soc], ...TABLES[b.settingsAt], kv: b.settingsAt, flashBytes: b.flashBytes,
+}]));
 
 function partitionTable(l) {
   const rows = [
@@ -79,7 +88,7 @@ export const KV_MARK = new TextEncoder().encode('wifi=Guest session=fake');
  */
 export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0' } = {}) {
   const l = LAYOUT[boardId];
-  const flash = new Uint8Array(CHIPS[l.chip].flashBytes).fill(0xff);
+  const flash = new Uint8Array(l.flashBytes).fill(0xff);
   flash.set(mergedImage(boardId, old, 4096));
   if (installed) {
     flash.set(appImage(l.chipId, installed, 4096), l.slots[1]);
@@ -91,14 +100,15 @@ export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0' } = {
 
 /**
  * A FakePort with a station behind it: {board, busy, silent, blockDelay, installed, inRom,
- * loseReadBytes, macOpen, reenumerate, stallInApp, bursty}; with `serial` (a FakeSerial) the port is registered there.
+ * loseReadBytes, macOpen, reenumerate, stallInApp, bursty, revision, flashMb: an empty flash of this size}; with `serial` (a FakeSerial) the port is registered there.
  */
 export function createFakePort(cfg, serial = null) {
   const device = new FakeDevice({
     chip: LAYOUT[cfg.board].chip,
-    flash: stationFlash(cfg.board, cfg),
+    flash: cfg.flashMb ? new Uint8Array(cfg.flashMb << 20).fill(0xff) : stationFlash(cfg.board, cfg),
     silent: cfg.silent,
     blockDelay: cfg.blockDelay || 0,
+    revision: cfg.revision ?? null,
   });
   if (cfg.pauseAtBlock) device.pauseAtBlock = cfg.pauseAtBlock;
   if (cfg.inRom) device.mode = 'rom'; // BOOT held while plugging in
@@ -109,46 +119,42 @@ export function createFakePort(cfg, serial = null) {
 }
 
 const BOTH = ['core2-v13', 'epaper-1in54-v2'];
+export const ALL = BOARDS.map((b) => b.id);
 
-/** The releases as they are on GitHub: tag → [boards with a full image]. */
-export const REAL_PLAN = { 'v0.2.0-rc.2': BOTH, 'v0.2.0-rc.1': BOTH, 'v0.1.1': BOTH, 'v0.1.0': BOTH, rc: BOTH };
+/** Releases as they were while only two boards had files: tag → [boards with a full image]. */
+export const TWO_PLAN = { 'v0.2.0-rc.2': BOTH, 'v0.2.0-rc.1': BOTH, 'v0.1.1': BOTH, 'v0.1.0': BOTH };
+/** Then a candidate with every board, and at last a stable release. */
+export const CANDIDATE_PLAN = { ...TWO_PLAN, 'v0.2.0-rc.2': ALL };
+export const ALL_PLAN = { ...CANDIDATE_PLAN, 'v0.2.0': ALL };
 
 const DATES = {
-  'v0.2.0-rc.2': '2026-12-13T21:41:54Z', 'v0.2.0-rc.1': '2026-12-13T20:56:19Z', 'v0.1.1': '2026-12-13T20:15:51Z',
-  'v0.1.0': '2026-12-13T19:57:38Z', 'v0.0.9': '2026-12-01T09:00:00Z', rc: '2026-12-13T21:42:30Z', 'v0.3.0': '2026-12-14T10:00:00Z',
+  'v0.2.0': '2026-12-14T08:12:00Z', 'v0.2.0-rc.2': '2026-12-13T21:41:54Z', 'v0.2.0-rc.1': '2026-12-13T20:56:19Z',
+  'v0.1.1': '2026-12-13T20:15:51Z', 'v0.1.0': '2026-12-13T19:57:38Z', 'v0.0.9': '2026-12-01T09:00:00Z',
 };
 
-/**
- * GitHub's answer for the repository's releases (the fields the Worker reads, plus noise): every
- * tag of the assets, the rolling pre-release `rc` among them, and a draft.
- */
-export function githubReleases(assets) {
+/** `releases.json` of the rolling release `rc`, as tools/ci/publish.py writes it. */
+export function releasesIndex(assets) {
   const tags = [...new Set(Object.keys(assets).map((k) => k.split('/')[0]))];
-  const rel = (tag, extra = {}) => ({
-    tag_name: tag, name: tag, draft: false, prerelease: tag === 'rc' || tag.includes('-rc.'), published_at: DATES[tag],
-    html_url: `https://github.com/x/${tag}`, body: 'notes', author: { login: 'ci' },
-    assets: Object.keys(assets).filter((k) => k.startsWith(tag + '/')).map((k) => ({ name: k.slice(tag.length + 1), size: assets[k].length, browser_download_url: 'https://example.invalid/' })),
-    ...extra,
-  });
-  return [rel('v0.3.0', { draft: true }), ...tags.map((t) => rel(t))]
-    .sort((a, b) => (a.published_at < b.published_at ? 1 : -1));
+  return tags.map((tag) => ({
+    tag_name: tag, prerelease: tag.includes('-rc.'), published_at: DATES[tag],
+    assets: Object.keys(assets).filter((k) => k.startsWith(tag + '/')).map((k) => ({ name: k.slice(tag.length + 1), size: assets[k].length })),
+  }));
 }
 
-/** Release assets by "tag/name": full images (the e-paper one a little smaller) and checksums.txt. */
-export async function releaseAssets(plan = REAL_PLAN) {
+/** Release assets by "tag/name": full images (each board's of another size) and checksums.txt. */
+export async function releaseAssets(plan = TWO_PLAN) {
   const out = {};
   for (const [tag, boards] of Object.entries(plan)) {
-    const version = tag === 'rc' ? '0.2.0-rc.2' : tag.slice(1);
+    const version = tag.slice(1);
     const lines = [];
-    for (const b of boards) {
+    for (const [i, b] of boards.entries()) {
       const name = `${b}-${version}-full.bin`;
-      const img = mergedImage(b, version, (b === 'core2-v13' ? 164 : 150) * 1024);
+      const img = mergedImage(b, version, (i < 2 ? 164 - 14 * i : 8 + (i % 8)) * 1024);
       out[`${tag}/${name}`] = img;
       const d = new Uint8Array(await crypto.subtle.digest('SHA-256', img));
       lines.push(`${Array.from(d, (x) => x.toString(16).padStart(2, '0')).join('')}  ${name}`);
     }
     out[`${tag}/checksums.txt`] = new TextEncoder().encode(lines.join('\n') + '\n');
-    out[`${tag}/${boards[0]}-${version}.elf`] = new Uint8Array(10);
   }
   return out;
 }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="MicroStation, a pocket client for your Grok bots on M5Stack Core2 and Waveshare e-paper. Install the open-source firmware from Chrome or Edge.">
+<meta name="description" content="MicroStation, a pocket client for your Grok bots on M5Stack Core2, Waveshare e-paper and other ESP32 boards. Install the open-source firmware from Chrome or Edge.">
 <title>MicroStation Flasher</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,7 +21,7 @@
     <section class="m-intro">
       <svg class="m-logo" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="4" fill="currentColor"/><path d="M5 8.5v3M8.3 6v8M11.7 7.5v5M15 9v2" stroke="var(--logo-ink)" stroke-width="1.9" stroke-linecap="round"/></svg>
       <h1>MicroStation</h1>
-      <p class="m-pitch">A pocket client for your Grok bots on M5Stack Core2 and <span class="nowrap">Waveshare e-paper</span>.</p>
+      <p class="m-pitch">A pocket client for your Grok bots on M5Stack Core2, <span class="nowrap">Waveshare e-paper</span> and other ESP32 boards.</p>
       <ul class="features">
         <li><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 2.5H3.6a1.1 1.1 0 0 0-1.1 1.2 10 10 0 0 0 9.8 9.8 1.1 1.1 0 0 0 1.2-1.1v-1.6l-2.6-1-1.3 1.3a7.5 7.5 0 0 1-3.4-3.4l1.3-1.3z"/></svg>Call a bot by voice</li>
         <li><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7.5l-3 2.5V11h-2z"/></svg>Read and answer your chats</li>
@@ -49,6 +49,7 @@
     <section class="m-section">
       <h2 class="m-head">Supported boards</h2>
       <ul class="board-list m-boards"></ul>
+      <button class="m-row more-boards" type="button" hidden><span class="m-row-main"><span class="more-title"></span><span class="m-row-sub">Tested only in the emulator so far</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4L10.5 8l-4 4"/></svg></button>
     </section>
 
     <section class="m-section" id="m-latest" hidden>
@@ -69,7 +70,7 @@
       </nav>
     </section>
 
-    <p class="m-foot">An independent project, not affiliated with xAI, M5Stack, Waveshare or Espressif. MIT licence.</p>
+    <p class="m-foot">An independent project, not affiliated with xAI, Espressif or the makers of the boards. MIT licence.</p>
   </main>
 </div>
 
@@ -116,7 +117,7 @@
           <svg class="intro-logo" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="4" fill="currentColor"/><path d="M5 8.5v3M8.3 6v8M11.7 7.5v5M15 9v2" stroke="var(--logo-ink)" stroke-width="1.9" stroke-linecap="round"/></svg>
           <h1 id="intro-name">MicroStation</h1>
         </div>
-        <p class="intro-pitch">A pocket client for your Grok bots on M5Stack Core2 and <span class="nowrap">Waveshare e-paper</span>.</p>
+        <p class="intro-pitch">A pocket client for your Grok bots on M5Stack Core2, <span class="nowrap">Waveshare e-paper</span> and other ESP32 boards.</p>
         <ul class="features">
           <li><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 2.5H3.6a1.1 1.1 0 0 0-1.1 1.2 10 10 0 0 0 9.8 9.8 1.1 1.1 0 0 0 1.2-1.1v-1.6l-2.6-1-1.3 1.3a7.5 7.5 0 0 1-3.4-3.4l1.3-1.3z"/></svg>Call a bot by voice</li>
           <li><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7.5l-3 2.5V11h-2z"/></svg>Read and answer your chats</li>
@@ -143,16 +144,20 @@
         </div>
         <div id="empty-text">
           <p class="empty-title">No device connected</p>
-          <p class="empty-text">Plug the station into this computer with a USB-C data cable, then choose <b>Connect</b>. The board is recognised by its chip.</p>
+          <p class="empty-text">Plug the station into this computer with a USB-C data cable, then choose <b>Connect</b>.</p>
         </div>
-        <p class="empty-text side-hint" id="boot-hint">E-paper board not answering? Hold BOOT while you plug it in, release it, then choose <b>Connect without reset</b> from the menu next to <b>Connect</b>.</p>
+        <p class="empty-text side-hint" id="boot-hint">Board not answering? Hold BOOT while you plug it in, release it, then choose <b>Connect without reset</b> from the menu next to <b>Connect</b>.</p>
       </div>
 
       <div class="device-info" id="device-info" hidden>
         <div class="field">
-          <label for="board">Board</label>
-          <select id="board"></select>
+          <span class="field-label" id="board-label">Board</span>
+          <button class="btn board-pick" id="board" type="button" aria-haspopup="dialog" aria-labelledby="board-label board-name">
+            <span id="board-name"></span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5l3 3 3-3"/></svg>
+          </button>
           <p class="field-note" id="board-note"></p>
+          <p class="field-note" id="board-test"></p>
         </div>
         <dl class="props" id="props">
           <dt>Chip</dt><dd class="mono" id="p-chip"></dd>
@@ -235,6 +240,12 @@
         <div class="group" id="boards">
           <div class="group-title">Supported boards</div>
           <ul class="board-list board-cards" id="board-list"></ul>
+          <p class="board-chosen" id="chosen" hidden>Chosen: <b id="chosen-name"></b> <span class="muted" id="chosen-test"></span></p>
+          <button class="more-boards board-more" type="button" hidden>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></svg>
+            <span class="more-title"></span><span class="more-sub">Tested only in the emulator so far</span>
+            <span class="more-go">Find a board</span>
+          </button>
         </div>
       </section>
 
@@ -251,6 +262,7 @@
           <div class="group-title">First start</div>
           <p>The station lists the WiFi networks it sees. Pick yours and scan the QR code on its screen: it opens <a href="https://wifi.microstation.ai/" rel="noopener" target="_blank">wifi.microstation.ai</a>, where you type the password. Then confirm the sign-in code on your phone.</p>
           <p class="muted" id="done-hint"></p>
+          <p class="muted" id="done-tell">This board was tested only in the emulator so far: <a href="https://github.com/exa-pub/microstation/issues" rel="noopener" target="_blank">tell us how it runs</a>.</p>
         </div>
         <div class="done-actions">
           <button class="btn" id="again" type="button">Flash another station</button>
@@ -294,5 +306,22 @@
     <button class="btn primary" id="install" type="button" disabled>Install</button>
   </footer>
 </div>
+
+<!-- all boards with an image: chosen here in the window, only looked at on phones -->
+<dialog class="picker" id="picker" aria-labelledby="picker-title">
+  <div class="picker-head">
+    <h2 id="picker-title"></h2>
+    <button class="btn icon small ghost" id="picker-close" type="button" aria-label="Close">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+    </button>
+  </div>
+  <div class="picker-search">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></svg>
+    <input id="picker-search" type="text" inputmode="search" enterkeyhint="search" placeholder="Search by name, maker or id" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="picker-list" aria-label="Search the boards">
+  </div>
+  <p class="picker-note" id="picker-note"></p>
+  <div class="picker-list" id="picker-list" role="listbox" aria-labelledby="picker-title" tabindex="-1"></div>
+  <div class="picker-foot" id="picker-foot" hidden><span id="picker-rc-text"></span><button class="btn small" id="picker-rc" type="button">Show them</button></div>
+</dialog>
 </body>
 </html>
