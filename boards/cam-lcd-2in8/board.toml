@@ -9,6 +9,7 @@ vendor = "Waveshare"
 title = "Waveshare ESP32-S3-CAM-OV5640 with the 2.8\" LCD"
 m5emu = "esp32-s3-cam-lcd-2.8"
 verified = "emulator"
+limit = "USB power only"
 touch = [240, 320]
 
 # ============================================================================================

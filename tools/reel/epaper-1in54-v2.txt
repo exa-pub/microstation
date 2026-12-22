@@ -1,12 +1,5 @@
-# The README demo on the Waveshare ESP32-S3-ePaper-1.54 (hostsim against fakegrok, real time):
-# home, Messages, a chat, push-to-talk to the main bot with its answer, a call. `echo REEL name`
-# marks a moment of the story; capture.py stamps it and keeps every new picture of --frame.
-# Built on scripts/epaper-1in54-v2_chat.txt, without its checks. Wants a fresh fakegrok, `fakegrok`
-# on the PATH and FAKEGROK_CONTROL.
-ap Lab - -50
-host now=$$(date +%s); sed -e "s/@JUST_NOW@/$$((now - 600))000/g" -e "s/@DAY_AGO@/$$((now - 86400))000/g" "$CHAT_SEED" > seed.json
-host fakegrok ctl post /control/chats/seed "$$(cat seed.json)"
-host fakegrok ctl config voice_first_grace_ms=60000 >/dev/null
+# The README demo on the e-paper board: home, Messages, a chat, push-to-talk to the main bot with
+# its answer, a call. Built on scripts/epaper-1in54-v2_chat.txt, without its checks.
 
 # boot -> buttons card -> WiFi -> sign-in -> "Not now" -> home
 wait-text 8000 "twice to go on"

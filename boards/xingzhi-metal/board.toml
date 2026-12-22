@@ -14,6 +14,7 @@
 vendor = "Nologo"
 title = "Nologo Xingzhi Metal 1.54\""
 m5emu = "xingzhi-metal-1.54"
+limit = "the touch may not respond"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)

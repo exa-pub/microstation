@@ -1,0 +1,69 @@
+# The README demo on a round 240×240 touch screen: home, the chats, a chat, a dictated message, a
+# call. The round buttons have no text: they are tapped by place (y 204; of two x 95 and 145, of
+# three x 70, 120 and 170).
+
+# boot -> buttons card -> WiFi -> sign-in -> "Not now" -> home
+wait-text 8000 "Lab"
+tap-text "Lab"
+wait-log 20000 "signin: code ready: "
+wait 1000
+host fakegrok ctl logins | sed -n 's/.*"short_code": "\(.*\)".*/\1/p'
+host fakegrok ctl approve $out
+wait-log 10000 "ui: route Skill"
+wait-text 5000 "Not now"
+tap-text "Not now"
+wait-log 20000 "ui: route Home"
+host fakegrok ctl wait-online
+wait-text 10000 "3 new"
+wait 2500
+
+# home -> Chats -> Research
+echo REEL home
+wait 2000
+echo REEL bots
+tap 70 204
+wait-text 8000 "Research"
+wait 2500
+echo REEL chat
+tap-text "Research"
+wait-text 8000 "Found 4"
+wait 2500
+
+# dictation: a sentence into the microphone, Done, the recogniser's text, Send, the reply
+host fakegrok ctl stt-script "Water the plants"
+make-wav said.wav 16000 silence:300 voice:1300:7 silence:3000
+echo REEL talk
+tap 95 204
+wait 400
+mic-wav said.wav
+wait 1900
+tap 95 204
+wait-text 15000 "Water"
+wait 1500
+host fakegrok ctl config reply_chunk_delay_ms=700
+host fakegrok ctl post /control/chats/script '{"agent_id":"bot_research","text":"Noted.\n\nFriday at nine.\n\nThat is all.","preview_steps":6,"delay_ms":500}'
+echo REEL send
+tap 70 204
+wait-text 20000 "That is all."
+echo REEL answered
+wait 2000
+
+# a call (the second button): the question, the bot's answer with its caption, hang up
+host fakegrok ctl voice-script '{"user_transcript":"What is the weather?","reply_transcript":"Sunny, plus five.","reply_ms":3000}'
+make-wav ask.wav 16000 silence:800 voice:900:3 silence:600
+echo REEL call
+tap 145 204
+wait-text 10000 "Listening"
+wait 1500
+echo REEL ask
+mic-wav ask.wav
+wait-log 10000 "call: BotSpeaking"
+echo REEL speaking
+wait-log 15000 "call: Listening"
+wait 1500
+echo REEL hangup
+tap 145 204
+wait-text 10000 "That is all."
+wait 2500
+echo REEL end
+quit

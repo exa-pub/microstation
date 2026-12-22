@@ -1,7 +1,7 @@
 //! PNG in and out, and the animated PNG (APNG): RGBA, each frame only the rectangle that
-//! changed.
+//! changed, and in it (several devices change at once, far apart) the pixels that did.
 
-use crate::draw::Img;
+use crate::draw::{CLEAR, Img, Rgba};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
@@ -76,10 +76,15 @@ pub fn apng(path: &Path, frames: &[Img], delay: u16) -> Result<usize, String> {
                 (x0, y0, x1, y1)
             }
         };
-        let mut buf = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+        let mut px = Vec::with_capacity((x1 - x0) * (y1 - y0));
         for y in y0..y1 {
-            buf.extend(cur.px[y * w + x0..y * w + x1].iter().flatten());
+            px.extend((y * w + x0..y * w + x1).map(|i| (cur.px[i], prev.map(|p| p.px[i]))));
         }
+        // laid over the last frame, what did not change is clear and packs to nothing; only a
+        // change to a pixel that is not opaque needs the rectangle as it is
+        let over = prev.is_some() && px.iter().all(|&(c, p)| Some(c) == p || c[3] == 255);
+        let shown = |&(c, p): &(Rgba, Option<Rgba>)| if over && Some(c) == p { CLEAR } else { c };
+        let buf: Vec<u8> = px.iter().flat_map(shown).collect();
         if runs.len() > 1 {
             // (the position first goes to 0, 0 so that any size of rectangle fits)
             out.reset_frame_position().map_err(|e| err(&e))?;
@@ -88,8 +93,12 @@ pub fn apng(path: &Path, frames: &[Img], delay: u16) -> Result<usize, String> {
             out.set_frame_position(x0 as u32, y0 as u32)
                 .map_err(|e| err(&e))?;
             out.set_frame_delay(delay * n, 100).map_err(|e| err(&e))?;
-            out.set_blend_op(png::BlendOp::Source)
-                .map_err(|e| err(&e))?;
+            out.set_blend_op(if over {
+                png::BlendOp::Over
+            } else {
+                png::BlendOp::Source
+            })
+            .map_err(|e| err(&e))?;
             out.set_dispose_op(png::DisposeOp::None)
                 .map_err(|e| err(&e))?;
         }
@@ -104,7 +113,6 @@ pub fn apng(path: &Path, frames: &[Img], delay: u16) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::Rgba;
 
     fn frame(c: Rgba, dot: Option<(usize, usize, Rgba)>) -> Img {
         let mut img = Img {
@@ -125,7 +133,14 @@ mod tests {
         let frames = vec![
             frame(bg, None),
             frame(bg, None),
-            frame(bg, Some((3, 2, [200, 0, 0, 255]))),
+            Img {
+                px: [
+                    &frame(bg, Some((3, 2, [200, 0, 0, 255]))).px[..64],
+                    &[[0, 0, 9, 255]; 64][..],
+                ]
+                .concat(),
+                ..frame(bg, None)
+            },
             frame(bg, Some((12, 6, [0, 0, 0, 0]))),
         ];
         let dir = std::env::temp_dir().join(format!("reel-test-{}", std::process::id()));
@@ -142,12 +157,15 @@ mod tests {
         for _ in 0..r.info().animation_control.unwrap().num_frames {
             r.next_frame(&mut buf).unwrap();
             let f = *r.info().frame_control.as_ref().unwrap();
-            assert_eq!(f.blend_op, png::BlendOp::Source);
             for y in 0..f.height as usize {
                 for x in 0..f.width as usize {
                     let p = &buf[(y * f.width as usize + x) * 4..][..4];
-                    screen[(f.y_offset as usize + y) * 16 + f.x_offset as usize + x] =
-                        [p[0], p[1], p[2], p[3]];
+                    if f.blend_op == png::BlendOp::Source || p[3] == 255 {
+                        screen[(f.y_offset as usize + y) * 16 + f.x_offset as usize + x] =
+                            [p[0], p[1], p[2], p[3]];
+                    } else {
+                        assert_eq!(p[3], 0);
+                    }
                 }
             }
             shown.push((screen.clone(), f.delay_num));

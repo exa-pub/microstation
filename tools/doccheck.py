@@ -6,7 +6,7 @@
 
 Size counts the text of a file with the markdown syntax stripped and runs of white space
 counted as one. Rules (see CLAUDE.md, "Docs rules"):
-- size: at most HARD characters (a failure). Above the usual size of its kind (a module
+- size: at most HARD characters (a failure; the generated lists of boards do not count). Above the usual size of its kind (a module
   README, a decision, any other doc) a file is listed as advice only: size is a signal that
   something may not be useful, not a gate;
 - links: every relative link (inline, reference or image) points at a file or directory that
@@ -21,6 +21,10 @@ import os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HARD = 5000
 USUAL_README, USUAL_DECISION, USUAL_DOC = 1500, 2500, 3000
+# Not limited in size: the lists of boards, generated from the descriptors (tools/boarddesc):
+# this file, and the part of the README between these markers.
+UNLIMITED = {"docs/boards.md"}
+GENERATED = re.compile(r"^<!-- boards:.*?^<!-- /boards -->$", re.M | re.S)
 # Not docs: upstream files, test output, and files the firmware ships to the device (the
 # bot's skill text, the app API reference served as /API.md, the device's own /README.md).
 SKIP = re.compile(r"(^|/)vendor/[^/]+/|^tests/evidence/"
@@ -129,8 +133,8 @@ def main():
     errors, sizes = [], {}
     for f in files():
         src = open(os.path.join(ROOT, f), encoding="utf-8").read()
-        n = sizes[f] = text_chars(src)
-        if n > HARD:
+        n = sizes[f] = text_chars(GENERATED.sub("", src))
+        if n > HARD and f not in UNLIMITED:
             errors.append(f"{f}: {n} characters of text (limit {HARD})")
         for i, target in links(src):
             e = check_link(f, target)
@@ -139,7 +143,7 @@ def main():
         for i, line in enumerate(src.splitlines(), 1):
             if re.search(r"[Ѐ-ӿ]", line):
                 errors.append(f"{f}:{i}: Cyrillic text (the repository is English only)")
-    over = sorted(f for f, n in sizes.items() if n > usual(f))
+    over = sorted(f for f, n in sizes.items() if n > usual(f) and f not in UNLIMITED)
     if verbose:
         for f in sorted(sizes):
             print(f"{sizes[f]:6d} {f}")

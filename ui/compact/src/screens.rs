@@ -1167,9 +1167,21 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Compact, view: Rect, at: ChatAt) {
     let d = &p.core.data;
     let t = &p.core.transcript;
     let s = &t.style;
+    // what the bot is doing takes the view's last line
+    let act = match &d.chat.activity {
+        Some(BotActivity::Thinking) => Some("Thinking…"),
+        Some(BotActivity::Tool(_)) => Some("Jotting it down…"),
+        Some(BotActivity::Typing) => Some("Typing…"),
+        _ => None,
+    };
+    let act_h = if act.is_some() {
+        SMALL.line_height() + 2
+    } else {
+        0
+    };
     // (the newest end sits on the view's bottom, whatever covers the rest)
     let top = match at.view {
-        None => (t.total - view.h).max(0),
+        None => (t.total + act_h - view.h).max(0),
         Some(_) => t.top(at.view),
     };
     let x0 = lay.inner().x;
@@ -1193,16 +1205,8 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Compact, view: Rect, at: ChatAt) {
         };
         draw_block(c, s, b, x0, y, text);
     }
-    // what the bot is doing, at the bottom of the view
-    let act = match &d.chat.activity {
-        Some(BotActivity::Thinking) => Some("Thinking…"),
-        Some(BotActivity::Tool(_)) => Some("Jotting it down…"),
-        Some(BotActivity::Typing) => Some("Typing…"),
-        _ => None,
-    };
     if let Some(a) = act {
-        let h = SMALL.line_height() + 2;
-        let r = Rect::new(view.x, view.bottom() - h, view.w, h);
+        let r = Rect::new(view.x, view.bottom() - act_h, view.w, act_h);
         c.fill(r, th.bg);
         kit::line(
             c,

@@ -117,20 +117,13 @@ fn top(c: &mut Canvas<'_>, p: &Round, title: &str) {
     if matches!(st.cloud, uimodel::CloudState::Offline) {
         icons::icon(c, left - 20, cy - 8, 16, Icon::CloudOff, th.danger, th.bg);
     }
-    let right = lay.cx + tw / 2 + 6;
+    let mut right = lay.cx + tw / 2 + 6;
     if let Some(pct) = st.battery {
         icons::battery(c, right, cy - icons::BATTERY_H / 2, pct, st.charging, th.bg);
+        right += icons::BATTERY_W + 4;
     }
     if d.ear {
-        icons::icon(
-            c,
-            right + icons::BATTERY_W + 4,
-            cy - 8,
-            16,
-            Icon::Hearing,
-            th.text_dim,
-            th.bg,
-        );
+        icons::icon(c, right, cy - 8, 16, Icon::Hearing, th.text_dim, th.bg);
     }
     let (title, col) = match &d.remote {
         Some(r) => (kit::remote_text(r), th.accent),
@@ -1162,7 +1155,22 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Round, view: Rect, at: ChatAt) {
     let d = &p.core.data;
     let t = &p.core.transcript;
     let s = &t.style;
-    let topy = t.top(at.view);
+    // what the bot is doing takes the view's last line
+    let act = match &d.chat.activity {
+        Some(BotActivity::Thinking) => Some("Thinking…"),
+        Some(BotActivity::Tool(_)) => Some("Jotting it down…"),
+        Some(BotActivity::Typing) => Some("Typing…"),
+        _ => None,
+    };
+    let act_h = if act.is_some() {
+        SMALL.line_height() + 2
+    } else {
+        0
+    };
+    let topy = match at.view {
+        None => (t.total + act_h - s.view_h).max(0),
+        Some(_) => t.top(at.view),
+    };
     let old = c.push_clip(view);
     for b in &t.blocks {
         let y = view.y + b.y - topy;
@@ -1183,15 +1191,8 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Round, view: Rect, at: ChatAt) {
         };
         ui_block(c, s, b, view.x, y, text);
     }
-    let act = match &d.chat.activity {
-        Some(BotActivity::Thinking) => Some("Thinking…"),
-        Some(BotActivity::Tool(_)) => Some("Jotting it down…"),
-        Some(BotActivity::Typing) => Some("Typing…"),
-        _ => None,
-    };
     if let Some(a) = act {
-        let h = SMALL.line_height() + 2;
-        let r = Rect::new(view.x, view.bottom() - h, view.w, h);
+        let r = Rect::new(view.x, view.bottom() - act_h, view.w, act_h);
         c.fill(r, th.bg);
         kit::line(c, r, a, &SMALL, th.accent, th.bg, Align::Center);
     }

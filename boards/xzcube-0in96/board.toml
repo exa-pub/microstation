@@ -11,6 +11,7 @@ vendor = "Nologo"
 verified = "emulator"
 title = "Nologo Xingzhi Cube 0.96\" OLED"
 m5emu = "xingzhi-cube-0.96oled"
+limit = "USB power only"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)

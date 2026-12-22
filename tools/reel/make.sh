@@ -1,8 +1,8 @@
 #!/bin/sh
-# Regenerates the README's demo (docs/media/demo.png, an animated PNG, and the stills) from the
-# real firmware.
+# Regenerates the README's demo (docs/media/demo.png, an animated PNG) from the real UI on
+# five boards, one per UI profile.
 #
-#   tools/reel/make.sh                 # build, capture both boards (a few minutes), compose
+#   tools/reel/make.sh                 # build, capture the boards (a few minutes), compose
 #   SKIP_BUILD=1 tools/reel/make.sh    # reuse the tools and the image built last time
 #   SKIP_CAPTURE=1 tools/reel/make.sh  # compose again from the last capture (story.txt edits)
 #
@@ -37,4 +37,4 @@ if [ -z "$SKIP_CAPTURE" ]; then
 fi
 echo "== compose"
 cd "$ROOT/tools/reel"
-CARGO_TARGET_DIR="$ROOT/.target/reel" cargo run --release -q -- "$CAPTURE" "$ROOT/docs/media"
+CARGO_TARGET_DIR="$ROOT/.target/reel" cargo run --release -q -- "$CAPTURE" "$ROOT/docs/media/demo.png"

@@ -1,0 +1,8 @@
+# What every hostsim script of the reel starts with (capture.py puts it in front): the network
+# and the invented bots of chat_seed.json. Wants a fresh fakegrok, `fakegrok` on the PATH,
+# FAKEGROK_CONTROL and CHAT_SEED. `echo REEL name` marks a moment of the story: capture.py stamps it
+# and keeps every new picture of --frame.
+ap Lab - -50
+host now=$$(date +%s); sed -e "s/@JUST_NOW@/$$((now - 600))000/g" -e "s/@DAY_AGO@/$$((now - 86400))000/g" "$CHAT_SEED" > seed.json
+host fakegrok ctl post /control/chats/seed "$$(cat seed.json)"
+host fakegrok ctl config voice_first_grace_ms=60000 >/dev/null

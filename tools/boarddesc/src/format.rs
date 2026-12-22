@@ -35,6 +35,8 @@ pub struct Meta {
     pub touch: Option<[u16; 2]>,
     /// Where the board was tested: `hardware` (it gets release files) or `emulator`.
     pub verified: Option<String>,
+    /// What does not work and stops a normal use, for people (docs/boards.md): "USB power only".
+    pub limit: Option<String>,
 }
 
 /// m5emu's `chip` table.

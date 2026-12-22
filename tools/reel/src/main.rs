@@ -1,8 +1,8 @@
-//! reel: the README's demo of both boards. Reads the screens capture.py recorded, lays them
-//! into the drawn enclosures scene by scene (story.txt), and writes the animated PNG and the
-//! stills, both transparent around the devices.
+//! reel: the README's demo of every kind of screen. Reads the screens capture.py recorded, lays
+//! them into the drawn enclosures scene by scene (story.txt), and writes the animated PNG,
+//! transparent around the devices.
 //!
-//!     cargo run --release -- CAPTURE_DIR OUT_DIR [--story FILE] [--frames DIR]
+//!     cargo run --release -- CAPTURE_DIR OUT.png [--story FILE] [--frames DIR]
 //!
 //! `--frames DIR` also writes every frame of the animation as a PNG, to look at one by one.
 
@@ -130,19 +130,19 @@ impl Panel {
 struct Story {
     size: (usize, usize),
     fps: f64,
-    /// (seconds, Core2 spec, e-paper spec)
-    scenes: Vec<(f64, String, String)>,
-    /// (file, device, spec)
-    stills: Vec<(String, String, String)>,
+    /// The boards, in the order of the scenes' specs.
+    devices: Vec<String>,
+    /// (seconds, each device's spec)
+    scenes: Vec<(f64, Vec<String>)>,
 }
 
 fn story(path: &Path) -> Result<Story, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut s = Story {
-        size: (800, 470),
+        size: (0, 0),
         fps: 10.0,
+        devices: Vec::new(),
         scenes: Vec::new(),
-        stills: Vec::new(),
     };
     for (n, line) in text.lines().enumerate() {
         let w: Vec<&str> = line
@@ -153,18 +153,36 @@ fn story(path: &Path) -> Result<Story, String> {
             .collect();
         let bad = || format!("{}:{}: {line:?}", path.display(), n + 1);
         let num = |i: usize| w.get(i).and_then(|v| v.parse::<f64>().ok()).ok_or_else(bad);
+        let rest = |i: usize| w[i..].iter().map(|v| v.to_string()).collect();
         match w.first() {
             None => {}
             Some(&"size") => s.size = (num(1)? as usize, num(2)? as usize),
             Some(&"fps") => s.fps = num(1)?,
-            Some(&"scene") if w.len() == 4 => s.scenes.push((num(1)?, w[2].into(), w[3].into())),
-            Some(&"still") if w.len() == 4 => {
-                s.stills.push((w[1].into(), w[2].into(), w[3].into()))
-            }
+            Some(&"devices") => s.devices = rest(1),
+            Some(&"scene") if w.len() == 2 + s.devices.len() => s.scenes.push((num(1)?, rest(2))),
             _ => return Err(bad()),
         }
     }
     Ok(s)
+}
+
+/// A device of the demo: its recording and its place on the canvas.
+struct Device {
+    track: Track,
+    place: devices::Place,
+    /// The e-paper board's glass.
+    panel: Option<Panel>,
+}
+
+impl Device {
+    fn draw(&mut self, img: &mut Img, t: f64) {
+        let screen = self.track.at(t);
+        let p = &self.place;
+        match &mut self.panel {
+            Some(panel) => img.screen(&panel.show(screen), p.x, p.y, p.scale, p.round),
+            None => img.screen(screen, p.x, p.y, p.scale, p.round),
+        }
+    }
 }
 
 fn run() -> Result<(), String> {
@@ -181,30 +199,30 @@ fn run() -> Result<(), String> {
         }
     }
     let [cap, out] = &pos[..] else {
-        return Err("usage: reel CAPTURE_DIR OUT_DIR [--story FILE] [--frames DIR]".into());
+        return Err("usage: reel CAPTURE_DIR OUT.png [--story FILE] [--frames DIR]".into());
     };
     let story = story(&story_path)?;
-    let core2 = Track::load(&cap.join("core2-v13"))?;
-    let paper = Track::load(&cap.join("epaper-1in54-v2"))?;
-    let lay = devices::layout(story.size.0, story.size.1);
-    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let (canvas, places) = devices::layout(story.size.0, story.size.1);
+    let mut devices = Vec::new();
+    for id in &story.devices {
+        let place = places.iter().find(|p| p.id == id);
+        devices.push(Device {
+            track: Track::load(&cap.join(id))?,
+            place: *place.ok_or(format!("no enclosure for {id:?}"))?,
+            panel: id.starts_with("epaper").then_some(Panel { shown: None }),
+        });
+    }
 
-    let compose = |lay: &devices::Layout, c2: &Img, ep: &Img| {
-        let mut img = lay.canvas.clone();
-        img.blit(c2, lay.core2.0, lay.core2.1);
-        img.blit(ep, lay.epaper.0, lay.epaper.1);
-        img
-    };
     let mut frames = Vec::new();
-    let mut panel = Panel { shown: None };
-    for (secs, a, b) in &story.scenes {
-        let (ta, sa) = core2.spec(a)?;
-        let (tb, sb) = paper.spec(b)?;
-        let n = (secs * story.fps).round() as usize;
-        for k in 0..n {
-            let t = k as f64 / story.fps;
-            let ep = panel.show(paper.at(tb + t * sb));
-            frames.push(compose(&lay, core2.at(ta + t * sa), &ep));
+    for (secs, specs) in &story.scenes {
+        let from = devices.iter().zip(specs).map(|(d, s)| d.track.spec(s));
+        let from: Vec<(f64, f64)> = from.collect::<Result<_, _>>()?;
+        for k in 0..(secs * story.fps).round() as usize {
+            let mut img = canvas.clone();
+            for (d, (start, speed)) in devices.iter_mut().zip(&from) {
+                d.draw(&mut img, start + k as f64 / story.fps * speed);
+            }
+            frames.push(img);
         }
     }
     if let Some(dir) = &frames_dir {
@@ -213,37 +231,8 @@ fn run() -> Result<(), String> {
             encode::save_png(&dir.join(format!("{i:04}.png")), f)?;
         }
     }
-    let demo = out.join("demo.png");
-    let bytes = encode::apng(&demo, &frames, (100.0 / story.fps).round() as u16)?;
-    println!(
-        "{}: {} frames, {} bytes",
-        demo.display(),
-        frames.len(),
-        bytes
-    );
-
-    // (the stills have room above and below the devices)
-    let lay = devices::layout(story.size.0, story.size.1 + 48);
-    for (file, device, spec) in &story.stills {
-        let (c2, ep, bx) = match device.as_str() {
-            "core2-v13" => (
-                core2.at(core2.spec(spec)?.0),
-                paper.frames[0].1.clone(),
-                lay.core2_box,
-            ),
-            "epaper-1in54-v2" => (
-                &core2.frames[0].1,
-                paper.at(paper.spec(spec)?.0).clone(),
-                lay.epaper_box,
-            ),
-            other => return Err(format!("still: unknown device {other:?}")),
-        };
-        let ep = Panel { shown: None }.show(&ep);
-        let img = compose(&lay, c2, &ep).crop(bx.0, bx.1, bx.2, bx.3);
-        let path = out.join(file);
-        let bytes = encode::save_png(&path, &img)?;
-        println!("{}: {}x{}, {} bytes", path.display(), img.w, img.h, bytes);
-    }
+    let bytes = encode::apng(out, &frames, (100.0 / story.fps).round() as u16)?;
+    println!("{}: {} frames, {bytes} bytes", out.display(), frames.len());
     Ok(())
 }
 

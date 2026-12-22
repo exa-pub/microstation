@@ -814,8 +814,16 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Oled, view: Rect, at: ChatAt) {
     let d = &p.core.data;
     let t = &p.core.transcript;
     let s = &t.style;
+    // what the bot is doing takes the view's last line
+    let act = match &d.chat.activity {
+        Some(BotActivity::Thinking) => Some("Thinking…"),
+        Some(BotActivity::Tool(_)) => Some("Jotting it down…"),
+        Some(BotActivity::Typing) => Some("Typing…"),
+        _ => None,
+    };
+    let act_h = if act.is_some() { ROW } else { 0 };
     let top = match at.view {
-        None => (t.total - view.h).max(0),
+        None => (t.total + act_h - view.h).max(0),
         Some(_) => t.top(at.view),
     };
     let x0 = view.x + 2;
@@ -861,14 +869,8 @@ fn transcript_view(c: &mut Canvas<'_>, p: &Oled, view: Rect, at: ChatAt) {
             &b.marks,
         );
     }
-    let act = match &d.chat.activity {
-        Some(BotActivity::Thinking) => Some("Thinking…"),
-        Some(BotActivity::Tool(_)) => Some("Jotting it down…"),
-        Some(BotActivity::Typing) => Some("Typing…"),
-        _ => None,
-    };
     if let Some(a) = act {
-        let r = Rect::new(view.x, view.bottom() - ROW, view.w, ROW);
+        let r = Rect::new(view.x, view.bottom() - act_h, view.w, act_h);
         c.fill(r, th.bg);
         line(c, inset(r), a, th.text, Align::Left);
     }
