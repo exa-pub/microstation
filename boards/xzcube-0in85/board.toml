@@ -9,6 +9,7 @@ vendor = "Nologo"
 title = "Nologo Xingzhi Cube 0.85\" TFT"
 m5emu = "xingzhi-cube-0.85tft"
 verified = "emulator"
+limit = "USB power only"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)

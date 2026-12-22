@@ -12,6 +12,7 @@
 vendor = "Waveshare"
 title = "Waveshare ESP32-S3-CAM with the 3.5\" LCD"
 m5emu = "esp32-s3-cam-lcd-3.5"
+limit = "USB power only"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py)

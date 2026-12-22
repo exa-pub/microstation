@@ -12,6 +12,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 pub mod format;
+pub mod list;
 
 pub use format::{Chip, Meta};
 

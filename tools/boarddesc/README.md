@@ -5,6 +5,9 @@ resolves, one address per device on a bus) and writes Rust: the `BoardCaps` and,
 firmware, the pins, addresses, power-up sequence and the cfg flags that pick drivers and the
 UI profile. The format: [board-descriptor.md](../../docs/decisions/board-descriptor.md).
 
+`cargo run --example list` writes the lists of boards for people, [docs/boards.md](../../docs/boards.md)
+and the names in the README, from the descriptors; a test fails when they are out of date.
+
 `m5emu.py` holds the wiring half to m5emu's: `import DEVICE` drafts a descriptor from
 `m5emu --wiring`, `verify ID...` compares one with it (`tests/boards.py` runs it).
 

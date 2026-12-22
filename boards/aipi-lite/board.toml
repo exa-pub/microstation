@@ -9,6 +9,7 @@ vendor = "XOrigin"
 title = "XOrigin AiPi-Lite"
 m5emu = "aipi-lite"
 verified = "emulator"
+limit = "USB power only"
 
 # ============================================================================================
 # Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
