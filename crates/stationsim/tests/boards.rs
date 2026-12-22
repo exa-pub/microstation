@@ -38,7 +38,7 @@ fn the_sign_in_code_reads_on_every_screen_but_the_smallest() {
     use uimodel::{Event, Frontend, Model, Route, SignInModel};
     let url = "https://cursor.com/loginDeepControl?challenge=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde&mode=login&redirectTarget=sand&supportsSelectedTeamLogin=true&uuid=123e4567-e89b-42d3-a456-426614174000";
     let mut unread = Vec::new();
-    for b in ALL.iter().filter(|b| !b.screen_desc().headless()) {
+    for b in ALL {
         let mut ui = SimFrontend::new(&b.screen_desc());
         ui.handle_at(0, Event::Go(Route::SignIn));
         let code = SignInModel::Code {

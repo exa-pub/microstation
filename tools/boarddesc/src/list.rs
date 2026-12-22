@@ -29,7 +29,7 @@ fn released(b: &Board) -> bool {
 /// No room for the QR codes of the WiFi setup and the sign-in: a 32 pixel OLED, a round glass
 /// that cuts their corners (`crates/stationsim/tests/boards.rs` reads the code on every screen).
 fn too_small(b: &Board) -> bool {
-    b.pixels()[1] < if b.ui_profile() == Ok("round") { 240 } else { 64 }
+    b.screen.pixels[1] < if b.ui_profile() == Ok("round") { 240 } else { 64 }
 }
 
 /// The boards of a kind that can be set up, by name.
@@ -37,7 +37,7 @@ fn of_kind<'a>(boards: &'a [(String, Board)], profile: &str) -> Vec<&'a Board> {
     let mut v: Vec<&Board> = boards
         .iter()
         .map(|(_, b)| b)
-        .filter(|b| b.screen.is_some() && !too_small(b) && b.ui_profile() == Ok(profile))
+        .filter(|b| !too_small(b) && b.ui_profile() == Ok(profile))
         .collect();
     v.sort_by_key(|b| b.station.name.to_lowercase());
     v
@@ -59,11 +59,11 @@ fn input(b: &Board) -> String {
     }
 }
 
-/// As `BoardCaps::duplex_calls`: full duplex needs the speaker's signal, or a DSP that cancels it.
+/// As `BoardCaps::duplex_calls`: full duplex needs the speaker's signal as a reference.
 fn full_duplex(b: &Board) -> bool {
     let a = &b.audio;
     a.duplex.as_deref() == Some("full")
-        && matches!(a.echo_ref.as_deref(), Some("codec-internal" | "board-loopback" | "dsp"))
+        && matches!(a.echo_ref.as_deref(), Some("codec-internal" | "board-loopback"))
 }
 
 /// `docs/boards.md`.
@@ -87,7 +87,7 @@ pub fn page(boards: &[(String, Board)]) -> String {
             of.len()
         );
         for b in of {
-            let sc = b.screen.as_ref().expect("a screen");
+            let sc = &b.screen;
             let name = &b.station.name;
             let note = match (&b.board.limit, released(b)) {
                 (_, true) => " (**released**)".to_string(),
@@ -114,8 +114,8 @@ pub fn page(boards: &[(String, Board)]) -> String {
         "\n## Not usable yet\n\n\
          These screens are too small for the QR codes of the WiFi setup and the sign-in:\n\n",
     );
-    for (_, b) in boards.iter().filter(|(_, b)| b.screen.is_some() && too_small(b)) {
-        let [w, h] = b.pixels();
+    for (_, b) in boards.iter().filter(|(_, b)| too_small(b)) {
+        let [w, h] = b.screen.pixels;
         let _ = writeln!(s, "- {}, {w}×{h}", b.station.name);
     }
     s
