@@ -13,7 +13,10 @@
     publish.py prune [--dry-run]
         the emulator-tested boards' files out of old candidates
     publish.py pick [TAG]
-        the candidate that should get the emulator-tested boards' files (nothing if none does)
+        the candidate for the daily run, the newest unless it had one, and the candidate of the
+        run before; nothing if there is nothing new
+    publish.py report RUN true|false TAG SINCE
+        the daily run's result (green?): a red one opens an issue or adds to it, a green one closes it
 
 DIST holds what firmware/release.sh and tools/ci/boards.sh make. The boards are the checked-out
 commit's (tools/ci/plan.py). Needs gh with GH_TOKEN and GH_REPO.
@@ -29,6 +32,7 @@ TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?")
 # stations that are downloading from it
 KEEP = 2
 BATCH = 40
+ISSUE = "The daily run of every board is red"
 DRY = "--dry-run" in sys.argv
 
 
@@ -265,15 +269,43 @@ def prune():
 
 
 def pick(tag):
-    all = releases()
+    candidates = [r for r in releases() if r["prerelease"]]
+    done = [r["tag_name"] for r in candidates if f"debug-symbols-boards-{r['tag_name'][1:]}.zip" in r["assets"]]
     if tag:
-        if not any(r["tag_name"] == tag and r["prerelease"] for r in all):
+        if not any(r["tag_name"] == tag for r in candidates):
             sys.exit(f"publish.py: no candidate {tag}")
-        return print(tag)
-    newest = all[0]
-    done = f"debug-symbols-boards-{newest['tag_name'][1:]}.zip" in newest["assets"]
-    if newest["prerelease"] and not done:  # (a stable release has every board)
-        print(newest["tag_name"])
+    elif not candidates or candidates[0]["tag_name"] in done:
+        return
+    else:
+        tag = candidates[0]["tag_name"]
+    print(tag, next((t for t in done if order(t) < order(tag)), ""))
+
+
+def report(run, green, version, since):
+    url = f"https://github.com/{REPO}/actions/runs/{run}"
+    issue = gh("api", f"repos/{REPO}/issues?state=open&creator=github-actions[bot]", "--jq",
+               f'[.[] | select(.title == "{ISSUE}") | .number][0] // empty').strip()
+    if green:
+        if issue:
+            change("issue", "close", issue, "--comment", f"Green for {version}: {url}")
+        return
+    text = [f"[The run]({url}) for {version or 'the newest candidate'} failed."]
+    if since:
+        text.append(f"New since the run before: [{since}...{version}](https://github.com/{REPO}/compare/{since}...{version}).")
+    text.append("")
+    jobs = gh("api", "--paginate", f"repos/{REPO}/actions/runs/{run}/jobs?per_page=100", "--jq",
+              '.jobs[] | select(.conclusion | IN("failure", "cancelled", "timed_out")) | [.id, .name, .html_url]')
+    for id, name, link in map(json.loads, jobs.splitlines()):
+        what = gh("api", f"repos/{REPO}/check-runs/{id}/annotations", "--jq",
+                  '.[] | select(.annotation_level == "failure") | .message | split("\n")[0]').splitlines()
+        what = [w for w in what if not w.startswith("Process completed")]
+        text.append(f"- [{name}]({link})" + "".join(f"\n  - {w}" for w in what))
+    body = "\n".join(text)
+    print(body)
+    if issue:
+        change("issue", "comment", issue, "--body", body)
+    else:
+        change("issue", "create", "--title", ISSUE, "--body", body)
 
 
 def main():
@@ -297,6 +329,8 @@ def main():
             prune()
         case ["pick", *tag] if len(tag) < 2:
             pick(tag[0] if tag else None)
+        case ["report", run, green, version, since]:
+            report(run, green == "true", version, since)
         case _:
             sys.exit(__doc__)
 

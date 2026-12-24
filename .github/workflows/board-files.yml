@@ -1,6 +1,6 @@
 # The release files of the emulator-tested boards (docs/decisions/ci-boards.md): full image, update
 # package, manifest and symbols, as artifacts `boards-*`. For a stable release (ci.yml) and for a
-# candidate (candidate-boards.yml), so both are built the same way: from the sources at `ref`, with
+# candidate (daily.yml), so both are built the same way: from the sources at `ref`, with
 # the commit's time as the build time. A job compiles the dependencies once and links its boards.
 # A board that fails turns its job red and is named there; the others' files are still there.
 name: Board files

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""publish.py against a GitHub in memory: `python3 tools/ci/test_publish.py`. No network."""
+"""publish.py against a GitHub in memory, and plan.py's choice of images for a change:
+`python3 tools/ci/test_publish.py`. No network."""
 import json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 
@@ -14,11 +15,12 @@ OTHERS = [id for id in BOARDS if id not in TESTED]
 class GitHub:
     """The repository's releases: tag → {prerelease, draft, assets: name → bytes}."""
     def __init__(self):
+        self.issues, self.annotations = {}, []  # number → texts; what the failed job says
         self.releases, self.ids, self.deleted, self.fail_uploads = {"rc": {"prerelease": True, "draft": False, "assets": {}}}, {}, [], 0
 
     def gh(self, *args):
         match args:
-            case ["api", "--paginate", *_]:
+            case ["api", "--paginate", path, *_] if "/releases?" in path:
                 return "\n".join(json.dumps({
                     "tag_name": tag, "prerelease": r["prerelease"], "published_at": "2026-12-22T00:00:00Z",
                     "assets": [[n, self.ids.setdefault((tag, n), len(self.ids) + 1), len(b)] for n, b in r["assets"].items()],
@@ -27,6 +29,18 @@ class GitHub:
                 tag, name = next(k for k, v in self.ids.items() if v == int(path.rsplit("/", 1)[1]))
                 del self.releases[tag]["assets"][name]
                 self.deleted.append((tag, name))
+            case ["api", path, "--jq", _] if "/issues?state=open" in path:
+                return "\n".join(map(str, self.issues))
+            case ["api", "--paginate", path, "--jq", _] if path.endswith("/actions/runs/7/jobs?per_page=100"):
+                return json.dumps([11, "boards (esp32s3 1/9)", "https://job"])
+            case ["api", path, "--jq", _] if path.endswith("/check-runs/11/annotations"):
+                return "\n".join(self.annotations)
+            case ["issue", "create", "--title", publish.ISSUE, "--body", body]:
+                self.issues[1] = [body]
+            case ["issue", "comment", number, "--body", body]:
+                self.issues[int(number)].append(body)
+            case ["issue", "close", number, "--comment", _]:
+                del self.issues[int(number)]
             case ["release", "view", tag, "--json", "assets"]:
                 return json.dumps({"assets": [{"name": n, "size": len(b)} for n, b in self.releases[tag]["assets"].items()]})
             case ["release", "create", tag, *rest]:
@@ -162,7 +176,7 @@ class Publish(unittest.TestCase):
         self.candidate("v0.4.1-rc.1")
         with mock.patch("builtins.print") as out:
             publish.pick(None)
-            out.assert_called_once_with("v0.4.1-rc.1")
+            out.assert_called_once_with("v0.4.1-rc.1", "")
         self.boards("v0.4.1-rc.1")
         with mock.patch("builtins.print") as out:
             publish.pick(None)
@@ -173,6 +187,60 @@ class Publish(unittest.TestCase):
         self.assertEqual(len(listed[0]["assets"]), len(BOARDS) + 1)
         with self.assertRaises(SystemExit):
             publish.index("v0.4.1-rc.9")
+        self.stable("v0.4.1")  # (no daily run: the range of the next one starts at the candidate)
+        self.candidate("v0.4.2-rc.1")
+        self.candidate("v0.4.2-rc.2")
+        with mock.patch("builtins.print") as out:
+            publish.pick(None)
+            out.assert_called_once_with("v0.4.2-rc.2", "v0.4.1-rc.1")
+
+    def test_a_red_daily_run_is_one_issue(self):
+        publish.report("7", True, "v0.4.1-rc.1", "")
+        self.assertEqual(self.github.issues, {})
+        self.github.annotations = ["cores3.bringup failed", "Process completed with exit code 1."]
+        publish.report("7", False, "v0.4.1-rc.2", "v0.4.1-rc.1")
+        publish.report("7", False, "v0.4.1-rc.3", "v0.4.1-rc.2")
+        first, second = self.github.issues[1]
+        self.assertIn("compare/v0.4.1-rc.1...v0.4.1-rc.2", first)
+        self.assertIn("compare/v0.4.1-rc.2...v0.4.1-rc.3", second)
+        self.assertIn("- [boards (esp32s3 1/9)](https://job)\n  - cores3.bringup failed", first)
+        self.assertNotIn("Process completed", first)
+        publish.report("7", True, "v0.4.1-rc.4", "v0.4.1-rc.3")
+        self.assertEqual(self.github.issues, {})
+
+
+class Plan(unittest.TestCase):
+    """The images of a pull request, by the files it changes."""
+    def images(self, *changed, features=("", "")):
+        def git(*args):
+            if args[0] == "diff":
+                return "\n".join(changed)
+            return "[features]\n" + features[args[1].startswith("HEAD:")]
+        with mock.patch.object(plan, "git", git):
+            shards, _ = plan.shards(plan.load_boards(), "changed")
+        return [{id for s in shards for id in s[kind].split()} for kind in ("bringup", "prod")]
+
+    def test_shared_code_links_the_representatives(self):
+        shared = [set(plan.REPRESENTATIVES), set(plan.TIGHTEST)]
+        for f in ("firmware/src/main.rs", "crates/station/src/lib.rs", "drivers/bus/halbus/src/lib.rs", "tools/ci/plan.py",
+                  "firmware/src/assemble/soc_esp32p4.rs", "drivers/audio/es8311/src/lib.rs"):
+            self.assertEqual(self.images(f), shared, f)
+        self.assertEqual(self.images(*(f"boards/{id}/board.toml" for id in plan.load_boards())), shared)
+
+    def test_nothing_without_an_input_of_the_images(self):
+        self.assertEqual(self.images("README.md", "firmware/README.md", "web/flash/public/js/app.js", "crates/station/tests/chat.rs"),
+                         [set(), set()])
+
+    def test_the_boards_a_change_touches(self):
+        bringup, prod = self.images("boards/sticks3/board.toml", "boards/core2-v13/board.toml")
+        self.assertEqual(bringup - set(plan.REPRESENTATIVES), {"sticks3"})
+        self.assertEqual(prod - set(plan.TIGHTEST), {"sticks3"})  # (the Core2's: ci.yml)
+        bringup, prod = self.images("drivers/display/st7305/src/lib.rs")
+        users = {id for id, b in plan.load_boards().items() if "st7305" in b["chips"]}
+        self.assertTrue(users)
+        self.assertEqual((bringup, prod), (set(plan.REPRESENTATIVES) | users, set(plan.TIGHTEST)))
+        bringup, _ = self.images("firmware/Cargo.toml", features=("board-tab5-p4x = []\n", "board-tab5-p4x = ['x']\n"))
+        self.assertEqual(bringup - set(plan.REPRESENTATIVES), {"tab5-p4x"})
 
 
 if __name__ == "__main__":

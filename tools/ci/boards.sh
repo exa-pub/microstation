@@ -1,13 +1,15 @@
 #!/bin/bash
-# The board images of one CI shard (.github/workflows/boards.yml), on a restored dependency
-# build per image kind (docs/decisions/ci-boards.md).
+# The board images of one CI shard (.github/workflows/boards.yml), the bring-up ones on a
+# restored dependency build (docs/decisions/ci-boards.md).
 #
+#   tools/ci/boards.sh check            # every board compiles, production and bring-up
+#                                       # (firmware/check.sh); nothing is linked
 #   tools/ci/boards.sh sources DIR...   # before building: files the restored builds saw (every
 #                                       # file without one) get an old time, so cargo rebuilds
 #                                       # only what changed since
 #   tools/ci/boards.sh link             # SOC, PROD, BRINGUP (board ids), PROD_DIR, BRINGUP_DIR
-#                                       # (target directories), PROD_HIT, BRINGUP_HIT (`true`:
-#                                       # restored exactly), JOBS (links at once, default nproc)
+#                                       # (target directories), BRINGUP_HIT (`true`: restored
+#                                       # exactly), JOBS (links at once, default nproc)
 #   tools/ci/boards.sh files            # SOC, BOARDS, VERSION, DIST: the release files of those
 #                                       # boards (.github/workflows/board-files.yml), built from
 #                                       # the sources: the dependencies once, for all of them
@@ -80,6 +82,8 @@ image() {
                 && mv "$tmp"/* "$DIST/" || ok=FAIL
         fi
         rm -rf "$tmp"
+    elif [ "$mode" = check ]; then
+        CARGO_TARGET_DIR=$dir firmware/check.sh "$id" >"$log" 2>&1 || ok=FAIL
     else
         local extra=(--features bringup)
         CARGO_TARGET_DIR=$dir OUT=$OUT/$id.bin firmware/build.sh "$id" "${extra[@]}" >"$log" 2>&1 || ok=FAIL
@@ -109,6 +113,41 @@ worker() {
     for id in "$@"; do image "$mode" "$id" "$dir"; done
 }
 
+# MODE for the boards of `ids`, one per core at once. The first COUNT compile the dependencies,
+# which are then copied: one cargo per directory.
+spread() {
+    local mode=$1 base=$2 count=$3 jobs=${JOBS:-$(nproc)} k i
+    worker "$mode" "$base" "${ids[@]:0:count}"
+    ids=("${ids[@]:count}")
+    [ "$jobs" -le ${#ids[@]} ] || jobs=${#ids[@]}
+    prune "$base"
+    for ((k = 1; k < jobs; k++)); do cp -a "$base" "$base.$k" & done
+    wait
+    for ((k = 0; k < jobs; k++)); do
+        local dir=$base mine=()
+        [ $k -eq 0 ] || dir=$base.$k
+        for ((i = k; i < ${#ids[@]}; i += jobs)); do mine+=("${ids[i]}"); done
+        worker "$mode" "$dir" "${mine[@]}" &
+    done
+    wait
+    rm -rf "$base".[0-9]*
+}
+
+check() {
+    export CARGO_PROFILE_RELEASE_DEBUG=0
+    mkdir -p "$LOGS"
+    : >"$RESULTS"
+    # (one board of each chip first)
+    local ids=(core2-v13 cores3 p4-func-ev-v16) id
+    for id in $(ls boards); do
+        [[ " ${ids[*]:0:3} " = *" $id "* ]] || ids+=("$id")
+    done
+    spread check "$ROOT/.target/ci/check" 3
+    echo "### $(grep -c '| ok |' "$RESULTS") of $(ls boards | wc -l) boards compile" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+    failures
+    ! grep -q '| FAIL |' "$RESULTS"
+}
+
 # The release files of BOARDS. A board that fails is reported and leaves the others' files.
 files() {
     : "${SOC:?}" "${BOARDS:?}" "${VERSION:?}" "${DIST:?}"
@@ -123,24 +162,10 @@ files() {
     : >"$RESULTS"
     (cd tools/fwpack && cargo build -q --release --locked --target-dir "$ROOT/.target/fwpack")
     export FWPACK=$ROOT/.target/fwpack/release/fwpack
-    local base=$ROOT/.target/ci/files jobs=${JOBS:-$(nproc)} ids k i
+    local ids
     read -ra ids <<<"$BOARDS"
     local want=${#ids[@]}
-    # the dependencies are compiled with the first image, then copied: one cargo per directory
-    image files "${ids[0]}" "$base"
-    ids=("${ids[@]:1}")
-    [ "$jobs" -le ${#ids[@]} ] || jobs=${#ids[@]}
-    prune "$base"
-    for ((k = 1; k < jobs; k++)); do cp -a "$base" "$base.$k" & done
-    wait
-    for ((k = 0; k < jobs; k++)); do
-        local dir=$base mine=()
-        [ $k -eq 0 ] || dir=$base.$k
-        for ((i = k; i < ${#ids[@]}; i += jobs)); do mine+=("${ids[i]}"); done
-        worker files "$dir" "${mine[@]}" &
-    done
-    wait
-    rm -rf "$base".[0-9]*
+    spread files "$ROOT/.target/ci/files" 1
     {
         echo "### $SOC release files"
         echo
@@ -176,9 +201,9 @@ link() {
     [ $sb -le $nb ] || sb=$nb
     echo "$SOC: ${np} production and ${nb} bring-up images, $sp + $sb at once"
 
-    # A kind whose dependencies were not restored as they are now builds its first image alone
-    # (in parallel with the other kind's): what changed is compiled once, then copied.
-    if [ $np -gt 0 ] && [ "${PROD_HIT:-}" != true ]; then
+    # The first production image compiles its dependencies from the sources, the first bring-up
+    # image what changed since the restored build; then they are copied.
+    if [ $np -gt 0 ]; then
         image prod "${prod[0]}" "$PROD_DIR" & prod=("${prod[@]:1}")
     fi
     if [ $nb -gt 0 ] && [ "${BRINGUP_HIT:-}" != true ]; then
@@ -216,19 +241,17 @@ link() {
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     local failed=0
     [ "$(wc -l <"$RESULTS")" -eq $want ] || { echo "$((want - $(wc -l <"$RESULTS"))) images without a result"; failed=1; }
-    for mode in prod bringup; do
-        if grep -q "| $mode | .*| FAIL |" "$RESULTS"; then failed=1
-        elif [ $failed = 0 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then echo "${mode}_ok=true" >>"$GITHUB_OUTPUT"
-        fi
-    done
+    ! grep -q '| FAIL |' "$RESULTS" || failed=1
+    [ $failed = 1 ] || echo "ok=true" >>"${GITHUB_OUTPUT:-/dev/null}"
     failures
     return $failed
 }
 
 case "${1:-}" in
+    check) check ;;
     sources) shift; sources "$@" ;;
     link) link ;;
     files) files ;;
     save) save "$2" ;;
-    *) sed -n '2,21p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,23p' "$0" >&2; exit 2 ;;
 esac
