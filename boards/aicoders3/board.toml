@@ -90,6 +90,7 @@ part = "lcd"
 pixels = [240, 296]
 color = "rgb565"
 refresh = "fast"
+bgr = true                                  # (ESPHome's ST7789V: MADCTL's BGR)
 
 [station.audio]
 codec = "codec"

@@ -41,7 +41,7 @@ ir = "gpio46"
 amp_enable = "pm.p3"
 lcd_reset = { from = "gpio21", active = "low" }
 speaker = { all = ["supply", "pm.p3"] }
-supply = { from = "pm.p2", pull = "high" }
+supply = { from = "pm.p2", pull = "low" }
 
 [[wiring.part]]
 id = "codec"
@@ -74,7 +74,7 @@ after = "codec"
 
 [[wiring.part]]
 id = "lcd"
-chip = "st7789v2"
+chip = "st7789"
 bus = "spi"
 cs = 41
 dc = 45

@@ -1,8 +1,8 @@
 diff --git a/api/openapi.yaml b/api/openapi.yaml
-index 2127f8c..130890f 100644
+index a771b91..af228fd 100644
 --- a/api/openapi.yaml
 +++ b/api/openapi.yaml
-@@ -325,6 +325,7 @@ components:
+@@ -337,6 +337,7 @@ components:
          - $ref: "#/components/schemas/WorldCommand"
          - $ref: "#/components/schemas/BoardCommand"
          - $ref: "#/components/schemas/GetCommand"
@@ -10,7 +10,7 @@ index 2127f8c..130890f 100644
        discriminator:
          propertyName: t
          mapping:
-@@ -339,6 +340,7 @@ components:
+@@ -351,6 +352,7 @@ components:
            world: "#/components/schemas/WorldCommand"
            board: "#/components/schemas/BoardCommand"
            get: "#/components/schemas/GetCommand"
@@ -18,7 +18,7 @@ index 2127f8c..130890f 100644
  
      TouchCommand:
        description: The first finger on the touch panel, in the panel's own coordinates (see `look.touch` of the device).
-@@ -385,6 +387,17 @@ components:
+@@ -397,6 +399,17 @@ components:
          t: { const: run }
          action: { type: string, enum: [pause, resume] }
  
@@ -37,10 +37,10 @@ index 2127f8c..130890f 100644
        description: >-
          Drive a pin from outside to a level, or stop driving it. Pins are the SoC's GPIO numbers
 diff --git a/crates/core/esp-soc/src/machine/web.rs b/crates/core/esp-soc/src/machine/web.rs
-index fea162c..b04eda0 100644
+index ebd2ee5..ed49a00 100644
 --- a/crates/core/esp-soc/src/machine/web.rs
 +++ b/crates/core/esp-soc/src/machine/web.rs
-@@ -285,6 +285,10 @@ impl<S: Soc> Machine<S> {
+@@ -280,6 +280,10 @@ impl<S: Soc> Machine<S> {
                  else { self.bus.gpio_set_input(pin as u8, flag(&message, "level").unwrap_or(false)); }
                  *self.bus.irq_dirty() = true;
              }
@@ -52,7 +52,7 @@ index fea162c..b04eda0 100644
                  let (pin, raw) = (number("pin").unwrap_or(-1), number("raw").unwrap_or(-1));
                  if !(0..64).contains(&pin) || !(0..4096).contains(&raw) || !self.bus.adc_set_raw(pin as u8, raw as u16) { return Err(format!("adc: pin {pin} raw {raw} not accepted")); }
 diff --git a/crates/core/esp-soc/src/protocol.rs b/crates/core/esp-soc/src/protocol.rs
-index 5e9a7b4..ad7f1f6 100644
+index 95328bf..e63dc15 100644
 --- a/crates/core/esp-soc/src/protocol.rs
 +++ b/crates/core/esp-soc/src/protocol.rs
 @@ -27,6 +27,7 @@ pub const MESSAGES: &[(&str, &[(&str, Kind)])] = &[
@@ -62,8 +62,8 @@ index 5e9a7b4..ad7f1f6 100644
 +    ("coprocessor", &[("action", Kind::Str)]),
  ];
  
- /// The highest GPIO number a `gpio` or `adc` message may name; pins the SoC lacks are refused
-@@ -66,6 +67,7 @@ pub fn check_message(text: &str) -> Result<(), String> {
+ /// The members a message of kind `t` may have besides those it requires.
+@@ -84,6 +85,7 @@ pub fn check_message(text: &str) -> Result<(), String> {
          "wifi" if int("channel").is_some_and(|c| !(1..=13).contains(&c)) => Err("wifi: channel is 1 to 13".into()),
          "wifi" if message.get("profile").and_then(Json::as_str).is_some_and(|p| world::wifi::profile::Profile::by_name(p).is_none()) => Err("wifi: no access point profile by that name".into()),
          "get" => Err("get: its answer is a binary WebSocket message; ask over the WebSocket".into()),
@@ -86,10 +86,10 @@ index c410f31..0e7679a 100644
      fn analog_set(&mut self, _pin: u8, _src: esp_periph::AnalogSource) {}
      /// Set a post-attenuation 12-bit ADC input; false for unsupported pins or counts above 4095.
 diff --git a/crates/soc/esp32p4/src/soc.rs b/crates/soc/esp32p4/src/soc.rs
-index a90c8de..946b757 100644
+index 33f80ea..5c5ecbf 100644
 --- a/crates/soc/esp32p4/src/soc.rs
 +++ b/crates/soc/esp32p4/src/soc.rs
-@@ -166,6 +166,15 @@ impl esp_soc::SocBus for SocBus {
+@@ -180,6 +180,15 @@ impl esp_soc::SocBus for SocBus {
      fn gpio_release_input(&mut self, pin: u8) { self.host_edit();
          self.irq_dirty |= esp_soc::gpio::release_and_report(&mut self.periph.gpio, &mut self.gpio_events, self.cycles, pin);
      }

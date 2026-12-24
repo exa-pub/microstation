@@ -28,7 +28,7 @@ bus = [
   # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
   { id = "qspi", kind = "spi", sclk = 40, data = [46, 45, 42, 41] },
   { id = "i2s", kind = "i2s", mclk = 2, bclk = 48, ws = 38, dout = 47, din = 39 },
-  { id = "sd_spi", kind = "spi", sclk = 15, mosi = 14, miso = 16 },
+  { id = "sd", kind = "sdmmc", clk = 15, cmd = 14, data = [16, 17, 12, 13] },
 ]
 key = [
   { id = "boot", pin = 0 },
@@ -104,8 +104,7 @@ after = "codec"
 [[wiring.part]]
 id = "sd"
 chip = "sdcard"
-bus = "sd_spi"
-cs = 13
+bus = "sd"
 
 # ============================================================================================
 # MicroStation: its choices for this board

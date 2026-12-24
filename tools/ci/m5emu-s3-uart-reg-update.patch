@@ -1,43 +1,43 @@
 diff --git a/crates/core/esp-periph/src/uart.rs b/crates/core/esp-periph/src/uart.rs
-index 460ad15..4ec0f18 100644
+index bbe1b75..042483f 100644
 --- a/crates/core/esp-periph/src/uart.rs
 +++ b/crates/core/esp-periph/src/uart.rs
-@@ -36,11 +36,14 @@ pub struct UartLayout {
-     pub rxfifo_rst: u32,
-     /// STATUS rxfifo_cnt: mask of the field at bit 0
-     pub rxfifo_cnt_mask: u32,
+@@ -44,11 +44,14 @@ pub struct UartLayout {
+     pub autobaud: (u32, u32, [u32; 5], u32),
+     /// CONF0.LOOPBACK: what is sent comes back
+     pub loopback: u32,
 +    /// ID (0x80) bit 31 REG_UPDATE: the driver sets it and spins until the hardware has synced
 +    /// the configuration into the core clock domain and cleared it (S3, C3)
 +    pub id_reg_update: bool,
  }
  impl UartLayout {
--    pub const S3: UartLayout = UartLayout { thrhd_mask: 0x3ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff };
--    pub const C3: UartLayout = UartLayout { thrhd_mask: 0x1ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff };
--    pub const C6: UartLayout = UartLayout { thrhd_mask: 0xff, rxfifo_rst: 1 << 22, rxfifo_cnt_mask: 0xff };
-+    pub const S3: UartLayout = UartLayout { thrhd_mask: 0x3ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff, id_reg_update: true };
-+    pub const C3: UartLayout = UartLayout { thrhd_mask: 0x1ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff, id_reg_update: true };
-+    pub const C6: UartLayout = UartLayout { thrhd_mask: 0xff, rxfifo_rst: 1 << 22, rxfifo_cnt_mask: 0xff, id_reg_update: false };
+-    pub const S3: UartLayout = UartLayout { thrhd_mask: 0x3ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff, autobaud: (0x20, 1 << 27, [0x28, 0x2c, 0x30, 0x70, 0x74], 0xfff), loopback: 1 << 14 };
+-    pub const C3: UartLayout = UartLayout { thrhd_mask: 0x1ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff, autobaud: (0x20, 1 << 27, [0x28, 0x2c, 0x30, 0x70, 0x74], 0xfff), loopback: 1 << 14 };
+-    pub const C6: UartLayout = UartLayout { thrhd_mask: 0xff, rxfifo_rst: 1 << 22, rxfifo_cnt_mask: 0xff, autobaud: (0x20, 1 << 19, [0x7c, 0x80, 0x84, 0x74, 0x78], 0xfff), loopback: 1 << 12 };
++    pub const S3: UartLayout = UartLayout { thrhd_mask: 0x3ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff, autobaud: (0x20, 1 << 27, [0x28, 0x2c, 0x30, 0x70, 0x74], 0xfff), loopback: 1 << 14, id_reg_update: true };
++    pub const C3: UartLayout = UartLayout { thrhd_mask: 0x1ff, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0x3ff, autobaud: (0x20, 1 << 27, [0x28, 0x2c, 0x30, 0x70, 0x74], 0xfff), loopback: 1 << 14, id_reg_update: true };
++    pub const C6: UartLayout = UartLayout { thrhd_mask: 0xff, rxfifo_rst: 1 << 22, rxfifo_cnt_mask: 0xff, autobaud: (0x20, 1 << 19, [0x7c, 0x80, 0x84, 0x74, 0x78], 0xfff), loopback: 1 << 12, id_reg_update: false };
  }
  
- // ------------------------------------------------------------------ UART
-@@ -135,6 +138,7 @@ impl Uart {
+ /// The baud detector (AUTOBAUD_EN): counts the edges of the receive line and keeps the shortest
+@@ -213,6 +216,7 @@ impl Uart {
              0xc => self.int_ena,
              0x1c => 0xe000_c000 | (self.rx.len() as u32 & self.layout.rxfifo_cnt_mask) | self.tx_count() << 16,   // STATUS: rxfifo_cnt, txfifo_cnt, TXD/RTSN/DSRN idle levels as on silicon
              0x98 => 0,                              // REG_UPDATE (C6 and later): the driver sets it and spins until hardware clears it
-+            0x80 if self.layout.id_reg_update => self.ram.fallback_read(off) & !(1 << 31),   // ID: REG_UPDATE (S3, C3), the same (MicroStation local patch: esp-hal's UART set-up spins on it; proposed upstream)
++            0x80 if self.layout.id_reg_update => self.ram.fallback_read(off) & !(1 << 31),   // ID: REG_UPDATE (S3, C3), the same (esp-hal's UART set-up spins on it)
              _ => self.ram.fallback_read(off),
          }
      }
 diff --git a/crates/soc/esp32/src/periph.rs b/crates/soc/esp32/src/periph.rs
-index 35e5032..2af7853 100644
+index 1d2ad97..14361f2 100644
 --- a/crates/soc/esp32/src/periph.rs
 +++ b/crates/soc/esp32/src/periph.rs
-@@ -346,7 +346,7 @@ impl Device for Efuse {
+@@ -393,7 +393,7 @@ impl Device for Efuse {
  }
  
  /// Classic ESP32 (soc/esp32 uart_reg.h): 7-bit thresholds, an 8-bit count.
--pub const UART_LAYOUT: UartLayout = UartLayout { thrhd_mask: 0x7f, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0xff };
-+pub const UART_LAYOUT: UartLayout = UartLayout { thrhd_mask: 0x7f, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0xff, id_reg_update: false };
+-pub const UART_LAYOUT: UartLayout = UartLayout { thrhd_mask: 0x7f, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0xff, autobaud: (0x18, 1, [0x28, 0x2c, 0x30, 0x68, 0x6c], 0xf_ffff), loopback: 1 << 14 };
++pub const UART_LAYOUT: UartLayout = UartLayout { thrhd_mask: 0x7f, rxfifo_rst: 1 << 17, rxfifo_cnt_mask: 0xff, autobaud: (0x18, 1, [0x28, 0x2c, 0x30, 0x68, 0x6c], 0xf_ffff), loopback: 1 << 14, id_reg_update: false };
  
  // ------------------------------------------------------------------ small blocks
  /// UART with the classic receive FIFO pointers (UART_MEM_RX_STATUS): the IDF driver computes

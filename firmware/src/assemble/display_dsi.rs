@@ -5,7 +5,9 @@
 //! The controller is set up first in command mode (DCS packets, `dsi_panel`); then the host
 //! streams the framebuffer in video mode, frame after frame, for ever: its VDMA reads the
 //! picture from PSRAM, past the CPU's caches, so a flush writes the dirty rows back. The
-//! framebuffer is the one picture (RGB565, low byte first, as the bridge reads it).
+//! framebuffer is the one picture (RGB565, low byte first, as the bridge reads it). On a glass
+//! mounted upside down (`rotation = 180`) the stream reads a second buffer, into which a flush
+//! copies the dirty rows turned: the host can only read a picture forwards.
 //!
 //! The stream starts when the APP core takes the framebuffer ([`Lcd::renew_frame`]): its
 //! interrupts (the VDMA's block-done, which re-arms the descriptor ring) run there, beside the
@@ -111,6 +113,18 @@ fn write_back(fb: *const u8, y0: usize, y1: usize) {
     LCD_FB_BYTES.fetch_add(((y1 - y0) * W * 2) as u32, Relaxed);
 }
 
+/// The rows `y0..y1` of the picture into the turned one, and back to PSRAM.
+fn turn(fb: &FrameBuf, glass: *mut u8, y0: usize, y1: usize) {
+    let rows = fb.rows(y0, y1);
+    let n = rows.len();
+    // SAFETY: the glass's buffer is as large as the picture's, and only this task writes it
+    let to = unsafe { core::slice::from_raw_parts_mut(glass.add((H - y1) * W * 2), n) };
+    for (d, s) in to.chunks_exact_mut(2).rev().zip(rows.chunks_exact(2)) {
+        d.copy_from_slice(s);
+    }
+    write_back(glass, H - y1, H - y0);
+}
+
 pub struct Lcd {
     fb: FrameBuf,
     /// The host in command mode, until the stream starts.
@@ -122,17 +136,26 @@ impl Lcd {
     /// On the APP core: a framebuffer of its own, the picture so far in it, and the stream
     /// started from it (its interrupts on this core).
     pub fn renew_frame(&mut self) {
+        // (first: the framebuffer made last is the one screenshots read)
+        let glass = desc::PANEL_TURNED.then(|| FrameBuf::new(W, H));
         let mut fb = FrameBuf::new(W, H);
         fb.copy_from(&self.fb);
         self.fb = fb;
-        let p = self.fb.rows(0, H).as_ptr().cast_mut();
-        write_back(p, 0, H);
+        let p = match glass {
+            // (for ever, as the stream)
+            Some(g) => alloc::boxed::Box::leak(alloc::boxed::Box::new(g))
+                .rows(0, H)
+                .as_ptr()
+                .cast_mut(),
+            None => self.fb.rows(0, H).as_ptr().cast_mut(),
+        };
         FB.store(p, Relaxed);
+        self.show(0, H);
         let Some(bus) = self.bus.take() else {
             return;
         };
-        // SAFETY: the framebuffer lives as long as the panel (for ever); the stream only reads
-        // it, the UI writes it through `fb`
+        // SAFETY: the buffer lives as long as the panel (for ever); the stream only reads it,
+        // the UI writes it through `fb` or `turn`
         let frame: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(p, W * H * 2) };
         let config = DpiConfig {
             virtual_channel: 0,
@@ -164,13 +187,26 @@ impl Lcd {
         );
     }
 
+    /// The rows `y0..y1` of the picture where the stream reads them.
+    fn show(&self, y0: usize, y1: usize) {
+        let p = FB.load(Relaxed);
+        if p.is_null() {
+            return;
+        }
+        if desc::PANEL_TURNED {
+            turn(&self.fb, p, y0, y1);
+        } else {
+            write_back(p, y0, y1);
+        }
+    }
+
     #[cfg(feature = "bringup")]
     fn bringup(&mut self) {
         use crate::probe::lcd::REQ;
         match REQ.swap(0, Relaxed) {
             1 => {
                 crate::probe::lcd::draw(&mut self.fb);
-                write_back(FB.load(Relaxed), 0, H);
+                self.show(0, H);
                 log::info!("lcd: colour test in the framebuffer (the UI draws over it)");
             }
             3 => log::info!("lcd: the DSI panel takes no commands after its set-up"),
@@ -189,11 +225,10 @@ impl Display for Lcd {
     async fn flush(&mut self, dirty: &[Rect]) {
         #[cfg(feature = "bringup")]
         self.bringup();
-        let fb = self.fb.rows(0, H).as_ptr();
         for r in dirty {
             let r = r.intersect(&Rect::new(0, 0, W as i32, H as i32));
             if !r.is_empty() {
-                write_back(fb, r.y as usize, (r.y + r.h) as usize);
+                self.show(r.y as usize, (r.y + r.h) as usize);
             }
         }
         if !dirty.is_empty() {
@@ -222,7 +257,8 @@ pub fn crash_screen(title: &str, text: &str) {
         ) -> Result<(), Self::Error> {
             for Pixel(p, c) in pixels {
                 if p.x >= 0 && (p.x as usize) < W && p.y >= 0 && (p.y as usize) < H {
-                    let i = 2 * (p.y as usize * W + p.x as usize);
+                    let at = p.y as usize * W + p.x as usize;
+                    let i = 2 * if desc::PANEL_TURNED { W * H - 1 - at } else { at };
                     let v = embedded_graphics_core::pixelcolor::raw::RawU16::from(c).into_inner();
                     let [a, b] = crate::fb::wire(v);
                     // SAFETY: within the framebuffer

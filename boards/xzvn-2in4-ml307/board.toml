@@ -93,7 +93,6 @@ refresh = "fast"
 swap_xy = true
 mirror_x = true
 mirror_y = true
-bgr = true
 
 # vol+: next; BOOT: select; vol-: back
 [station.input]

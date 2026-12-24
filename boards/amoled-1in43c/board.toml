@@ -39,7 +39,7 @@ key = [
 # m5emu's `speaker` (the codecs' supply and GPIO46) split into the lines the firmware switches
 [wiring.lines]
 codec_en = { from = "gpio18", pull = "high" }
-led = "gpio5"
+led = { from = "gpio5", active = "low" }
 amp_enable = 46                                         # the NS4150B's CTRL
 lcd_reset = { from = "gpio13", active = "low" }
 touch_reset = { from = "gpio16", active = "low" }

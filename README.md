@@ -29,7 +29,7 @@ To install by hand, see the guide for your board under [Supported boards](#suppo
 
 ## Supported boards
 
-**[The catalog](docs/catalog.md)** lists all <!-- count: written by tools/boarddesc (cargo run --example list) -->140<!-- /count --> boards
+**[The catalog](docs/catalog.md)** lists all <!-- count: written by tools/boarddesc (cargo run --example list) -->142<!-- /count --> boards
 in one table: screen, controls, UI, calls, chips, and whether the board was tested on hardware or
 in the emulator.
 

@@ -1,0 +1,111 @@
+# Spotpear Ball v3 (the GC0308 SKU): the 1.28" half sphere with a camera (ESP32-S3R8, 32 MB flash, GC9A01
+# 240 x 240 round, ES8311 alone, no ES7210, NS4150B always on, BOOT). Format:
+# docs/decisions/board-descriptor.md. Sources: m5emu's `spotpear-ball-v3-low` (`m5emu --wiring`: Spotpear's
+# xiaozhi 2.1.0 source and the schematic ESP32S3-1.28inch-AI-CAM.pdf), RealDeco's ESPHome
+# hardware file (the I2S clocks). Emulator-verified only. Not used: the camera, the microSD slot,
+# the battery's ADC (GPIO1).
+
+[board]
+vendor = "Spotpear"
+title = "Spotpear Ball v3 (1.28\" round, GC0308)"
+url = "https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Spotpear%20Balls/README.md"
+m5emu = "spotpear-ball-v3-low"
+verified = "emulator"
+
+# ============================================================================================
+# Wiring: m5emu's `chip` and `wiring` (tools/boarddesc/m5emu.py import)
+
+[chip]
+soc = "esp32s3"
+package = "ESP32-S3R8"
+module = "ESP32-S3 N16R8"
+flash_mb = 32
+psram_mb = 8
+psram = "octal"
+
+[wiring]
+bus = [
+  { id = "spi", kind = "spi", sclk = 4, mosi = 2 },
+  { id = "i2c", kind = "i2c", sda = 15, scl = 14 },
+  { id = "i2s", kind = "i2s", mclk = 16, bclk = 9, ws = 45, dout = 8, din = 10 },
+  { id = "sd", kind = "sdmmc", clk = 17, cmd = 18, data = [21, 255, 255, 13] },
+]
+key = [
+  { id = "boot", pin = 0 },
+]
+input = [
+  { to = "gpio41", from = "high" },
+]
+battery = { pin = 1, ratio = 0.5 }
+
+[[wiring.part]]
+id = "codec"
+chip = "es8311"
+bus = "i2c"
+address = 0x18
+i2s = "i2s"
+din = 10
+dout = 8
+
+[[wiring.part]]
+id = "amp"
+chip = "ns4150b"
+after = "codec"
+
+[[wiring.part]]
+id = "lcd"
+chip = "gc9a01"
+bus = "spi"
+cs = 5
+dc = 47
+backlight = { from = "gpio42", active = "low", pull = "high" }
+
+[[wiring.part]]
+id = "card"
+chip = "sdcard"
+bus = "sd"
+
+# ============================================================================================
+# MicroStation: its choices for this board
+
+[station]
+id = "sp-ball-v3-low"
+name = "Spotpear Ball v3 (GC0308)"
+mic_rates = [16000]
+speaker_rates = [16000, 24000]
+console = "usb-serial-jtag"
+
+[station.bus]
+spi = { port = 2, mhz = 40 }
+i2c = { khz = 400 }
+
+# the panel resets from an RC on its line, the driver by software
+[station.power]
+up = []
+
+# the glass's source lines are reversed: mirrored in X (MADCTL 48h with BGR)
+[station.screen]
+part = "lcd"
+pixels = [240, 240]
+color = "rgb565"
+refresh = "fast"
+corner_radius = 120
+mirror_x = true
+bgr = true
+invert = true
+
+[station.audio]
+codec = "codec"
+mic = "codec"
+speaker = "amp"
+duplex = "full"
+echo_ref = "codec-internal"
+
+# One I2S rate for both directions; the levels are the e-paper board's (not measured here).
+[station.codec]
+rate = 24000
+dac_att_half_db = 32
+mic_pga_db = 30
+mic_adc_db = 18
+mic_adc_loud_db = 0
+mic_settle_ms = 140

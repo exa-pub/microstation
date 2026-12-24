@@ -1,7 +1,7 @@
 <!-- Written by tools/boarddesc from boards/*/board.toml: cd tools/boarddesc && cargo run --example list -->
 # Boards
 
-140 boards: 2 tested on hardware, 138 in the emulator. Every one has a screen, a microphone
+142 boards: 2 tested on hardware, 140 in the emulator. Every one has a screen, a microphone
 and a speaker, and runs the same station: chats, calls, dictation, "Hey Grok", apps.
 
 To install, open [flash.microstation.ai](https://flash.microstation.ai), which lists the boards of
@@ -77,9 +77,9 @@ each release, or [build and flash](install/other-boards.md) any board yourself.
 | [M5Stack CoreS3](https://docs.m5stack.com/en/core/CoreS3) | emulator | Touch | 320×240 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`cores3`](../boards/cores3/board.toml) | ILI9342C, FT6336U, ES7210, AW88298 |
 | [M5Stack CoreS3 SE](https://docs.m5stack.com/en/core/CoreS3-SE) | emulator | Touch | 320×240 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`cores3-se`](../boards/cores3-se/board.toml) | ILI9342C, FT6336U, ES7210, AW88298 |
 | [M5Stack StackChan](https://docs.m5stack.com/en/StackChan) | emulator | Touch | 320×240 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`stackchan`](../boards/stackchan/board.toml) | ILI9342C, FT6336U, ES7210, AW88298 |
-| [M5Stack StickS3](https://docs.m5stack.com/en/core/StickS3) | emulator | Compact | 135×240 | 3 keys | duplex | ESP32‑S3 | 8/8&nbsp;MB | [`sticks3`](../boards/sticks3/board.toml) | ST7789V2, ES8311, AW8737A |
+| [M5Stack StickS3](https://docs.m5stack.com/en/core/StickS3) | emulator | Compact | 135×240 | 3 keys | duplex | ESP32‑S3 | 8/8&nbsp;MB | [`sticks3`](../boards/sticks3/board.toml) | ST7789, ES8311, AW8737A |
 | [M5Stack StopWatch](https://docs.m5stack.com/en/core/StopWatch) | emulator | Round | 466×466 | touch, 2 keys | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`stopwatch`](../boards/stopwatch/board.toml) | CO5300, CST820, ES8311, AW8737A |
-| [M5Stack Tab5](https://docs.m5stack.com/en/core/Tab5) | emulator | Touch | 720×1280 | touch | duplex | ESP32‑P4 | 16/32&nbsp;MB | [`tab5-p4x`](../boards/tab5-p4x/board.toml) | ILI9881C, GT911, ES8388, ES7210, AW8737A |
+| [M5Stack Tab5](https://docs.m5stack.com/en/core/Tab5) | emulator | Touch | 720×1280 | touch | duplex | ESP32‑P4 | 16/32&nbsp;MB | [`tab5-p4x`](../boards/tab5-p4x/board.toml) | ILI9881C, GT911, ES8388, ES7210, NS4150B |
 | [MagiClick 2.4](https://github.com/MakerM0/MagiClick-esp32s3) | emulator | Compact | 128×128 | 3 keys | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`magiclick-2p4`](../boards/magiclick-2p4/board.toml) | NV3023, ES8311 |
 | [MagiClick 2.5](https://github.com/MakerM0/MagiClick-esp32s3) | emulator | Compact | 128×128 | 3 keys | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`magiclick-2p5`](../boards/magiclick-2p5/board.toml) | GC9107, ES8311, NS4150B |
 | [MagiClick 2.5 (2.5A1)](https://github.com/MakerM0/MagiClick-esp32s3) | emulator | Compact | 128×128 | 3 keys | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`magiclick-2p5a1`](../boards/magiclick-2p5a1/board.toml) | ST7735S, ES8311, NS4150B |
@@ -101,6 +101,8 @@ each release, or [build and flash](install/other-boards.md) any board yourself.
 | [RYMCU BigSmart](https://github.com/rymcu/BigSmart-Open) | emulator | Touch | 320×240 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`rymcu-bigsmart`](../boards/rymcu-bigsmart/board.toml) | ST7789, GT911, ES8311, ES7210, NS4150B |
 | [Seeed Studio SenseCAP Watcher](https://wiki.seeedstudio.com/watcher_hardware_overview/) | emulator | Round | 412×412 | touch, knob | in&nbsp;turns | ESP32‑S3 | 32/8&nbsp;MB | [`sensecap-watcher`](../boards/sensecap-watcher/board.toml) | SPD2010, ES8311, ES7243E, NS4150B |
 | [Spotpear Ball v1](https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Spotpear%20Balls/README.md) | emulator | Round | 240×240 | 1 key | in&nbsp;turns | ESP32‑S3 | 16/8&nbsp;MB | [`spotpear-ball-v1`](../boards/spotpear-ball-v1/board.toml) | GC9A01 |
+| [Spotpear Ball v3](https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Spotpear%20Balls/README.md) | emulator | Round | 240×240 | 1 key | duplex | ESP32‑S3 | 32/8&nbsp;MB | [`spotpear-ball-v3`](../boards/spotpear-ball-v3/board.toml) | GC9A01, ES8311, ES7210, NS4150B |
+| [Spotpear Ball v3 (GC0308)](https://github.com/RealDeco/xiaozhi-esphome/blob/main/devices/Spotpear%20Balls/README.md) | emulator | Round | 240×240 | 1 key | duplex | ESP32‑S3 | 32/8&nbsp;MB | [`sp-ball-v3-low`](../boards/sp-ball-v3-low/board.toml) | GC9A01, ES8311, NS4150B |
 | [Spotpear ESP32-S3 1.28" Box](https://spotpear.cn/wiki/ESP32-S3-N16R8-AI-DeepSeek-XiaoZhi-XiaGe-Qwen-DouBao-1.28-inch-Round-LCD-BOX-TouchScreen.html) | emulator | Round | 240×240 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`sp-box-1in28`](../boards/sp-box-1in28/board.toml) | GC9A01, CST816, ES8311 |
 | [Spotpear ESP32-S3 1.54" MUMA](https://spotpear.cn/wiki/ESP32-S3-AI-1.54-inch-LCD-Display-TouchScreen-N16R8-muma-DeepSeek.html) | emulator | Touch | 240×240 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`sp-muma-1in54`](../boards/sp-muma-1in54/board.toml) | ST7789, CST816, ES8311 |
 | [Spotpear ESP32-S3 3.5" LCD TV](https://spotpear.com/wiki/ESP32-S3-3.5-inch-LCD-TV-Display-Deepseek.html) | emulator | Touch | 480×320 | touch | duplex | ESP32‑S3 | 16/8&nbsp;MB | [`spotpear-tv`](../boards/spotpear-tv/board.toml) | ST7796, GT911, ES8311, ES7210, NS4150B |
@@ -179,7 +181,7 @@ quiet or too loud, a weak supply, radio trouble. If you have one of these boards
 | UI | Boards | Made for |
 | --- | --- | --- |
 | Touch | 54 | colour touch screens; lists and buttons under the finger |
-| Round | 24 | round colour screens; lists turn like a dial, by touch, knob or keys |
+| Round | 26 | round colour screens; lists turn like a dial, by touch, knob or keys |
 | Compact | 49 | small colour screens without touch, one to three keys |
 | OLED | 8 | 128×64 black and white screens, one to three keys |
 | E-paper | 5 | e-paper and reflective screens, two keys; few, slow redraws |

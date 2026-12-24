@@ -1,5 +1,5 @@
 diff --git a/crates/core/esp-periph/src/i2c.rs b/crates/core/esp-periph/src/i2c.rs
-index d4da088..58092d7 100644
+index e50d5fa..a72cc60 100644
 --- a/crates/core/esp-periph/src/i2c.rs
 +++ b/crates/core/esp-periph/src/i2c.rs
 @@ -112,7 +112,10 @@ impl I2c {

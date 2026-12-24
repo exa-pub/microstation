@@ -128,11 +128,11 @@ part = "lcd"
 pixels = [320, 240]
 color = "rgb565"
 refresh = "fast"
-# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes)
+# the glass is mounted half a turn from the controller's scan (esp-bsp mirrors both axes); its
+# colours are true without inversion (esp-bsp and xiaozhi send none, ESPHome's S3BOX neither)
 mirror_x = true
 mirror_y = true
 bgr = true
-invert = true
 
 [station.input]
 touch = "touch"

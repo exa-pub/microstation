@@ -24,7 +24,7 @@ psram = "octal"
 bus = [
   { id = "i2c", kind = "i2c", sda = 15, scl = 14 },
   { id = "spi", kind = "spi", sclk = 6, mosi = 7 },
-  { id = "sd_spi", kind = "spi", sclk = 2, mosi = 1, miso = 3 },
+  { id = "sd", kind = "sdmmc", clk = 2, cmd = 1, data = [3, 255, 255, 255] },
   # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
   { id = "i2s", kind = "i2s", mclk = 16, bclk = 9, ws = 45, dout = 8, din = 10 },
 ]
@@ -108,8 +108,7 @@ backlight = "backlight"
 [[wiring.part]]
 id = "sd"
 chip = "sdcard"
-bus = "sd_spi"
-cs = 42
+bus = "sd"
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -124,7 +123,6 @@ console = "usb-serial-jtag"
 [station.bus]
 spi = { port = 2, mhz = 40 }
 i2c = { khz = 400 }
-sd_spi = { port = 3 }
 
 # DCDC1 is the 3.3 V of the SoC and every chip; the battery's ADC, gauge and detection on
 [station.power]
