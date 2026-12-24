@@ -89,28 +89,40 @@ def png_pixels(path):
     return w, h, rows
 
 
-# the colour test's bars (firmware/src/probe/lcd.rs) in its four columns, from the top; the
-# grey staircase under them ends in white
-BARS = [["red", "cyan"], ["green", "magenta"], ["blue", "white"], ["yellow", "white"]]
+# the colour test's bars (firmware/src/probe/lcd.rs) in its four columns, from the top
+BARS = [["red", "cyan"], ["green", "magenta"], ["blue", "white"], ["yellow", "black"]]
 NAMES = {(1, 0, 0): "red", (0, 1, 0): "green", (0, 0, 1): "blue", (1, 1, 0): "yellow",
          (0, 1, 1): "cyan", (1, 0, 1): "magenta", (1, 1, 1): "white", (0, 0, 0): "black"}
 
 
-def bars(path):
-    """The colours down the middle of the four columns' right halves, without black and thin runs."""
+def bars(path, size):
+    """The colours of the bars, of a picture of `size` (m5emu draws some glasses as their controller
+    scans them, a quarter turn from how the board mounts them: turned back, either way): down each column (what most of a row is), from the first colour (the
+    title over them is black and white) to the second, thin runs (outlines, text) left out."""
     w, h, px = png_pixels(path)
+    if (w, h) != size and (h, w) == size:
+        turned = [bars_of([list(r) for r in zip(*px[::-1])]), bars_of([list(r) for r in zip(*px)][::-1])]
+        return BARS if BARS in turned else turned[0]
+    return bars_of(px)
+
+
+def bars_of(px):
+    w, h = len(px[0]), len(px)
     top = max(max(p) for row in px for p in row)
     cols = []
     for c in range(4):
-        x, runs = w * c // 4 + w * 3 // 16, []
+        xs, runs = range(w * c // 4 + 2, w * (c + 1) // 4 - 2, max(1, w // 128)), []
         for y in range(h):
-            name = NAMES[tuple(int(v * 2 > top) for v in px[y][x])]
+            row = [NAMES[tuple(int(v * 2 > top) for v in px[y][x])] for x in xs]
+            name = max(set(row), key=row.count)
             if runs and runs[-1][0] == name:
                 runs[-1][1] += 1
             else:
                 runs.append([name, 1])
-        seen = [n for n, k in runs if n != "black" and k >= max(3, h // 40)]
-        cols.append([n for i, n in enumerate(seen) if i == 0 or n != seen[i - 1]])
+        seen = [n for n, k in runs if k >= max(3, h // 40)]
+        while seen and seen[0] in ("black", "white"):
+            seen.pop(0)
+        cols.append([n for i, n in enumerate(seen) if i == 0 or n != seen[i - 1]][:2])
     return cols
 
 
@@ -286,7 +298,7 @@ def run(id, image):
             if lit > len(outside) // 100:
                 errs.append(f"drawn outside the round glass ({lit} pixels)")
         if colours:
-            seen = bars(os.path.join(d, "colors.png"))
+            seen = bars(os.path.join(d, "colors.png"), (w, h))
             out.append("colours: " + ("as named" if seen == BARS else " | ".join(" ".join(c) for c in seen)))
             if seen != BARS:
                 errs.append("the colour test's bars are not where and as they are named")

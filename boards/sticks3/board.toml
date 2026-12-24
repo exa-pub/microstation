@@ -121,6 +121,7 @@ color = "rgb565"
 refresh = "fast"
 offset = [52, 40]
 invert = true
+bgr = true                                  # (M5GFX; xiaozhi sends RGB)
 
 # KEY1 (the face): next; KEY2 (the side): select; the power key (a click): back. Two clicks
 # of the power key switch the board off.
