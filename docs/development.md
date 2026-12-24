@@ -72,4 +72,6 @@ every usable board, publishes it as the latest release and deploys the WiFi page
 version not above the latest release, a candidate built with other toolchain pins, and a release
 without some board's files. The same on another branch builds that branch and publishes nothing.
 
-To give the newest candidate every board's files now: Actions → Candidate boards → Run workflow.
+To check every board now and give the newest candidate their files: Actions → Daily → Run workflow.
+To check every board for a risky change before it merges: Actions → Boards → Run workflow on its
+branch ([what runs when](decisions/ci-boards.md)).

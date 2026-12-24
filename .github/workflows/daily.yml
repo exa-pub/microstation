@@ -1,0 +1,121 @@
+# Every board, once a day if `main` has a new release candidate since the last run
+# (docs/decisions/ci-boards.md): the release files of the emulator-tested boards (board-files.yml),
+# which are the check of the production images, and every board's bring-up image with the smoke
+# test (boards.yml), both at the candidate's commit. The files go into the candidate that ci.yml
+# published, their manifests into `rc`, then they leave older candidates
+# (docs/decisions/release-channels.md). A board that does not build is left out. A red run opens an
+# issue, or adds to the open one; the next green run closes it. "Run workflow": now, or for the
+# candidate named.
+name: Daily
+
+on:
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+    inputs:
+      rc:
+        description: The release candidate (vX.Y.Z-rc.N); empty = the newest, if it had no run yet
+        required: false
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      # the candidate of the run before: what is new since then
+      since: ${{ steps.pick.outputs.since }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RC: ${{ inputs.rc }}
+        run: |
+          set -euo pipefail
+          picked="$(python3 tools/ci/publish.py pick ${RC:+"$RC"})"
+          read -r version since <<<"$picked"
+          { echo "version=$version"; echo "since=$since"; } >>"$GITHUB_OUTPUT"
+          echo "### ${version:-Nothing to do: the newest candidate had its run}${since:+ (last run: $since)}" >>"$GITHUB_STEP_SUMMARY"
+
+  files:
+    needs: pick
+    if: needs.pick.outputs.version != ''
+    uses: ./.github/workflows/board-files.yml
+    with:
+      ref: refs/tags/${{ needs.pick.outputs.version }}
+      version: ${{ needs.pick.outputs.version }}
+
+  publish:
+    needs: [pick, files]
+    if: ${{ !cancelled() && needs.pick.outputs.version != '' }}
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # release assets
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.pick.outputs.version }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: boards-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Release assets
+        run: |
+          set -euo pipefail
+          python3 tools/ci/publish.py boards "$VERSION" dist
+          python3 tools/ci/publish.py prune
+          python3 tools/ci/publish.py index "$VERSION"
+          gh api rate_limit --jq '"API requests left this hour: \(.resources.core.remaining) of \(.resources.core.limit)"'
+
+  boards:
+    needs: pick
+    if: needs.pick.outputs.version != ''
+    uses: ./.github/workflows/boards.yml
+    with:
+      ref: refs/tags/${{ needs.pick.outputs.version }}
+
+  report:
+    needs: [pick, files, publish, boards]
+    if: ${{ !cancelled() && (needs.pick.result != 'success' || needs.pick.outputs.version != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the run's jobs
+      checks: read # their annotations: what failed, by board
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.pick.outputs.version }}
+          SINCE: ${{ needs.pick.outputs.since }}
+          GREEN: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+        run: python3 tools/ci/publish.py report "$GITHUB_RUN_ID" "$GREEN" "$VERSION" "$SINCE"

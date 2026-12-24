@@ -13,9 +13,9 @@
     holds the manifests of the newest build, candidate or stable, and is never "latest".
   - The choice applies from the next check.
 - **Every candidate has the files of the boards tested on hardware.** The emulator-tested
-  boards' files go into the newest candidate four times a day, or on demand
-  (`candidate-boards.yml`): all boards are about 1 GB and a dozen jobs, and there can be 40
-  candidates a day. Their manifests in `rc` name the newest candidate that has them.
+  boards' files go into the newest candidate once a day, or on demand (`daily.yml`): all boards
+  are about 1 GB and a dozen jobs, and there can be 40 candidates a day. Their manifests in
+  `rc` name the newest candidate that has them.
 - **Only the two newest such candidates keep those files.** Older ones lose them, except a
   package a manifest in `rc` still names; the second is for stations that are downloading.
   Stable releases, tags and the files of the boards tested on hardware are never removed.

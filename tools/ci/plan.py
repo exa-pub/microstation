@@ -6,24 +6,25 @@
     python3 tools/ci/plan.py files          # the build jobs of the other boards' release files (JSON
                                             # matrix), in every stable release and some candidates
     python3 tools/ci/plan.py boards         # every board: id, SoC, images, verified (JSON)
-    python3 tools/ci/plan.py shards --scope changed|all [--smoke] [--save] [--summary FILE]
+    python3 tools/ci/plan.py shards --scope changed|daily|all [--summary FILE]
                                             # the link jobs of a run (JSON matrix)
 
 Release files: every usable board, that is, one that can show the setup's codes. The rule is the
 board lists' (tools/boarddesc), which write the usable ones to web/flash/public/js/board-data.js.
 Tested on hardware: `verified = "hardware"` in `[board]`.
-Scope `changed` (pull requests): the representatives below plus the boards the change touches,
-from `git diff HEAD^1 HEAD` (the merge commit CI checks out):
-- `boards/<id>/`: that board; board features only in firmware/Cargo.toml: those boards;
-- a driver crate the firmware links: the boards with a part it drives (DRIVER_CHIPS), or every
-  board if none names it (shared helpers);
-- `firmware/src/assemble/soc_<soc>.rs`: that SoC's boards;
-- any other input of the firmware build (firmware/, the crates it links, the board generator),
-  the smoke test, the CI itself: every board;
-- anything else (docs, host tools, web pages): the representatives only.
-Scope `all`: every board. Each board links its production image (unless it is
-tested on hardware: the release job builds those) and its bring-up image; `--smoke` runs
-tests/boards.py on each; `--save`: the first shard of each SoC saves the dependency caches.
+Scopes; every bring-up image also gets the smoke test (tests/boards.py):
+- `changed` (pull requests), from `git diff HEAD^1 HEAD` (the merge commit CI checks out): nothing
+  if no input of the images changed, otherwise
+  - the bring-up images of the representatives below;
+  - both images of the boards whose `boards/<id>/` or feature in firmware/Cargo.toml changed;
+  - the bring-up images of the boards with a part that a changed driver crate names (DRIVER_CHIPS);
+  - the production images with the least room (TIGHTEST).
+  A driver of more than MANY boards, or an edit of more than MANY boards, counts as shared code:
+  the representatives stand for them;
+- `daily`: every board's bring-up image. The release files are the production images (`files`);
+- `all` ("Run workflow"): both images of every board.
+Production images never include the boards tested on hardware: ci.yml builds those for every
+version and pull request.
 """
 import json, math, os, re, subprocess, sys, tomllib
 
@@ -33,6 +34,9 @@ REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3"
                    "magiclick-2p5", "touch-lcd-1in85c", "sensecap-watcher", "bread-s3-lcd", "t-circle-s3-v11",
                    "yunliao-s3", "bread-s3-oled64", "cores3", "lcd-ev-board", "atk-s3-box",
                    "p4-func-ev-v16"]
+# production images: the least room in each size of OTA slot (3.6 MB, 4 MB), and one RISC-V link
+TIGHTEST = ["amoled-1in43c", "amoled-2in16", "p4-func-ev-v16"]
+MANY = 40
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
 # (tools/boarddesc: dcs_table, touch_driver, line_host)
 DRIVER_CHIPS = {
@@ -125,91 +129,67 @@ def git(*args):
 
 
 def board_features(text):
-    t = tomllib.loads(text)
-    feats = t.get("features", {})
-    rest = dict(t, features={k: v for k, v in feats.items() if not k.startswith("board-")})
-    return rest, {k[len("board-"):]: v for k, v in feats.items() if k.startswith("board-")}
+    return {k[len("board-"):]: v for k, v in tomllib.loads(text)["features"].items() if k.startswith("board-")}
 
 
 def touched(boards):
-    """-> {board: reason}, from the change of the checked-out merge commit."""
-    every = {id: None for id in boards}
-    if len(git("rev-list", "--parents", "-n", "1", "HEAD").split()) != 3:
-        return {id: "not a merge commit: every board" for id in boards}
+    """What the checked-out merge commit changes: (an input of the images?, {board: reason} for the
+    boards changed themselves, the same for the users of changed drivers)."""
     changed = git("diff", "--name-only", "HEAD^1", "HEAD").split()
     deps = firmware_deps()
-    out = {}
-
-    def add(ids, reason):
-        for id in ids:
-            out.setdefault(id, reason)
-
-    def of_soc(soc):
-        return [id for id, b in boards.items() if b["soc"] == soc]
-
+    relevant, own, users = False, {}, {}
     for f in changed:
         parts = f.split("/")
         if f.endswith(".md"):
             continue
+        dep = next((d for d in deps if f.startswith(d + "/")), None)
         if parts[0] == "boards" and len(parts) > 2:
-            add([parts[1]] if parts[1] in boards else [], f"boards/{parts[1]}/")
+            if parts[1] in boards:
+                own.setdefault(parts[1], f"boards/{parts[1]}/")
         elif f == "firmware/Cargo.toml":
-            old = git("show", "HEAD^1:firmware/Cargo.toml")
-            new = git("show", "HEAD:firmware/Cargo.toml")
-            (o_rest, o_b), (n_rest, n_b) = board_features(old), board_features(new)
-            if o_rest == n_rest:
-                add([id for id in set(o_b) | set(n_b) if o_b.get(id) != n_b.get(id) and id in boards],
-                    "its feature in firmware/Cargo.toml")
-            else:
-                add(every, f)
-        elif m := re.fullmatch(r"firmware/src/assemble/soc_(\w+)\.rs", f):
-            add(of_soc(m.group(1)), f)
-        elif parts[0] == "firmware" or parts[:2] in (["tools", "ci"], [".github", "workflows"]) \
-                or f == "tests/boards.py":
-            add(every, f)
-        else:
-            dep = next((d for d in deps if f.startswith(d + "/")), None)
-            if dep is None or re.match(r"(tests|benches|examples)/", f[len(dep) + 1:]):
-                continue
-            if dep.startswith("drivers/"):
-                chips = set(DRIVER_CHIPS.get(os.path.basename(dep), [os.path.basename(dep)]))
-                users = [id for id, b in boards.items() if b["chips"] & chips]
-                add(users or every, f"{dep}/")
-            else:
-                add(every, f"{dep}/")
-    return out
+            old, new = (board_features(git("show", f"{rev}:{f}")) for rev in ("HEAD^1", "HEAD"))
+            for id in boards:
+                if old.get(id) != new.get(id):
+                    own.setdefault(id, f"its feature in {f}")
+        elif parts[0] in ("firmware", ".github") or parts[:2] == ["tools", "ci"] or f == "tests/boards.py":
+            pass
+        elif dep is None or re.match(r"(tests|benches|examples)/", f[len(dep) + 1:]):
+            continue
+        elif dep.startswith("drivers/"):
+            chips = set(DRIVER_CHIPS.get(os.path.basename(dep), [os.path.basename(dep)]))
+            ids = [id for id, b in boards.items() if b["chips"] & chips]
+            if len(ids) <= MANY:
+                users.update(dict.fromkeys(ids, f"{dep}/"))
+        relevant = True
+    return relevant, own if len(own) <= MANY else {}, users
 
 
-def shards(boards, scope, smoke, save):
-    if scope == "all":
-        why = {id: "every board" for id in boards}
-    elif scope == "changed":
-        why = touched(boards)
-        for id in REPRESENTATIVES:
-            if id in boards:
-                why.setdefault(id, "representative")
+def shards(boards, scope):
+    if scope == "changed":
+        relevant, own, users = touched(boards)
+        why = {**{id: "representative" for id in REPRESENTATIVES}, **users, **own} if relevant else {}
+        room = {id: "least room" for id in TIGHTEST} if relevant else {}
+        prod = {**room, **own}
     else:
-        why = {}
-    # (link count per board: production unless the release job builds it, and bring-up)
-    links = {id: 1 + (not boards[id]["release"]) for id in why}
-    per = max(LINKS_PER_SHARD, math.ceil(sum(links.values()) / MAX_SHARDS))
+        why = {id: "every board" for id in boards}
+        prod = why if scope == "all" else {}
+    prod = {id: w for id, w in prod.items() if not boards[id]["release"]}
+    per = max(LINKS_PER_SHARD, math.ceil((len(why) + len(prod)) / MAX_SHARDS))
     matrix = []
-    for soc in sorted({boards[id]["soc"] for id in why}):
-        ids = sorted(id for id in why if boards[id]["soc"] == soc)
-        n = math.ceil(sum(links[id] for id in ids) / per)
+    for soc in sorted({boards[id]["soc"] for id in {**why, **prod}}):
+        p, b = ([id for id in sorted(ids) if boards[id]["soc"] == soc] for ids in (prod, why))
+        n = math.ceil((len(p) + len(b)) / per)
         for k in range(n):
-            mine = ids[k::n]
             matrix.append({
                 "name": f"{soc} {k + 1}/{n}",
                 "soc": soc,
-                "prod": " ".join(id for id in mine if links[id] == 2),
-                "bringup": " ".join(mine),
-                "smoke": " ".join(mine) if smoke else "",
-                "save": save and k == 0,
+                "prod": " ".join(p[k::n]),
+                "bringup": " ".join(b[k::n]),
+                "save": scope == "daily" and k == 0,
             })
-    summary = [f"### Boards: {len(why)} of {len(boards)} ({scope}), {len(matrix)} shards", "",
-               "| Board | SoC | Why |", "| --- | --- | --- |"]
-    summary += [f"| {id} | {boards[id]['soc']} | {why[id]} |" for id in sorted(why)]
+    summary = [f"### {len(why)} bring-up and {len(prod)} production images ({scope}), {len(matrix)} shards", "",
+               "| Board | SoC | Bring-up | Production |", "| --- | --- | --- | --- |"]
+    summary += [f"| {id} | {boards[id]['soc']} | {why.get(id, '')} | {prod.get(id, '')} |" for id in sorted({**why, **prod})]
     return matrix, "\n".join(summary) + "\n"
 
 
@@ -224,9 +204,9 @@ def main():
         print(json.dumps({id: {k: v for k, v in b.items() if k != "chips"} for id, b in boards.items()}, indent=1))
     elif args[:1] == ["shards"] and "--scope" in args:
         scope = args[args.index("--scope") + 1]
-        if scope not in ("changed", "all", "none"):
-            sys.exit("plan.py: --scope changed, all or none")
-        matrix, summary = shards(boards, scope, "--smoke" in args, "--save" in args)
+        if scope not in ("changed", "daily", "all"):
+            sys.exit("plan.py: --scope changed, daily or all")
+        matrix, summary = shards(boards, scope)
         if "--summary" in args:
             with open(args[args.index("--summary") + 1], "a") as f:
                 f.write(summary)
