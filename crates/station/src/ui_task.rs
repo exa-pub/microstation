@@ -22,6 +22,11 @@ use crate::dim::{self, Level, Scene};
 #[cfg(feature = "bringup")]
 pub static BRINGUP_QUIET: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
+/// Bring-up (`colors`, `lcd` on the console): the UI task calls the display driver once, with
+/// nothing to draw, for the request the driver holds.
+#[cfg(feature = "bringup")]
+pub static BRINGUP_FLUSH: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 use crate::platform::{BoardCaps, Display, Input, InputEvent};
 use crate::strip::StripKind;
 use crate::{AudioState, Shared, UiMsg};
@@ -125,6 +130,10 @@ pub async fn ui_task<F: Frontend, D: Display, I: Input>(
                     t1.elapsed().as_micros()
                 );
             }
+        }
+        #[cfg(feature = "bringup")]
+        if BRINGUP_FLUSH.swap(false, core::sync::atomic::Ordering::Relaxed) {
+            display.flush(&[]).await;
         }
         if ui.route() != route {
             route = ui.route();

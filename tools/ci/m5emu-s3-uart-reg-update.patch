@@ -29,7 +29,7 @@ index bbe1b75..042483f 100644
          }
      }
 diff --git a/crates/soc/esp32/src/periph.rs b/crates/soc/esp32/src/periph.rs
-index 1d2ad97..14361f2 100644
+index 084723b..304bc80 100644
 --- a/crates/soc/esp32/src/periph.rs
 +++ b/crates/soc/esp32/src/periph.rs
 @@ -393,7 +393,7 @@ impl Device for Efuse {

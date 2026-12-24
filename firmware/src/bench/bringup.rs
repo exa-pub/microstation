@@ -1428,9 +1428,9 @@ pub async fn exec(line: &str) -> bool {
     true
 }
 
-/// Make the UI task render (and so call the display driver): a touch in the status bar.
+/// Make the UI task call the display driver: a touch in the status bar wakes it.
 async fn poke_ui() {
-    let before = assemble::FLUSH_COUNT.load(Relaxed);
+    station::ui_task::BRINGUP_FLUSH.store(true, Relaxed);
     for phase in [TouchPhase::Down, TouchPhase::Up] {
         EVENTS
             .send((
@@ -1446,11 +1446,7 @@ async fn poke_ui() {
     }
     Timer::after(Duration::from_millis(200)).await;
     if lcd::REQ.load(Relaxed) != 0 {
-        log::info!(
-            "bringup: the panel request waits for the UI's next repaint (flushes {} -> {})",
-            before,
-            assemble::FLUSH_COUNT.load(Relaxed)
-        );
+        log::info!("bringup: the panel request waits for the UI task");
     }
 }
 

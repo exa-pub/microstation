@@ -191,8 +191,7 @@ def run(id, image):
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
     panel = screen.get("backlight") == "panel"
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
-    # the colour test picture (its request waits for the UI's next repaint: a key's press where
-    # there is no touch)
+    # the colour test picture
     colours = screen.get("color") == "rgb565"
     press = None
     if steps or turn or levels or colours:
@@ -203,8 +202,7 @@ def run(id, image):
                     "stdout": f"{name}.out", "stderr": f"{name}.err"}
         # (in the order they fork from the trunk: at their first action, or their end)
         if colours:
-            branches.insert(2, branch("colors", sorted([f"{KEY_AT - 0.1:.1f} {ser} colors"] + ([] if touch else steps),
-                                                       key=lambda s: float(s.split()[0]))))
+            branches.insert(2, branch("colors", [f"{KEY_AT} {ser} colors"]))
         for name, script in reversed(levels):
             branches.insert(2, branch(name, script))
         if turn:

@@ -5,7 +5,7 @@
 #
 #   tools/ci/m5emu.sh DIR       # -> DIR/m5emu (sources in DIR/src)
 set -eu
-COMMIT=6ab9070a7ab62d7c2864e57269a18ef8e0141dbb76674fa22989c87ef5f10c97
+COMMIT=2792faf6d170ce067c318145555f80f47eb2514c9a3194eec950ac41b0a56c3d
 [ $# -eq 1 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 DIR=$(mkdir -p "$1" && cd "$1" && pwd)

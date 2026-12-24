@@ -1,8 +1,8 @@
 diff --git a/crates/soc/esp32p4/src/periph.rs b/crates/soc/esp32p4/src/periph.rs
-index 3bce566..9d15899 100644
+index 302e36d..f887227 100644
 --- a/crates/soc/esp32p4/src/periph.rs
 +++ b/crates/soc/esp32p4/src/periph.rs
-@@ -518,6 +518,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
+@@ -515,6 +515,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
      0xc4 "I2C0" (i2c) => [src::I2C0];
      0xc5 "I2C1" (i2c1) => [src::I2C0 + 1];
      0x122 "LP_I2C" (lp_i2c) => [src::LP_I2C];
@@ -11,7 +11,7 @@ index 3bce566..9d15899 100644
      0x127 "LP_ADC" (lp_adc) => [];
      0x12a "LP_GPIO" (lp_gpio) => [];
      0x12b "LP_IOMUX" (lp_iomux) => [];
-@@ -568,7 +570,7 @@ impl DeviceSet for Peripherals {
+@@ -565,7 +567,7 @@ impl DeviceSet for Peripherals {
      fn misc_mut(&mut self) -> &mut Misc { &mut self.misc }
      fn pre_access(&mut self, block: u32, off: u32, write: bool) {
          if block == 0xe0 && !write && matches!(off, 0x3c | 0x40) { self.show_signals(); }                   // GPIO_IN, IN1

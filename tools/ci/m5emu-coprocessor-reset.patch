@@ -72,10 +72,10 @@ index 95328bf..e63dc15 100644
      }
  }
 diff --git a/crates/core/esp-soc/src/soc.rs b/crates/core/esp-soc/src/soc.rs
-index c410f31..0e7679a 100644
+index f2316b0..55d8d56 100644
 --- a/crates/core/esp-soc/src/soc.rs
 +++ b/crates/core/esp-soc/src/soc.rs
-@@ -171,6 +171,9 @@ pub trait SocBus: Bus {
+@@ -175,6 +175,9 @@ pub trait SocBus: Bus {
      /// Release a host drive so the chip can resolve its pad pulls again.
      fn gpio_release_input(&mut self, _pin: u8) {}
      fn gpio_set_input(&mut self, pin: u8, level: bool);

@@ -1,0 +1,58 @@
+diff --git a/crates/soc/esp32p4/src/bus.rs b/crates/soc/esp32p4/src/bus.rs
+index 34de883..14c8a49 100644
+--- a/crates/soc/esp32p4/src/bus.rs
++++ b/crates/soc/esp32p4/src/bus.rs
+@@ -83,6 +83,9 @@ pub struct SocBus {
+     pub(crate) i2s_loop: esp_soc::audio::I2sLoop,
+     /// when the board's parts last caught up
+     board_at: u64,
++    /// the output enables the board was last told: a pad that starts driving low changes no level
++    /// but holds a strap (a GT911's INT against the board's pull-up)
++    reported_enable: u64,
+     /// the software TLB and write versions of the memories (`emu_core::pagemap`): whatever changes
+     /// an MMU or a buffer's size must call `mmu_changed` or `memory_resized`
+     pages: PageMap,
+@@ -136,7 +139,7 @@ impl SocBus {
+             flash: vec![0xff; flash_size], psram: vec![0; psram_size],
+             flash_mmu: vec![0; MMU_ENTRIES], psram_mmu: vec![0; MMU_ENTRIES], flash_mmu_index: 0, psram_mmu_index: 0,
+             periph: Peripherals::new(mac, rev), board: Box::new(esp_soc::NoBoard), core: 0,
+-            cycles: 0, last_fault: None, irq_dirty: true, lines_stale: true, gpio_events: None, debug: Default::default(), pc_hist: None, rev, coproc: None, coproc_next_ns: 0, coproc_board_enable: true, board_edges: false, pwm: esp_soc::board::PwmPins::new(crate::periph::P4Gpio::PINS, crate::periph::CPU_HZ), board_at: 0,
++            cycles: 0, last_fault: None, irq_dirty: true, lines_stale: true, gpio_events: None, debug: Default::default(), pc_hist: None, rev, coproc: None, coproc_next_ns: 0, coproc_board_enable: true, board_edges: false, pwm: esp_soc::board::PwmPins::new(crate::periph::P4Gpio::PINS, crate::periph::CPU_HZ), board_at: 0, reported_enable: 0,
+             pages: PageMap::new(&[0; 7]), dtime: Default::default(), cpu_clock: esp_soc::cpu_clock::CpuClock::new(crate::periph::CPU_HZ), i2s_loop: Default::default(),
+         }.with_pages()
+     }
+@@ -399,7 +402,7 @@ impl SocBus {
+                 if self.periph.aes.dma_pending { self.aes_dma_step(); }
+                 if self.periph.dsi.out.is_some() { self.send_dsi(); }
+                 if self.periph.dma2d.pending() || self.periph.ppa.pending() { self.run_dma2d(); }
+-                if !self.periph.gpio.changes.is_empty() { self.deliver_gpio_output(); }
++                if !self.periph.gpio.changes.is_empty() || self.reported_enable != self.periph.gpio.enable { self.deliver_gpio_output(); }
+                 self.spi2_step();
+             }
+         }
+@@ -423,6 +426,7 @@ impl SocBus {
+ 
+     fn deliver_gpio_output(&mut self) {
+         let g = &mut self.periph.gpio;
++        self.reported_enable = g.enable;
+         if let Some(ev) = &mut self.gpio_events { for &(pin, level) in &g.changes { ev.push((self.cycles, pin, level)); } }
+         self.pwm.speaker.gpio(self.cycles, &g.changes);
+         self.board.gpio_output_at(self.cycles, &g.changes, g.enable, g.out);
+@@ -622,7 +626,7 @@ impl SocBus {
+             self.irq_dirty |= esp_soc::gpio::deliver_board_inputs(&mut *self.board, &mut self.periph.gpio, &mut self.gpio_events, self.cycles);
+             self.follow_board_enable();
+         }
+-        if !self.periph.gpio.changes.is_empty() { self.deliver_gpio_output(); }
++        if !self.periph.gpio.changes.is_empty() || self.reported_enable != self.periph.gpio.enable { self.deliver_gpio_output(); }
+         self.spi2_step();
+     }
+ 
+@@ -631,7 +635,7 @@ impl SocBus {
+     fn spi2_step(&mut self) {
+         if self.periph.spi2.dma_tx_pending.is_some() { self.spi2_dma_tx(); }
+         if !self.periph.spi2.has_pending_transfer() { return; }
+-        if !self.periph.gpio.changes.is_empty() { self.deliver_gpio_output(); }
++        if !self.periph.gpio.changes.is_empty() || self.reported_enable != self.periph.gpio.enable { self.deliver_gpio_output(); }
+         let Some(transfer) = self.periph.spi2.take_transfer() else { return };
+         let rx = if self.board.uses_spi_pins() {
+             let pins = self.spi2_pins();
