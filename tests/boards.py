@@ -96,9 +96,10 @@ NAMES = {(1, 0, 0): "red", (0, 1, 0): "green", (0, 0, 1): "blue", (1, 1, 0): "ye
 
 
 def bars(path, size):
-    """The colours of the bars, of a picture of `size` (m5emu draws some glasses as their controller
-    scans them, a quarter turn from how the board mounts them: turned back, either way): down each column (what most of a row is), from the first colour (the
-    title over them is black and white) to the second, thin runs (outlines, text) left out."""
+    """The colours of the bars, of a picture of `size`: down each column (what most of a row is),
+    from the first colour (the title over them is black and white) to the second, thin runs
+    (outlines, text) left out. (m5emu draws some glasses as their controller scans them, a
+    quarter turn from how the board mounts them: turned back, either way.)"""
     w, h, px = png_pixels(path)
     if (w, h) != size and (h, w) == size:
         turned = [bars_of([list(r) for r in zip(*px[::-1])]), bars_of([list(r) for r in zip(*px)][::-1])]
@@ -114,7 +115,7 @@ def bars_of(px):
         xs, runs = range(w * c // 4 + 2, w * (c + 1) // 4 - 2, max(1, w // 128)), []
         for y in range(h):
             row = [NAMES[tuple(int(v * 2 > top) for v in px[y][x])] for x in xs]
-            name = max(set(row), key=row.count)
+            name = max(sorted(set(row)), key=row.count)
             if runs and runs[-1][0] == name:
                 runs[-1][1] += 1
             else:
