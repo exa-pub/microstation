@@ -75,6 +75,9 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
                 b.station.id, first.station.id
             ));
         }
+        if b.ladder_pad().is_some() && b.battery_pad().is_some() {
+            return Err(format!("{}: a ladder and a battery on one ADC: `shared::adc_pad` gives it to one", b.station.id));
+        }
         if b.soc_lines().len() > MAX_LINES {
             return Err(format!("{}: more than {MAX_LINES} lines on SoC pins", b.station.id));
         }
@@ -83,12 +86,18 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
     let _ = writeln!(o, "/// The microphone's.\npub const MIC_RATE: u32 = {};", mic(first).unwrap_or(16_000));
     let widest = boards.iter().map(|b| b.screen.pixels[0]).max().unwrap_or(0);
     let _ = writeln!(o, "/// The widest screen.\npub const W_MAX: usize = {widest};");
-    // the pads of resistor ladders, by their types (esp-hal's ADC takes no erased pin)
-    let mut pads: Vec<u8> = boards.iter().filter_map(|b| b.ladder_pad()).collect();
+    let bits = boards
+        .iter()
+        .filter(|b| matches!(b.part[&b.screen.part].chip.as_str(), "ssd1306" | "sh1106"))
+        .map(|b| usize::from(b.screen.pixels[0]).div_ceil(8) * usize::from(b.screen.pixels[1]))
+        .max();
+    let _ = writeln!(o, "/// The largest OLED's picture, bytes.\npub const OLED_BITS: usize = {};", bits.unwrap_or(0));
+    // the ADC pads (resistor ladders, batteries), by their types: esp-hal's ADC takes no erased pin
+    let mut pads: Vec<u8> = boards.iter().flat_map(|b| [b.ladder_pad(), b.battery_pad().map(|p| p.0)]).flatten().collect();
     pads.sort_unstable();
     pads.dedup();
-    let arms: String = pads.iter().map(|n| format!("$with!($pad, {n}, GPIO{n}); ")).collect();
-    let _ = writeln!(o, "/// `$with!(pad, n, GPIOn)` for every pad a resistor ladder is on.\n#[allow(unused_macros)]\nmacro_rules! ladder_pads {{\n    ($with:ident, $pad:expr) => {{ {arms}}};\n}}\n#[allow(unused_imports)]\npub(crate) use ladder_pads;");
+    let arms: String = pads.iter().map(|n| format!("$with!({n}, GPIO{n}); ")).collect();
+    let _ = writeln!(o, "/// `$with!(n, GPIOn)` for every ADC pad a board uses.\n#[allow(unused_macros)]\nmacro_rules! adc_pads {{\n    ($with:ident) => {{ {arms}}};\n}}\n#[allow(unused_imports)]\npub(crate) use adc_pads;");
     let _ = writeln!(o, "\n/// The image's boards.\npub static BOARDS: [Desc; {}] = [", boards.len());
     for b in boards {
         let _ = writeln!(o, "{},", b.desc(true)?);

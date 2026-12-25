@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::{
-    chip_kind, dcs_table, i2c_amp, line_host, rail, rgb_chip, Bus, Key, Line, Part, PowerStep, Board,
+    chip_kind, dcs_table, i2c_amp, line_host, rail, rgb_chip, Battery, Bus, Key, Line, Part, PowerStep, Board,
     SetupLine,
 };
 
@@ -212,6 +212,18 @@ impl Board {
                 s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
                 if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
                 s.invert, part.reset.is_none()
+            ));
+        }
+        if let c @ ("ssd1306" | "sh1106") = part.chip.as_str() {
+            let [mut gw, mut gh] = s.pixels;
+            if s.swap_xy {
+                (gw, gh) = (gh, gw);
+            }
+            return Ok(format!(
+                "Screen::Oled(Oled {{ addr: {:#04x}, panel: ssd1306::Panel {{ chip: ssd1306::Chip::{}, width: {gw}, height: {gh}, x_offset: {}, mirror_x: {}, mirror_y: {}, swap_xy: {}, contrast: {}, invert: {} }} }})",
+                part.addr.ok_or("screen: the OLED's address")?,
+                rail(c),
+                s.offset[0], s.mirror_x, s.mirror_y, s.swap_xy, s.contrast, s.invert
             ));
         }
         if kind == "dsi" {
@@ -439,16 +451,7 @@ impl Board {
                 let _ = write!(roles, "{role}: {}, ", self.line_desc(name)?);
             }
         }
-        let i2c = |b: Option<&String>| match b.map(|b| &self.bus[b]) {
-            None => format!("I2cWires {{ port: 0, sda: {NO_PIN}, scl: {NO_PIN}, khz: 0 }}"),
-            Some(b) => format!(
-                "I2cWires {{ port: {}, sda: {}, scl: {}, khz: {} }}",
-                b.port.unwrap_or(0),
-                pin(b, "sda"),
-                pin(b, "scl"),
-                b.khz.unwrap_or(400)
-            ),
-        };
+        let i2c = |b: Option<&String>| self.i2c_wires(b);
         let i2s = |b: Option<&String>| {
             let b = b.map(|b| &self.bus[b]);
             let p = |n| b.map_or(NO_PIN, |b| pin(b, n));
@@ -464,9 +467,10 @@ impl Board {
         let keys: Vec<String> = (0..3)
             .map(|i| self.input.keys.get(i).and_then(|k| k.pin).unwrap_or(NO_PIN).to_string())
             .collect();
+        let (battery, divider) = self.battery_pad().unwrap_or((NO_PIN, 1));
         let [a, b] = self.input.knob.as_ref().map_or([NO_PIN; 2], |(_, p)| *p);
         Ok(format!(
-            "Wires {{ psram_octal: {}, uart_rx: {}, lines: &[{}], {roles}i2c: {}, i2caux: {}, light: {light}, keys: [{}], knob: [{a}, {b}], ladder: {}, screen: {}, audio: {}, mic: {} }}",
+            "Wires {{ psram_octal: {}, uart_rx: {}, lines: &[{}], {roles}i2c: {}, i2caux: {}, light: {light}, keys: [{}], knob: [{a}, {b}], ladder: {}, battery: {battery}, battery_divider: {divider}, screen: {}, audio: {}, mic: {} }}",
             self.chip.psram.as_deref() == Some("octal"),
             self.console.uart.as_ref().map_or(NO_PIN, |b| pin(&self.bus[b], "rx")),
             lines.join(", "),
@@ -478,6 +482,27 @@ impl Board {
             i2s(self.audio_bus()),
             i2s(mic_bus),
         ))
+    }
+
+    fn i2c_wires(&self, bus: Option<&String>) -> String {
+        match bus.map(|b| &self.bus[b]) {
+            None => format!("I2cWires {{ port: 0, sda: {NO_PIN}, scl: {NO_PIN}, khz: 0 }}"),
+            Some(b) => format!(
+                "I2cWires {{ port: {}, sda: {}, scl: {}, khz: {} }}",
+                b.port.unwrap_or(0),
+                pin(b, "sda"),
+                pin(b, "scl"),
+                b.khz.unwrap_or(400)
+            ),
+        }
+    }
+
+    /// The battery's ADC pad and its divider, where no PMIC measures it.
+    pub(crate) fn battery_pad(&self) -> Option<(u8, u32)> {
+        match self.power.battery {
+            Some(Battery::Adc { adc, divider }) => Some((adc, divider)),
+            _ => None,
+        }
     }
 
     /// A role's line, as `LineAt`.
@@ -506,6 +531,11 @@ impl Board {
                 bus.port.unwrap_or(0),
                 pin(bus, "sclk"),
                 pin(bus, "mosi")
+            ),
+            "i2c" => format!(
+                "ScreenWires::I2c {{ own: {}, bus: {} }}",
+                self.oled_bus().is_some(),
+                self.i2c_wires(part.bus.as_ref())
             ),
             "i80" => format!("ScreenWires::I80 {{ wr: {}, data: [{}], cs: {cs}, dc: {dc} }}", pin(bus, "wr"), data(8)),
             "rgb" => {

@@ -114,12 +114,47 @@ pub fn i2s(port: u8) -> AnyI2s<'static> {
     }
 }
 
+#[allow(dead_code)] // (an image of OLEDs only)
 pub fn spi(port: u8) -> AnySpi<'static> {
     use esp_hal::peripherals::{SPI2, SPI3};
     match port {
         2 => unsafe { SPI2::steal() }.into(),
         _ => unsafe { SPI3::steal() }.into(),
     }
+}
+
+/// Reads an ADC pad: its millivolts.
+#[allow(dead_code)]
+pub type AdcRead = alloc::boxed::Box<dyn FnMut() -> Option<u16>>;
+
+/// ADC1's pad `n` at 11 dB, calibrated; `None`: no board of the image has one there. A closure,
+/// as the pin is part of esp-hal's types. (A board has one such pad: the ladder's or the
+/// battery's, checked by `boarddesc`.)
+#[allow(dead_code)]
+pub fn adc_pad(n: u8) -> Option<AdcRead> {
+    #[allow(unused_macros)]
+    macro_rules! on {
+        ($n:literal, $gpio:ident) => {
+            if n == $n {
+                use esp_hal::{
+                    analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation},
+                    peripherals::{self, ADC1},
+                };
+                // SAFETY: the pad and the ADC are this reader's alone
+                let (adc, pin) = unsafe { (ADC1::steal(), peripherals::$gpio::steal()) };
+                let mut cfg = AdcConfig::new();
+                let mut pin = cfg
+                    .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(pin, Attenuation::_11dB);
+                let mut adc = Adc::new(adc, cfg);
+                return Some(alloc::boxed::Box::new(move || {
+                    nb::block!(adc.read_oneshot(&mut pin)).ok()
+                }));
+            }
+        };
+    }
+    super::desc::adc_pads!(on);
+    let _ = n;
+    None
 }
 
 // DMA channels by role, the same on every board.

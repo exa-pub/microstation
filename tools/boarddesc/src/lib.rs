@@ -1740,17 +1740,6 @@ impl Board {
         let [pw, ph] = s.pixels;
         let _ = writeln!(w, "pub const W: usize = {pw};\npub const H: usize = {ph};");
         let part = &self.part[&s.part];
-        if let c @ ("ssd1306" | "sh1106") = part.chip.as_str() {
-            let (gw, gh) = if s.swap_xy {
-                (s.pixels[1], s.pixels[0])
-            } else {
-                (s.pixels[0], s.pixels[1])
-            };
-            let chip = if c == "sh1106" { "Sh1106" } else { "Ssd1306" };
-            let addr = part.addr.ok_or("screen: the OLED's address")?;
-            let _ = writeln!(w, "/// The OLED: its controller, the glass, its set-up.\npub const OLED_ADDR: u8 = {addr:#04x};\npub const OLED: ssd1306::Panel = ssd1306::Panel {{ chip: ssd1306::Chip::{chip}, width: {gw}, height: {gh}, x_offset: {}, mirror_x: {}, mirror_y: {}, swap_xy: {}, contrast: {}, invert: {} }};\npub const OLED_SETUP: [u8; ssd1306::sequence_len(ssd1306::Chip::{chip})] = ssd1306::sequence(&OLED);",
-                s.offset[0], s.mirror_x, s.mirror_y, s.swap_xy, s.contrast, s.invert);
-        }
         if let Some(ctor) = epd_spec(&part.chip) {
             let [gw, gh] = s.pixels.map(|v| v * s.scale);
             let _ = writeln!(w, "/// The e-paper: its glass, the picture's turn on it, the controller's configuration (and the crash screen's: plain 1-bit).\npub const EPD_ROTATION: ssd16xx::Rotation = ssd16xx::Rotation::R{};\npub const EPD_GLASS: ssd16xx::Glass = ssd16xx::Glass::of_logical({gw}, {gh}, EPD_ROTATION);", s.rotation);

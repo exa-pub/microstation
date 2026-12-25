@@ -7,6 +7,8 @@ use station::platform::{Display, Rect};
 use super::dcs;
 #[cfg(board_display = "rgb")]
 use super::rgb;
+#[cfg(board_display = "ssd1306")]
+use super::oled;
 use super::{I2cBus, desc, desc::board, table::Screen};
 use crate::fb::FrameBuf;
 
@@ -15,6 +17,8 @@ pub enum Panel {
     Dcs(dcs::Lcd),
     #[cfg(board_display = "rgb")]
     Rgb(rgb::Lcd),
+    #[cfg(board_display = "ssd1306")]
+    Oled(oled::Oled),
 }
 
 /// Transfers lost (`display_dcs`), copies not finished in time (`display_rgb`).
@@ -31,7 +35,7 @@ pub use rgb::LCD_BOUNCE_CYCLES;
 /// future, and a box this large would be in PSRAM.)
 pub(super) async fn init(
     #[allow(unused)] bus: &'static I2cBus,
-    dma: desc::ScreenDma,
+    #[allow(unused)] dma: desc::ScreenDma,
     #[allow(unused)] copy: desc::ScreenCopyDma,
 ) -> Panel {
     match &board().screen {
@@ -39,6 +43,20 @@ pub(super) async fn init(
         Screen::Dcs(_) => Panel::Dcs(dcs::init(dma).await),
         #[cfg(board_display = "rgb")]
         Screen::Rgb(r) => Panel::Rgb(rgb::start(r, bus, dma, copy).await),
+        #[cfg(board_display = "ssd1306")]
+        Screen::Oled(_) => Panel::Oled(oled::init(oled_bus(bus)).await),
+    }
+}
+
+/// The OLED's I2C bus: the board's, or one it has to itself.
+#[cfg(board_display = "ssd1306")]
+#[allow(irrefutable_let_patterns)] // (an image of OLEDs only)
+fn oled_bus(board: &'static I2cBus) -> super::I2cDev {
+    use embassy_sync::mutex::Mutex;
+    if let super::table::ScreenWires::I2c { own: true, bus } = desc::screen_wires() {
+        super::I2cDev(crate::mk_static!(I2cBus, Mutex::new(super::i2c_bus(bus))))
+    } else {
+        super::I2cDev(board)
     }
 }
 
@@ -52,6 +70,8 @@ pub fn crash_screen(title: &str, text: &str) {
         Screen::Dcs(_) => dcs::crash_screen(title, text),
         #[cfg(board_display = "rgb")]
         Screen::Rgb(_) => rgb::crash_screen(title, text),
+        #[cfg(board_display = "ssd1306")]
+        Screen::Oled(_) => oled::crash_screen(title, text),
     }
 }
 
@@ -63,6 +83,8 @@ impl Panel {
             Panel::Dcs(p) => p.renew_frame(),
             #[cfg(board_display = "rgb")]
             Panel::Rgb(p) => p.renew_frame(),
+            #[cfg(board_display = "ssd1306")]
+            Panel::Oled(p) => p.renew_frame(),
         }
     }
 }
@@ -76,6 +98,8 @@ impl Display for Panel {
             Panel::Dcs(p) => p.frame(),
             #[cfg(board_display = "rgb")]
             Panel::Rgb(p) => p.frame(),
+            #[cfg(board_display = "ssd1306")]
+            Panel::Oled(p) => p.frame(),
         }
     }
 
@@ -85,6 +109,8 @@ impl Display for Panel {
             Panel::Dcs(p) => p.flush(dirty).await,
             #[cfg(board_display = "rgb")]
             Panel::Rgb(p) => p.flush(dirty).await,
+            #[cfg(board_display = "ssd1306")]
+            Panel::Oled(p) => p.flush(dirty).await,
         }
     }
 }
