@@ -169,7 +169,7 @@ def rc(version, dist):
 def index(version):
     """The Worker of web/flash reads this file: GitHub's own list is megabytes and rate limited. Of
     a release, what the installer can write: `images` (their boards), or the full images of single
-    boards (v0.6.0-rc.11 and before)."""
+    boards (v0.5.0 and older, the first candidates of v0.6.0)."""
     images = {r["tag_name"]: r["images"] for r in json.loads(fetch(f"{DOWNLOAD}/rc/releases.json") or b"[]") if "images" in r}
     for _ in range(6):  # (GitHub's list may trail)
         listed = releases()

@@ -27,7 +27,7 @@ export const CHECKSUMS = 'checksums.txt';
 // others, and the bootloader with the partition table for its flash size.
 const packageName = (image, version) => `${image}-${version}.gbfw`;
 const bootName = (image, version, flashMb) => `${image}-${version}-boot-${flashMb}mb.bin`;
-// Releases up to v0.6.0-rc.11 have an image per board, merged.
+// v0.5.0 and older, and the first candidates of v0.6.0, have an image per board, merged.
 const fullImageName = (boardId, version) => `${boardId}-${version}-full.bin`;
 
 /**

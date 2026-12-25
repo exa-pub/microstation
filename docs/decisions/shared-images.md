@@ -32,8 +32,7 @@
 - **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
   esp-hal's erased pins; the DMA channels are fixed by role (the ESP32's with their ports).
 - **8 MB boards have `partitions-8mb-v2.csv`:** slots of 3.75 MB, 192 kB for files. Its `kv` lies
-  where `partitions-8mb.csv`, theirs up to v0.6.0-rc.11, has files: coming from there an install
-  starts fresh, and the installer erases the whole flash. The e-paper keeps `partitions-8mb.csv`: an
+  where `partitions-8mb.csv`, theirs in v0.5.0, has files: coming from there an install starts fresh, and the installer erases the whole flash. The e-paper keeps `partitions-8mb.csv`: an
   update over the air cannot change it.
 - **An image leaves 32 KiB free in its boards' smallest slot,** or it does not build.
 - **One image for all ESP32-P4 boards,** rectangular and round: 3.56 MB of their 6 MB

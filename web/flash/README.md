@@ -15,9 +15,9 @@ releases and their assets from GitHub for it, on the same origin.
   partition table for its flash size, its id, the application of the update package. All between
   them is erased first, so the id's sector and the slot choice too. Installing again for another
   board corrects a wrong choice.
-- Releases up to v0.6.0-rc.11 have a merged image per board (`*-full.bin`). They stay on offer for
-  every board: the page only fetches another file for them, and until v0.6.0 they are the stable
-  ones. It says that most boards get no updates from there.
+- v0.5.0 and older, and the first candidates of v0.6.0, have a merged image per board
+  (`*-full.bin`). They stay on offer for every board: the page only fetches another file for them,
+  and until v0.6.0 they are the stable ones. It says that most boards get no updates from there.
 - The Worker passes through `checksums.txt` and those files of the known boards and images, of
   version tags only; the page checks them against `checksums.txt` before writing.
 - A chip does not say which board it is on. The page proposes a board only if one tested on
