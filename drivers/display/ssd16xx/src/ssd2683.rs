@@ -72,15 +72,15 @@ pub const fn temperature_code(celsius: i8) -> u8 {
 /// pixel in the top two bits. A full refresh sends `old` = 0.
 #[inline]
 pub const fn codes(old: u8, new: u8) -> [u8; 2] {
-    let mut v = 0u16;
-    let mut k = 0;
-    while k < 8 {
-        let o = (old >> (7 - k)) & 1;
-        let n = (new >> (7 - k)) & 1;
-        v |= ((o << 1 | n) as u16) << (14 - 2 * k);
-        k += 1;
-    }
-    v.to_be_bytes()
+    // (four pixels, a bit apart)
+    const SPREAD: [u8; 16] = [
+        0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15, 0x40, 0x41, 0x44, 0x45, 0x50, 0x51, 0x54,
+        0x55,
+    ];
+    [
+        SPREAD[(old >> 4) as usize] << 1 | SPREAD[(new >> 4) as usize],
+        SPREAD[(old & 15) as usize] << 1 | SPREAD[(new & 15) as usize],
+    ]
 }
 
 /// Bytes of 1-bit pixels a strip of rows can hold (the codes take twice as many).
@@ -235,8 +235,8 @@ where
         let mut out = [0u8; 2 * ROW_MAX];
         for y in w.y0..=w.y1 {
             fill(y, &mut old[..rb], &mut new[..rb]);
-            for i in 0..rb {
-                out[2 * i..2 * i + 2].copy_from_slice(&codes(old[i], new[i]));
+            for (i, (&o, &n)) in old[..rb].iter().zip(&new[..rb]).enumerate() {
+                [out[2 * i], out[2 * i + 1]] = codes(o, n);
             }
             self.data(&out[..2 * rb]).await?;
         }

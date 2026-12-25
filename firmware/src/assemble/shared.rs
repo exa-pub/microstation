@@ -63,12 +63,14 @@ pub fn choose(flash: &mut impl ReadNorFlash) -> Result<(), Unknown> {
         Ok(()) => fwupdate::read_board(&record),
         Err(_) => None,
     };
-    let b = match id {
-        Some(id) => BOARDS
+    let b = match (&id, WITHOUT_ID) {
+        (Some(id), _) => BOARDS
             .iter()
             .find(|b| b.caps.id == id.as_str())
-            .ok_or(Unknown::NotHere(id))?,
-        None => &BOARDS[WITHOUT_ID.ok_or(Unknown::NoId)?],
+            .ok_or(Unknown::NotHere(*id))?,
+        // (released before there were ids: the one board of the image with this flash)
+        (None, Some((i, bytes))) if bytes.is_none_or(|n| n == flash.capacity()) => &BOARDS[i],
+        _ => return Err(Unknown::NoId),
     };
     if !fits(b) {
         return Err(id.map_or(Unknown::NoId, Unknown::WrongChip));
@@ -221,8 +223,10 @@ pub type AudioPeriph = AnyI2s<'static>;
 #[cfg(not(board_soc = "esp32"))]
 pub type AudioDma = esp_hal::peripherals::DMA_CH0<'static>;
 #[cfg(not(board_soc = "esp32"))]
+#[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicPeriph = AnyI2s<'static>;
 #[cfg(not(board_soc = "esp32"))]
+#[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicDma = esp_hal::peripherals::DMA_CH1<'static>;
 #[cfg(board_soc = "esp32s3")]
 pub type ScreenDma = esp_hal::peripherals::DMA_CH2<'static>;
@@ -307,6 +311,8 @@ pub type VibrationLine = AnyLine;
 pub type LedLine = AnyLine;
 #[allow(dead_code)]
 pub type LatchLine = AnyLine;
+#[allow(dead_code)] // (an e-paper's)
+pub type ScreenSupplyLine = AnyLine;
 
 /// The SoC's power lines, each at its first level.
 macro_rules! power_lines {

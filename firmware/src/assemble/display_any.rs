@@ -11,6 +11,10 @@ use super::dsi;
 use super::oled;
 #[cfg(board_display = "dcs-qspi")]
 use super::qspi;
+#[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+use super::epd;
+#[cfg(board_display = "st7305")]
+use super::rlcd;
 #[cfg(board_display = "rgb")]
 use super::rgb;
 use super::{I2cBus, desc, desc::board, table::Screen};
@@ -25,6 +29,10 @@ pub enum Panel {
     Oled(oled::Oled),
     #[cfg(board_display = "dcs-qspi")]
     Qspi(qspi::Lcd),
+    #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+    Epd(epd::Epd),
+    #[cfg(board_display = "st7305")]
+    Rlcd(rlcd::Rlcd),
     #[cfg(board_display = "dsi")]
     Dsi(dsi::Lcd),
 }
@@ -49,6 +57,8 @@ pub(super) async fn init(
     #[cfg(board_soc = "esp32s3")]
     #[allow(unused)]
     copy: desc::ScreenCopyDma,
+    #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+    supply: desc::ScreenSupplyLine,
     #[cfg(board_display = "dsi")] host: (dsi::Host, dsi::Vdma),
 ) -> Panel {
     match &board().screen {
@@ -60,6 +70,16 @@ pub(super) async fn init(
         Screen::Oled(_) => Panel::Oled(oled::init(oled_bus(bus)).await),
         #[cfg(board_display = "dcs-qspi")]
         Screen::Qspi(_) => Panel::Qspi(qspi::init(dma).await),
+        #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+        Screen::Epd(_) => {
+            let (port, [sclk, mosi, cs, dc, rst, busy]) = epd::wires().unwrap();
+            Panel::Epd(epd::init(desc::spi(port), sclk, mosi, cs, dc, rst, busy, supply).await)
+        }
+        #[cfg(board_display = "st7305")]
+        Screen::Rlcd(_) => {
+            let (port, [sclk, mosi, cs, dc, rst]) = rlcd::wires().unwrap();
+            Panel::Rlcd(rlcd::init(desc::spi(port), sclk, mosi, cs, dc, rst).await)
+        }
         #[cfg(board_display = "dsi")]
         Screen::Dsi(_) => Panel::Dsi(dsi::init(host.0, host.1).await),
     }
@@ -91,6 +111,10 @@ pub fn crash_screen(title: &str, text: &str) {
         Screen::Oled(_) => oled::crash_screen(title, text),
         #[cfg(board_display = "dcs-qspi")]
         Screen::Qspi(_) => qspi::crash_screen(title, text),
+        #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+        Screen::Epd(_) => epd::crash_screen(title, text),
+        #[cfg(board_display = "st7305")]
+        Screen::Rlcd(_) => rlcd::crash_screen(title, text),
         #[cfg(board_display = "dsi")]
         Screen::Dsi(_) => dsi::crash_screen(title, text),
     }
@@ -108,6 +132,10 @@ impl Panel {
             Panel::Oled(p) => p.renew_frame(),
             #[cfg(board_display = "dcs-qspi")]
             Panel::Qspi(p) => p.renew_frame(),
+            #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+            Panel::Epd(p) => p.renew_frame(),
+            #[cfg(board_display = "st7305")]
+            Panel::Rlcd(p) => p.renew_frame(),
             #[cfg(board_display = "dsi")]
             Panel::Dsi(p) => p.renew_frame(),
         }
@@ -141,6 +169,10 @@ impl Display for Panel {
             Panel::Oled(p) => p.frame(),
             #[cfg(board_display = "dcs-qspi")]
             Panel::Qspi(p) => p.frame(),
+            #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+            Panel::Epd(p) => p.frame(),
+            #[cfg(board_display = "st7305")]
+            Panel::Rlcd(p) => p.frame(),
             #[cfg(board_display = "dsi")]
             Panel::Dsi(p) => p.frame(),
         }
@@ -156,8 +188,21 @@ impl Display for Panel {
             Panel::Oled(p) => p.flush(dirty).await,
             #[cfg(board_display = "dcs-qspi")]
             Panel::Qspi(p) => p.flush(dirty).await,
+            #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+            Panel::Epd(p) => p.flush(dirty).await,
+            #[cfg(board_display = "st7305")]
+            Panel::Rlcd(p) => p.flush(dirty).await,
             #[cfg(board_display = "dsi")]
             Panel::Dsi(p) => p.flush(dirty).await,
+        }
+    }
+
+    fn prefer_full(&mut self) {
+        match self {
+            #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+            Panel::Epd(p) => p.prefer_full(),
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
     }
 }

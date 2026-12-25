@@ -838,10 +838,9 @@ fn the_mono_glasses_take_the_e_paper_profile() {
     }
     // the picture, turned and scaled onto the glass
     let fw = board("maza-ai-s3").firmware().unwrap();
-    assert!(fw.contains("Rotation::R270") && fw.contains("Spec::ssd1608(EPD_GLASS)"), "{fw}");
+    assert!(fw.contains("Spec::ssd1608(ssd16xx::Glass::of_logical(296, 128, ssd16xx::Rotation::R270))"), "{fw}");
     let fw = board("epaper-3in97").firmware().unwrap();
-    assert!(fw.contains("Glass::of_logical(800, 480, EPD_ROTATION)"), "{fw}");
-    assert!(board("epaper-3in97").cfgs().unwrap().contains(&("board_screen_scale", "2".into())));
+    assert!(fw.contains("Glass::of_logical(800, 480, ssd16xx::Rotation::R0)") && fw.contains("scale: 2"), "{fw}");
     assert!(board("epaper-1in54-v2").cfgs().unwrap().contains(&("board_screen_supply", "gpio".into())));
     // rotation and scale are an e-paper's only
     let t = text("kevin-box-1").replace("pixels = [128, 64]", "pixels = [128, 64]\nscale = 2");
@@ -904,6 +903,16 @@ fn an_image_holds_the_boards_of_its_chip_and_ui() {
     }
     let fw = image::firmware(&compact).unwrap();
     assert!(fw.contains(&format!("BOARDS: [Desc; {}]", compact.len())));
+    // a flash without an id belongs to the board released before there were ids, by its size
+    assert!(fw.contains("WITHOUT_ID: Option<(usize, Option<usize>)> = None;"));
+    let paper = Image::parse("s3-epaper").unwrap().boards(&all);
+    let i = paper.iter().position(|b| b.station.id == "epaper-1in54-v2").unwrap();
+    let old = image::firmware(&paper).unwrap();
+    assert!(old.contains(&format!("WITHOUT_ID: Option<(usize, Option<usize>)> = Some(({i}, Some(8388608)));")), "{old}");
+    let small = Board::parse(&text("zectrix-note4").replace("flash_mb = 16", "flash_mb = 8")).unwrap();
+    let mut two = paper.clone();
+    two.push(&small);
+    assert!(image::firmware(&two).unwrap_err().contains("nothing tells the two apart"));
     // pins and peripherals as numbers: an MCLK-less codec on the second I2C bus's board
     assert!(fw.contains("i2c: I2cWires { port: 0, sda: 38, scl: 39, khz: 400 }, i2caux: I2cWires { port: 1, sda: 45, scl: 0, khz: 400 }"), "{fw}");
 }
@@ -915,10 +924,9 @@ fn an_esp32_image_takes_the_core2_without_an_id() {
     let of = |all: &[(String, Board)], name: &str| image::firmware(&Image::parse(name).unwrap().boards(all));
     let fw = of(&all, "esp32-touch-rect").unwrap();
     // (in the order of the ids: core2-v10, core2-v11, core2-v13)
-    assert!(fw.contains("BOARDS: [Desc; 3]") && fw.contains("WITHOUT_ID: Option<usize> = Some(2);"), "{fw}");
+    assert!(fw.contains("BOARDS: [Desc; 3]") && fw.contains("WITHOUT_ID: Option<(usize, Option<usize>)> = Some((2, None));"), "{fw}");
     // the PDM microphone's clock is the speaker's word select
     assert!(fw.contains("audio: I2sWires { port: 1, mclk: 255, bclk: 12, ws: 0, dout: 2, din: 255 }, mic: I2sWires { port: 0, mclk: 255, bclk: 255, ws: 0, dout: 255, din: 34 }"), "{fw}");
-    assert!(of(&all, "s3-compact").unwrap().contains("WITHOUT_ID: Option<usize> = None;"));
     // one board of an image at most
     all.iter_mut().find(|(id, _)| id == "core2-v10").unwrap().1.station.without_id = true;
     assert!(of(&all, "esp32-touch-rect").unwrap_err().contains("a second board without an id"));

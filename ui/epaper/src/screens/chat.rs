@@ -15,7 +15,7 @@ use uikit::text::{self, Align, Colors, Para};
 use uimodel::{BotActivity, ChatRow, Listing, Rect, RowKind};
 
 use crate::kit::{self, Hint, Right, INK, M, PAPER};
-use crate::{Glass, Paper};
+use crate::Paper;
 
 /// Space between two messages.
 const GAP: i32 = 8;
@@ -106,13 +106,14 @@ struct Layout<'a> {
     starts: Vec<usize>,
 }
 
-fn layout<G: Glass>(p: &Paper<G>) -> Option<Layout<'_>> {
+fn layout(p: &Paper) -> Option<Layout<'_>> {
+    let g = p.glass;
     let d = &p.data;
     let chat = &d.chat;
     if chat.rows.is_empty() {
         return None;
     }
-    let width = G::W - 2 * M;
+    let width = g.w - 2 * M;
     let bot_name = match &d.bots {
         Some(Listing::Items(b)) => b.iter().find(|b| b.id == chat.bot).map(|b| b.name.as_str()),
         _ => None,
@@ -125,8 +126,8 @@ fn layout<G: Glass>(p: &Paper<G>) -> Option<Layout<'_>> {
         Some(BotActivity::Typing) => Some((Icon::More, "Typing…")),
         _ => None,
     };
-    let bottom = G::HINT.y - 2 - if activity.is_some() { 20 } else { 0 };
-    let area = Rect::new(M, G::CONTENT.y + 3, width, bottom - G::CONTENT.y - 3);
+    let bottom = g.hint().y - 2 - if activity.is_some() { 20 } else { 0 };
+    let area = Rect::new(M, g.content().y + 3, width, bottom - g.content().y - 3);
     // Lay out the whole window: blocks, and the atoms pages are cut between. A row whose
     // lines are known from the last time is not laid out again.
     let mut laid = p.laid.borrow_mut();
@@ -243,13 +244,13 @@ fn layout<G: Glass>(p: &Paper<G>) -> Option<Layout<'_>> {
 }
 
 /// How many pages the chat has now (1 while it loads).
-pub(crate) fn pages<G: Glass>(p: &Paper<G>) -> usize {
+pub(crate) fn pages(p: &Paper) -> usize {
     layout(p).map_or(1, |l| l.starts.len())
 }
 
 /// What `page` starts with: the row and how far into it, to find it again after the chat
 /// changed.
-pub(crate) fn anchor<G: Glass>(p: &Paper<G>, page: usize) -> Option<(u32, i32)> {
+pub(crate) fn anchor(p: &Paper, page: usize) -> Option<(u32, i32)> {
     let l = layout(p)?;
     let a = l.atoms[l.starts[page.min(l.starts.len() - 1)]];
     let b = &l.blocks[a.block];
@@ -258,7 +259,7 @@ pub(crate) fn anchor<G: Glass>(p: &Paper<G>, page: usize) -> Option<(u32, i32)> 
 
 /// The page that shows what [`anchor`] gave (the nearest line at or above it), if the row
 /// is still there.
-pub(crate) fn page_of<G: Glass>(p: &Paper<G>, (id, off): (u32, i32)) -> Option<usize> {
+pub(crate) fn page_of(p: &Paper, (id, off): (u32, i32)) -> Option<usize> {
     let l = layout(p)?;
     let i = l
         .atoms
@@ -268,10 +269,11 @@ pub(crate) fn page_of<G: Glass>(p: &Paper<G>, (id, off): (u32, i32)) -> Option<u
 }
 
 /// The chat being read; `page` 0 is the newest.
-pub fn chat<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, page: usize) {
+pub fn chat(c: &mut Canvas<'_>, p: &Paper, page: usize) {
+    let g = p.glass;
     let d = &p.data;
     let chat = &d.chat;
-    let width = G::W - 2 * M;
+    let width = g.w - 2 * M;
     let Some(Layout {
         name,
         blocks,
@@ -281,9 +283,10 @@ pub fn chat<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, page: usize) {
         starts,
     }) = layout(p)
     else {
-        kit::status_bar::<G>(c, d, &chat.title, Right::Time);
+        kit::status_bar(g, c, d, &chat.title, Right::Time);
         if chat.failed.is_some() {
-            kit::dialog::<G>(
+            kit::dialog(
+                g,
                 c,
                 "Could not load the chat",
                 "No connection.",
@@ -291,10 +294,10 @@ pub fn chat<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, page: usize) {
                 &["Retry"],
                 0,
             );
-            kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double("Retry"));
+            kit::hint_bar(g, c, d, Hint::Double("Back"), Hint::Double("Retry"));
         } else {
-            kit::state::<G>(c, G::CONTENT, Some(Icon::Sync), "Loading…", "");
-            kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::None);
+            kit::state(g, c, g.content(), Some(Icon::Sync), "Loading…", "");
+            kit::hint_bar(g, c, d, Hint::Double("Back"), Hint::None);
         }
         return;
     };
@@ -313,8 +316,8 @@ pub fn chat<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, page: usize) {
     } else {
         chat.title.clone()
     };
-    kit::status_bar::<G>(c, d, &title, Right::Page(pages - 1 - page, pages));
-    let clip = Rect::new(0, area.y, G::W, (bottom_doc - top).min(area.h));
+    kit::status_bar(g, c, d, &title, Right::Page(pages - 1 - page, pages));
+    let clip = Rect::new(0, area.y, g.w, (bottom_doc - top).min(area.h));
     let old = c.push_clip(clip);
     for b in &blocks {
         if b.y + b.h <= top || b.y >= bottom_doc {
@@ -338,11 +341,11 @@ pub fn chat<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, page: usize) {
     }
     c.set_clip(old);
     if let Some((ic, s)) = activity {
-        let y = G::HINT.y - 21;
+        let y = g.hint().y - 21;
         icons::icon(c, M, y + 1, 16, ic, INK, PAPER);
         kit::line(c, Rect::new(M + 22, y, 140, 18), s, &SMALL, Align::Left);
     }
-    kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double("Call"));
+    kit::hint_bar(g, c, d, Hint::Double("Back"), Hint::Double("Call"));
 }
 
 /// A file or a call as a one-line framed card.

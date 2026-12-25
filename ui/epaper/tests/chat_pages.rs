@@ -11,11 +11,11 @@ use uikit::*;
 use uimodel::*;
 use ui_epaper::gesture::{BOOT, PWR};
 use ui_epaper::kit::{INK, M, PAPER};
-use ui_epaper::{Glass, Square};
+use ui_epaper::Glass;
 
-const CONTENT: uimodel::Rect = Square::CONTENT;
-const HINT: uimodel::Rect = Square::HINT;
-const W: i32 = Square::W;
+const CONTENT: uimodel::Rect = Glass::SQUARE.content();
+const HINT: uimodel::Rect = Glass::SQUARE.hint();
+const W: i32 = Glass::SQUARE.w;
 use ui_epaper::{Paper, Screen};
 
 const TITLE: &str = "Грок";

@@ -102,12 +102,6 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
             return Err(format!("{}: more than {MAX_LINES} lines on SoC pins", b.station.id));
         }
     }
-    let mut without_id = boards.iter().enumerate().filter(|(_, b)| b.station.without_id);
-    let default = without_id.next().map(|(i, _)| i);
-    if let Some((_, b)) = without_id.next() {
-        return Err(format!("{}: a second board without an id on the flash in the same image", b.station.id));
-    }
-    let _ = writeln!(o, "\n/// The board (of `BOARDS`) whose stations have no id on the flash.\npub const WITHOUT_ID: Option<usize> = {default:?};");
     let _ = writeln!(o, "\n/// The audio engine's one rate (Hz).\npub const CODEC_RATE: u32 = {};", rate(first).unwrap_or(24_000));
     let _ = writeln!(o, "/// The microphone's.\npub const MIC_RATE: u32 = {};", mic(first).unwrap_or(16_000));
     let widest = boards.iter().map(|b| b.screen.pixels[0]).max().unwrap_or(0);
@@ -124,6 +118,25 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
     pads.dedup();
     let arms: String = pads.iter().map(|n| format!("$with!({n}, GPIO{n}); ")).collect();
     let _ = writeln!(o, "/// `$with!(n, GPIOn)` for every ADC pad a board uses.\n#[allow(unused_macros)]\nmacro_rules! adc_pads {{\n    ($with:ident) => {{ {arms}}};\n}}\n#[allow(unused_imports)]\npub(crate) use adc_pads;");
+    // The board of a flash without an id. Another board of the image could have lost its id: the
+    // flash's size tells them apart, or both boards' power chips, which the firmware asks.
+    let old = boards.iter().position(|b| b.station.without_id);
+    let mut size = None;
+    if let Some(i) = old {
+        let own = boards[i];
+        for b in boards.iter().filter(|b| b.station.id != own.station.id) {
+            if b.station.without_id {
+                return Err(format!("{}: a second board without an id on the flash in the same image", b.station.id));
+            }
+            if b.chip.flash_mb != own.chip.flash_mb {
+                size = Some(own.chip.flash_mb << 20);
+            } else if b.power.pmic.is_none() || own.power.pmic.is_none() {
+                return Err(format!("{}: a flash without an id is {}'s, and nothing tells the two apart", b.station.id, own.station.id));
+            }
+        }
+    }
+    let old = old.map(|i| (i, size));
+    let _ = writeln!(o, "/// The board (of `BOARDS`) whose stations have no id on the flash, and the flash's bytes where\n/// other boards of the image have another size.\npub const WITHOUT_ID: Option<(usize, Option<usize>)> = {old:?};");
     let _ = writeln!(o, "\n/// The image's boards.\npub static BOARDS: [Desc; {}] = [", boards.len());
     for b in boards {
         let _ = writeln!(o, "{},", b.desc(true)?);

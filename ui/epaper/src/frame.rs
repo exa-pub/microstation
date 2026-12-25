@@ -16,7 +16,7 @@ use uikit::canvas::Surface;
 use uikit::Color;
 use uimodel::{AppOwner, AppSurface, Dirty, Rect};
 
-use crate::{Glass, Paper, Screen};
+use crate::{Paper, Screen};
 
 /// The picture, one bit a pixel (1 = ink), rows of `w` pixels.
 struct Bits {
@@ -34,16 +34,42 @@ impl Bits {
         }
     }
 
-    fn get(&self, i: usize) -> bool {
-        self.bits[i / 8] & (1 << (i % 8)) != 0
+    // (whole pages go through these two in one step beside the audio: by the byte, as most of a
+    // page is plain)
+
+    /// Pixels `from..to` (not empty): ink or paper.
+    fn put(&mut self, from: usize, to: usize, ink: bool) {
+        let fill = if ink { 0xFF } else { 0 };
+        let (a, b) = (from / 8, to / 8);
+        // (the first byte's bits from `from` on, the last one's before `to`)
+        let (head, tail) = (0xFFu8 << (from % 8), !(0xFFu8 << (to % 8)));
+        let mut set = |at: usize, mask: u8| {
+            let v = &mut self.bits[at];
+            *v = *v & !mask | fill & mask;
+        };
+        if a == b {
+            return set(a, head & tail);
+        }
+        set(a, head);
+        if tail != 0 {
+            set(b, tail);
+        }
+        self.bits[a + 1..b].fill(fill);
     }
 
-    fn set(&mut self, i: usize, ink: bool) {
-        if ink {
-            self.bits[i / 8] |= 1 << (i % 8);
-        } else {
-            self.bits[i / 8] &= !(1 << (i % 8));
+    /// Where the run of one colour that starts at pixel `from` ends, at most `to`; is it ink.
+    fn run_from(&self, from: usize, to: usize) -> (usize, bool) {
+        let ink = self.bits[from / 8] & (1 << (from % 8)) != 0;
+        let same = if ink { 0xFF } else { 0 };
+        let mut i = from;
+        while i < to {
+            let other = (self.bits[i / 8] ^ same) >> (i % 8);
+            if other != 0 {
+                return ((i + other.trailing_zeros() as usize).min(to), ink);
+            }
+            i = (i / 8 + 1) * 8;
         }
+        (to, ink)
     }
 
     fn span(&mut self, x: i32, y: i32, w: i32, ink: bool) {
@@ -51,8 +77,9 @@ impl Bits {
             return;
         }
         let (x0, x1) = (x.max(0), (x + w).min(self.w));
-        for x in x0..x1 {
-            self.set((y * self.w + x) as usize, ink);
+        if x0 < x1 {
+            let row = y * self.w;
+            self.put((row + x0) as usize, (row + x1) as usize, ink);
         }
     }
 }
@@ -100,7 +127,7 @@ pub(crate) struct Frame {
     generation: u32,
 }
 
-impl<G: Glass> Paper<G> {
+impl Paper {
     /// Something may have changed on the glass since the last [`Paper::frame`].
     pub fn needs_render(&self) -> bool {
         self.f.dirty || self.f.shown.is_none()
@@ -109,10 +136,11 @@ impl<G: Glass> Paper<G> {
     /// Draw what changed into the board's framebuffer (the glass's size); the rectangle to
     /// flush, or none when the picture is what it was.
     pub fn frame<D: DrawTarget<Color = Rgb565>>(&mut self, fb: &mut D) -> Dirty {
-        let bounds = Rect::new(0, 0, G::W, G::H);
+        let g = self.glass;
+        let bounds = Rect::new(0, 0, g.w, g.h);
         let mut dirty = Dirty::new(bounds);
         self.f.dirty = false;
-        let mut bits = Bits::new(G::W, G::H);
+        let mut bits = Bits::new(g.w, g.h);
         self.draw(&mut bits);
         let app = self.app_area();
         let app_moved = app != self.f.app;
@@ -123,7 +151,7 @@ impl<G: Glass> Paper<G> {
         // What changed (the whole picture where the app's area moved: what the app left there
         // is in the framebuffer, not in the last picture).
         let changed = match &self.f.shown {
-            Some(old) if !app_moved => changed_box(old, &bits.bits, G::W, G::H),
+            Some(old) if !app_moved => changed_box(old, &bits.bits, g.w, g.h),
             _ => Some(bounds),
         };
         let Some(r) = changed else {
@@ -192,18 +220,16 @@ fn blit<D: DrawTarget<Color = Rgb565>>(fb: &mut D, bits: &Bits, r: Rect, app: Op
             spans = [(r.x, r.right().min(a.x)), (r.x.max(a.right()), r.right())];
         }
         for (x0, x1) in spans {
-            if x1 <= x0 {
-                continue;
+            let row = y * bits.w;
+            let mut x = x0;
+            while x < x1 {
+                let (end, ink) = bits.run_from((row + x) as usize, (row + x1) as usize);
+                let end = end as i32 - row;
+                let run = Rectangle::new(Point::new(x, y), Size::new((end - x) as u32, 1));
+                let color = if ink { Rgb565::BLACK } else { Rgb565::WHITE };
+                let _ = fb.fill_solid(&run, color);
+                x = end;
             }
-            let area = Rectangle::new(Point::new(x0, y), Size::new((x1 - x0) as u32, 1));
-            let px = (x0..x1).map(|x| {
-                if bits.get((y * bits.w + x) as usize) {
-                    Rgb565::BLACK
-                } else {
-                    Rgb565::WHITE
-                }
-            });
-            let _ = fb.fill_contiguous(&area, px);
         }
     }
 }

@@ -156,12 +156,24 @@ mod display;
 #[cfg(all(board_display = "dcs-qspi", shared))]
 #[path = "display_qspi.rs"]
 mod qspi;
-#[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+#[cfg(any(
+    board_display = "ssd16xx",
+    board_display = "ssd2683",
+    board_display = "st7305"
+))]
+mod panel_bus;
+#[cfg(all(any(board_display = "ssd16xx", board_display = "ssd2683"), not(shared)))]
 #[path = "display_epd.rs"]
 mod display;
-#[cfg(board_display = "st7305")]
+#[cfg(all(any(board_display = "ssd16xx", board_display = "ssd2683"), shared))]
+#[path = "display_epd.rs"]
+mod epd;
+#[cfg(all(board_display = "st7305", not(shared)))]
 #[path = "display_st7305.rs"]
 mod display;
+#[cfg(all(board_display = "st7305", shared))]
+#[path = "display_st7305.rs"]
+mod rlcd;
 #[cfg(all(board_display = "ssd1306", not(shared)))]
 #[path = "display_ssd1306.rs"]
 mod display;
@@ -209,7 +221,7 @@ pub use rtc::Rtc;
 #[cfg(all(ui_profile = "touch-rect", not(all(shared, ui_profile = "round"))))]
 pub type Frontend = ui_touch_rect::Ui;
 #[cfg(ui_profile = "epaper")]
-pub type Frontend = ui_epaper::Paper<ui_epaper::Size<{ W as i32 }, { H as i32 }>>;
+pub type Frontend = ui_epaper::Paper;
 #[cfg(ui_profile = "compact")]
 pub type Frontend = ui_compact::Compact;
 #[cfg(all(ui_profile = "round", not(all(shared, ui_profile = "touch-rect"))))]
@@ -445,6 +457,8 @@ pub async fn init() -> Board {
         p.DMA_CH3,
         #[cfg(board_display = "dsi")]
         (p.MIPI_DSI, p.VDMA_CH0),
+        #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+        desc::role_line!(lines, screen_supply),
     )
     .await;
     #[cfg(all(
@@ -544,7 +558,10 @@ pub async fn init() -> Board {
         desc::pin!(p, screen_cs),
     )
     .await;
-    #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+    #[cfg(all(
+        any(board_display = "ssd16xx", board_display = "ssd2683"),
+        not(shared)
+    ))]
     let display = display::init(
         desc::periph!(p, screen),
         desc::pin!(p, screen_sclk),
@@ -556,7 +573,7 @@ pub async fn init() -> Board {
         desc::role_line!(lines, screen_supply),
     )
     .await;
-    #[cfg(board_display = "st7305")]
+    #[cfg(all(board_display = "st7305", not(shared)))]
     let display = display::init(
         desc::periph!(p, screen),
         desc::pin!(p, screen_sclk),
@@ -802,14 +819,18 @@ pub async fn init() -> Board {
         .with_rx(desc::pin(board().wires.uart_rx))
         .into_async();
     #[cfg(all(shared, board_soc = "esp32s3"))]
-    let console = if uart_console() {
-        let rx = esp_hal::uart::UartRx::new(p.UART0, esp_hal::uart::Config::default())
-            .unwrap()
-            .with_rx(desc::pin(board().wires.uart_rx));
-        ConsoleRx::Uart(rx.into_async())
-    } else {
-        let usb = esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(p.USB_DEVICE);
-        ConsoleRx::Usb(usb.into_async().split().0)
+    let console = match uart_console() {
+        #[cfg(board_console = "uart")]
+        true => {
+            let rx = esp_hal::uart::UartRx::new(p.UART0, esp_hal::uart::Config::default())
+                .unwrap()
+                .with_rx(desc::pin(board().wires.uart_rx));
+            ConsoleRx::Uart(rx.into_async())
+        }
+        _ => {
+            let usb = esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(p.USB_DEVICE);
+            ConsoleRx::Usb(usb.into_async().split().0)
+        }
     };
     #[cfg(all(board_console = "uart", not(shared)))]
     let console =

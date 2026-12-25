@@ -22,14 +22,15 @@ pub use settings::UTC_OFFSETS;
 /// The password page's QR code for `url`, as the page shows it: for
 /// [`uimodel::SonicModel::Invite`], encoded where it does not hold up the UI's task (the code
 /// the Core2's layout asks for can come out a version larger, 2 px here).
-pub fn sonic_qr<G: Glass>(url: &str) -> Option<uikit::qr::Qr> {
-    uikit::qr::Qr::encode(url, setup::sonic_qr_px::<G>())
+pub fn sonic_qr(g: Glass, url: &str) -> Option<uikit::qr::Qr> {
+    uikit::qr::Qr::encode(url, setup::sonic_qr_px(g))
 }
 
 
 /// Draw the frame.
-pub fn draw<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
-    kit::clear::<G>(c);
+pub fn draw(c: &mut Canvas<'_>, p: &Paper) {
+    let g = p.glass;
+    kit::clear(g, c);
     // The backend's dialogs are modal: the permission prompt wins over the updater's question.
     if p.data.permission.is_some() || p.data.update_ask.is_some() {
         backend_dialog(c, p);
@@ -62,31 +63,34 @@ pub fn draw<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
 }
 
 /// The rectangle an app draws itself.
-pub fn app_area<G: Glass>(p: &Paper<G>) -> Option<Rect> {
+pub fn app_area(p: &Paper) -> Option<Rect> {
+    let g = p.glass;
     match p.screen {
         Screen::App => match &p.data.app {
-            Some(a) if a.fullscreen => Some(Rect::new(0, 0, G::W, G::H)),
-            Some(_) => Some(G::APP_WINDOW),
+            Some(a) if a.fullscreen => Some(Rect::new(0, 0, g.w, g.h)),
+            Some(_) => Some(g.content()),
             None => None,
         },
-        Screen::Home { .. } if p.data.home.app.is_some() => Some(G::HOME_STRIP),
+        Screen::Home { .. } if p.data.home.app.is_some() => Some(g.home_strip()),
         _ => None,
     }
 }
 
 /// A foreground app: status bar and the app's area, or the whole glass. The app draws its
 /// area itself; the keys are its clicks, the BOOT hold leaves.
-fn app<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
+fn app(c: &mut Canvas<'_>, p: &Paper) {
+    let g = p.glass;
     let Some(a) = &p.data.app else { return };
     if a.fullscreen {
         return;
     }
-    kit::status_bar::<G>(c, &p.data, &a.name, Right::Time);
-    kit::hint_bar::<G>(c, &p.data, Hint::Hold("Home"), Hint::None);
+    kit::status_bar(g, c, &p.data, &a.name, Right::Time);
+    kit::hint_bar(g, c, &p.data, Hint::Hold("Home"), Hint::None);
 }
 
 /// Permission prompt or the updater's question, with the dialog's subject in the status bar.
-fn backend_dialog<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
+fn backend_dialog(c: &mut Canvas<'_>, p: &Paper) {
+    let g = p.glass;
     let d = &p.data;
     let f = p.dialog_focus;
     if let Some(req) = &d.permission {
@@ -97,21 +101,22 @@ fn backend_dialog<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
             PermissionKind::Screen => "See the screen?",
             PermissionKind::Audio => "Use the microphone?",
         };
-        kit::status_bar::<G>(c, d, title, Right::Icons);
-        let top = kit::options::<G>(c, &["Deny", "Allow once", "Always allow"], f);
+        kit::status_bar(g, c, d, title, Right::Icons);
+        let top = kit::options(g, c, &["Deny", "Allow once", "Always allow"], f);
         // The command in a framed box, as it will run.
-        let bx = Rect::new(M, G::CONTENT.y + 5, G::W - 2 * M, top - G::CONTENT.y - 10);
+        let bx = Rect::new(M, g.content().y + 5, g.w - 2 * M, top - g.content().y - 10);
         c.round_frame(bx, 4, 1, INK, PAPER);
         kit::para(c, bx.inset_xy(6, 4), &req.detail, &MONO, 4, Align::Left);
-        kit::hint_bar::<G>(c, d, Hint::Double("Deny"), Hint::Double("Choose"));
+        kit::hint_bar(g, c, d, Hint::Double("Deny"), Hint::Double("Choose"));
         return;
     }
     let Some(q) = &d.update_ask else { return };
-    kit::status_bar::<G>(c, d, "Update", Right::Time);
+    kit::status_bar(g, c, d, "Update", Right::Time);
     match q {
         UpdateQuestion::Restart { version } => {
             let s = format!("Restart to update to {version}?");
-            kit::dialog::<G>(
+            kit::dialog(
+                g,
                 c,
                 &s,
                 "Takes about a minute.",
@@ -119,7 +124,7 @@ fn backend_dialog<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
                 &["Later", "Restart"],
                 f,
             );
-            kit::hint_bar::<G>(c, d, Hint::Double("Later"), Hint::Double("Choose"));
+            kit::hint_bar(g, c, d, Hint::Double("Later"), Hint::Double("Choose"));
         }
         UpdateQuestion::Install {
             version,
@@ -132,22 +137,23 @@ fn backend_dialog<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
             } else {
                 format!("Running {running}.")
             };
-            kit::dialog::<G>(c, &s, &t, &SMALL, &["Cancel", "Install"], f);
-            kit::hint_bar::<G>(c, d, Hint::Double("Cancel"), Hint::Double("Choose"));
+            kit::dialog(g, c, &s, &t, &SMALL, &["Cancel", "Install"], f);
+            kit::hint_bar(g, c, d, Hint::Double("Cancel"), Hint::Double("Choose"));
         }
         UpdateQuestion::Notice(text) => {
-            kit::dialog::<G>(c, "", text, &uikit::font::BODY, &["OK"], 0);
-            kit::hint_bar::<G>(c, d, Hint::Double("OK"), Hint::Double("OK"));
+            kit::dialog(g, c, "", text, &uikit::font::BODY, &["OK"], 0);
+            kit::hint_bar(g, c, d, Hint::Double("OK"), Hint::Double("OK"));
         }
     }
 }
 
 /// The "Hey Grok" card over the current screen; any press cancels it.
-fn wake_card<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
+fn wake_card(c: &mut Canvas<'_>, p: &Paper) {
+    let g = p.glass;
     let Some(w) = &p.data.wake_call else { return };
     // The card covers the content: a half-covered screen reads badly in one bit.
-    let r = G::CONTENT.inset(4);
-    c.fill(G::CONTENT, PAPER);
+    let r = g.content().inset(4);
+    c.fill(g.content(), PAPER);
     c.round_frame(r, 8, 2, INK, PAPER);
     let (ic, title, sub) = match w.kind {
         WakeAction::Call => (
@@ -161,7 +167,7 @@ fn wake_card<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
             format!("Message for {}", w.name),
         ),
     };
-    if G::BAR {
+    if g.bar() {
         // the icon beside the words
         let x = r.x + 16;
         icons::icon(c, x, r.cy() - 24, 48, ic, INK, PAPER);
@@ -199,6 +205,6 @@ fn wake_card<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>) {
             Align::Center,
         );
     }
-    c.fill(G::HINT, PAPER);
-    kit::hint_bar::<G>(c, &p.data, Hint::Single("Cancel"), Hint::Single("Cancel"));
+    c.fill(g.hint(), PAPER);
+    kit::hint_bar(g, c, &p.data, Hint::Single("Cancel"), Hint::Single("Cancel"));
 }

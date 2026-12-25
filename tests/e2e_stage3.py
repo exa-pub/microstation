@@ -1039,8 +1039,7 @@ def test_a3_call_duplex(port):
 
         # --- hang up: back in the chat, which has a row for the call
         hang_up(lab)
-        # (a round glass has room for the short row only)
-        rig.wait_text("Call · " if board.ROUND else "Voice chat", timeout=60)
+        rig.wait_text("Voice chat", timeout=60)
         rig.settle(5)
         row = rig.shot("call_row")
         expect(board.ROUND or rig.find_text("Dictate", row), f"the chat is not back after the call ({row})")

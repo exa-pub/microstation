@@ -15,12 +15,17 @@
 - **Without a board of its own the image drives no pin:** no id, an unknown one, one of another
   image, or a PSRAM in the chip that is not the board's. It says so on both console ports. As an
   update on trial it goes back to the previous firmware at once.
-- **One board of an image may go without an id** (`[station] without_id`): the one whose stations
-  were installed before there were ids. The Core2 v1.3 does.
-- **A Core2's power chip decides which one it is,** over the id. The v1.1's AXP2101 answers at the
-  address of the others' AXP192, and their power-up sets its rails wrong, the ESP32's own supply
-  among them. So the image reads the chip's identity register first, as M5Stack's libraries do,
-  and takes its board with that chip; to a chip that does not answer it writes no power-up.
+- **A board released before there were ids has none** and takes its shared image over the air
+  (`[station] without_id`). The image takes a flash without an id for that board only if something
+  tells it from the image's others. (Its sector may hold what the maker's firmware left there:
+  only a record with its CRC is an id.)
+  - `s3-epaper`: the flash's size, the ePaper-1.54's 8 MB. On the others, all with 16 MB, its
+    pins would drive against a panel's BUSY, an ADC's data or a key.
+  - `esp32-touch-rect`, for the Core2 v1.3: the power chip. The v1.1's AXP2101 answers at the
+    address of the others' AXP192, whose power-up would set its rails wrong, the ESP32's own
+    supply among them. So the image reads the chip's identity register before it writes, as
+    M5Stack's libraries do, and takes its board with that chip, whatever the id says; a chip it
+    does not know gets no power-up. (A v1.0 without an id runs as a v1.3: the same parts.)
 - **One source for both kinds of image.** Each choice is an enum with the variants the image's
   boards use. In an image of one board that is one variant, so a `match` is no code.
 - **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
@@ -40,8 +45,7 @@
 ## Limits
 
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
-- A shared image has no e-paper or reflective LCD yet: their parts still read constants. Releases
-  and the installer use the images of one board.
+- Releases and the installer use the images of one board.
 
 ## Why
 

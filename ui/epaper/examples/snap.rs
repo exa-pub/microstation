@@ -15,6 +15,7 @@ mod scenes;
 use scenes::*;
 use uikit::canvas::{Canvas, Surface};
 use uikit::text::{self, Colors, Para};
+use ui_epaper::Glass;
 use uikit::{Color, Rect};
 
 /// An RGB image the UI's text can be drawn on.
@@ -105,9 +106,9 @@ fn sheet_of(
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("glass") {
-        glass::<ui_epaper::Size<400, 300>>(4);
-        glass::<ui_epaper::Size<400, 240>>(4);
-        glass::<ui_epaper::Size<296, 128>>(5);
+        glass(Glass::new(400, 300), 4);
+        glass(Glass::new(400, 240), 4);
+        glass(Glass::new(296, 128), 5);
         return;
     }
     if let [out, first, count] = args.as_slice() {
@@ -150,17 +151,17 @@ fn main() {
     );
 }
 
-/// Every scene on glass `G`: `.target/artifacts/ui-epaper-<w>x<h>.png`.
-fn glass<G: ui_epaper::Glass>(cols: usize) {
+/// Every scene on glass `g`: `.target/artifacts/ui-epaper-<w>x<h>.png`.
+fn glass(g: Glass, cols: usize) {
     let shots: Vec<_> = SCENES
         .iter()
-        .map(|s| (s, render_on::<G>(s).gray()))
+        .map(|s| (s, render_on(s, g).gray()))
         .collect();
-    let path = artifacts_dir().join(format!("ui-epaper-{}x{}.png", G::W, G::H));
-    sheet_of(1, cols, &path, &shots, (G::W as usize, G::H as usize));
+    let path = artifacts_dir().join(format!("ui-epaper-{}x{}.png", g.w, g.h));
+    sheet_of(1, cols, &path, &shots, (g.w as usize, g.h as usize));
     // (and in parts of a dozen, small enough to look at)
     for (k, part) in shots.chunks(12).enumerate() {
-        let path = artifacts_dir().join(format!("ui-epaper-{}x{}-{k}.png", G::W, G::H));
-        sheet_of(1, 3, &path, part, (G::W as usize, G::H as usize));
+        let path = artifacts_dir().join(format!("ui-epaper-{}x{}-{k}.png", g.w, g.h));
+        sheet_of(1, 3, &path, part, (g.w as usize, g.h as usize));
     }
 }

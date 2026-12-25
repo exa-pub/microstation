@@ -183,6 +183,114 @@ impl Panel {
             (y, x)
         }
     }
+
+    /// Row unit `ru` of the RAM from column unit `cu` on, out of the picture `fb`. Units past the
+    /// glass's edge are white.
+    fn pack(&self, fb: &[u8], ru: u16, cu: u16, out: &mut [u8]) {
+        let (gates, sources) = self.glass_size();
+        let (gate, mut source) = (ru * UNIT_GATES, cu * UNIT_SOURCES);
+        // Along a gate line the picture is walked at one step: where the next pixel is, in bits,
+        // for each of the two gates.
+        let stride = 8 * self.stride() as i32;
+        let step = match (self.swap_xy, self.mirror_x, self.mirror_y) {
+            (false, false, _) => 1,
+            (false, true, _) => -1,
+            (true, _, false) => stride,
+            (true, _, true) => -stride,
+        };
+        let mut at = [gate, gate + 1].map(|g| {
+            if g >= gates || source >= sources {
+                return 0;
+            }
+            let (x, y) = self.picture_of(g, source);
+            y as i32 * stride + x as i32
+        });
+        let flip = if self.invert { 0 } else { 0xFF };
+        // The gates are two columns of the picture side by side in a byte of it: whole blocks of
+        // four rows, as long as they are on the glass.
+        let mut out = out.iter_mut();
+        if self.swap_xy && !self.mirror_x && gate + 1 < gates {
+            let (rows, shift) = (step / 8, 6 - (at[0] & 7));
+            let whole = (sources.saturating_sub(source) / 4) as usize;
+            let mut from = at[0] >> 3;
+            for byte in out.by_ref().take(whole) {
+                let mut b = 0u8;
+                for _ in 0..4 {
+                    b = b << 2 | (fb[from as usize] >> shift) & 3;
+                    from += rows;
+                }
+                *byte = b ^ flip;
+                source += 4;
+                at = at.map(|a| a + 4 * step);
+            }
+        }
+        for byte in out {
+            let mut b = 0u8;
+            for _ in 0..4 {
+                for (g, at) in (gate..).zip(&mut at) {
+                    let white = g >= gates
+                        || source >= sources
+                        || fb[(*at >> 3) as usize] & (0x80 >> (*at & 7)) != 0;
+                    b = b << 1 | white as u8;
+                    *at += step;
+                }
+                source += 1;
+            }
+            *byte = b ^ flip;
+        }
+    }
+}
+
+/// An RGB565 pixel is white: light, by its luminance.
+pub fn white(p: u16) -> bool {
+    let (r, g, b) = (
+        (p >> 11) as u32 * 8,
+        ((p >> 5) & 0x3F) as u32 * 4,
+        (p & 0x1F) as u32 * 8,
+    );
+    (77 * r + 150 * g + 29 * b) >> 8 >= 128
+}
+
+/// Pixels of a row (RGB565 as big-endian words) as bits from pixel `x` of the picture's row
+/// `bits` on, 1 = [`white`]. (A whole screen goes through here beside the audio, most of it
+/// plain: docs/decisions/ui-frames.md.)
+#[inline(never)]
+pub fn pack_row(px: &[u16], bits: &mut [u8], x: usize) {
+    let on = |v: u16| match v {
+        0 => false,
+        0xFFFF => true,
+        v => white(u16::from_be(v)),
+    };
+    // up to a whole byte, whole bytes, the rest
+    let (head, px) = px.split_at((x.wrapping_neg() % 8).min(px.len()));
+    let (eights, tail) = px.as_chunks::<8>();
+    let one = |bits: &mut [u8], x: usize, v: u16| {
+        let mask = 0x80u8 >> (x % 8);
+        if on(v) {
+            bits[x / 8] |= mask;
+        } else {
+            bits[x / 8] &= !mask;
+        }
+    };
+    for (i, &v) in head.iter().enumerate() {
+        one(bits, x + i, v);
+    }
+    let x = x + head.len();
+    for (byte, eight) in bits[x / 8..].iter_mut().zip(eights) {
+        let any = eight.iter().fold(0, |a, v| a | v);
+        let all = eight.iter().fold(0xFFFF, |a, v| a & v);
+        *byte = if any == 0 {
+            0
+        } else if all == 0xFFFF {
+            0xFF
+        } else {
+            eight.iter().fold(0, |b, &v| b << 1 | on(v) as u8)
+        };
+    }
+    let x = x + 8 * eights.len();
+    for (i, &v) in tail.iter().enumerate() {
+        one(bits, x + i, v);
+    }
 }
 
 /// A failure of the bus or a pin, or a framebuffer of the wrong length.
@@ -292,31 +400,10 @@ impl<SPI: SpiBus<u8>, CS: OutputPin, DC: OutputPin> St7305<SPI, CS, DC> {
         if r.is_err() {
             return self.close(r);
         }
-        let stride = p.stride();
-        let (gates, sources) = p.glass_size();
-        // (units past the glass's edge are sent white)
-        let white = |g: u16, s: u16| {
-            if g >= gates || s >= sources {
-                return true;
-            }
-            let (x, y) = p.picture_of(g, s);
-            fb[y as usize * stride + x as usize / 8] & (0x80 >> (x % 8)) != 0
-        };
         let mut row = [0u8; 3 * MAX_UNITS];
         let n = 3 * (cu1 - cu0 + 1) as usize;
         for ru in ru0..=ru1 {
-            for (i, byte) in row[..n].iter_mut().enumerate() {
-                let s0 = cu0 * UNIT_SOURCES + 4 * i as u16;
-                let mut b = 0u8;
-                for k in 0..4 {
-                    for j in 0..2 {
-                        if white(ru * UNIT_GATES + j, s0 + k) == p.invert {
-                            b |= 0x80 >> (2 * k + j);
-                        }
-                    }
-                }
-                *byte = b;
-            }
+            p.pack(fb, ru, cu0, &mut row[..n]);
             if let Err(e) = self.spi.write(&row[..n]).await {
                 return self.close(Err(Error::Spi(e)));
             }
