@@ -29,8 +29,9 @@ emulator's report, result.txt).
 import concurrent.futures, json, os, re, struct, subprocess, sys, time, tomllib, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools", "boarddesc"))
+sys.path[:0] = [os.path.join(ROOT, "tools", "boarddesc"), os.path.join(ROOT, "tests", "harness")]
 import board_id, m5emu  # noqa: E402
+from m5emu_harness import UPSIDE_DOWN  # noqa: E402
 
 M5EMU = m5emu.m5emu_path()
 OUT = os.path.join(ROOT, ".target", "boards")
@@ -129,11 +130,6 @@ NAMES = {(1, 0, 0): "red", (0, 1, 0): "green", (0, 0, 1): "blue", (1, 1, 0): "ye
          (0, 1, 1): "cyan", (1, 0, 1): "magenta", (1, 1, 1): "white", (0, 0, 0): "black"}
 
 
-# glasses mounted upside down that m5emu's pictures show as their controller scans them; its page
-# turns them (`screen_rotation = 180` of the device's look)
-UPSIDE_DOWN = {"atoms3r-echo-pyramid"}
-
-
 def bars(path, size, upside_down=False):
     """The colours of the bars, of a picture of `size`: down each column (what most of a row is),
     from the first colour (the title over them is black and white) to the second, thin runs
@@ -197,7 +193,8 @@ def run(id, image):
         script.append(f"{DUPLEX_AT} {ser} spk 24000 1000 600")
     if touch:
         # a tap on the top edge, where no screen has a control, left of the middle
-        script += [f"{TAP_AT} touch {w // 4} 2 1", f"{TAP_AT + 0.2} touch {w // 4} 2 0"]
+        x, y = (w - 1 - w // 4, h - 1 - 2) if dev in UPSIDE_DOWN else (w // 4, 2)
+        script += [f"{TAP_AT} touch {x} {y} 1", f"{TAP_AT + 0.2} touch {x} {y} 0"]
     with open(os.path.join(d, "script.txt"), "w") as f:
         f.write("\n".join(script) + "\n")
     branches = [

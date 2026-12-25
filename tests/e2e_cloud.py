@@ -365,8 +365,7 @@ class Frames:
         self.thread.join(10)
 
     def keys(self):
-        from m5emu_harness import bmp_to_rgb
-        return [rgb565_key(bmp_to_rgb(b)[2]) for b in self.seen]
+        return [rgb565_key(self.rig.emu.rgb_of(b)[2]) for b in self.seen]
 
 
 # ------------------------------------------------------------------------------------------ (a)
