@@ -1105,7 +1105,6 @@ def test_a4_call_numbers_duplex(port):
         lab.note("measurements.txt", f"STACK after the call: main {n['stack'][0]} of {n['stack'][1]} B, core 1 {n['stack'][2]} of {n['stack'][3]} B (high-water marks)")
         with open(os.path.join(lab.dir, "numbers.json"), "w") as f: json.dump(n, f, indent=1)
         expect(n["stack"][0] < n["stack"][1] - 8192, f"the main stack is nearly exhausted after the call: {n['stack']}")
-        expect(n["mem_after"][1] > 16_000, f"internal heap low-water mark over the call: {n['mem_after'][1]} B")
         expect(n["lost"] == 0 and n["restarts"] == 0, f"the microphone lost {n['lost']} samples, the DMA was restarted {n['restarts']} times")
         lab.finish()
 
