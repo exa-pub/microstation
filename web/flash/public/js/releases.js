@@ -1,7 +1,7 @@
 // Releases: which GitHub releases are versions, their order, and the asset names the flasher
 // uses. Shared by the page and the Worker (worker/index.js).
 import { BOARDS } from './boards.js';
-import { APP_AT, PACKAGE_HEADER } from './image.js';
+import { APP_AT } from './image.js';
 
 export const REPO = 'exa-pub/microstation';
 
@@ -30,22 +30,24 @@ const bootName = (image, version, flashMb) => `${image}-${version}-boot-${flashM
 // v0.5.0 and older, and the first candidates of v0.6.0, have an image per board, merged.
 const fullImageName = (boardId, version) => `${boardId}-${version}-full.bin`;
 
+const sectors = (n) => Math.ceil(n / 4096) * 4096;
+
 /**
  * The files of a release to install on a board: {package, boot, bytes}, {full, bytes} of a release
- * from before the shared images, null if the release has nothing for the board. `bytes`: what is
- * written from the start of the flash.
+ * from before the shared images, null if the release has nothing for the board. `bytes`: how much is
+ * written from the start of the flash, to the end of a sector.
  */
 export function filesFor(release, board) {
   const { images, assets, version: { text } } = release;
   if (!assets.has(CHECKSUMS)) return null;
   if (!images) {
     const full = fullImageName(board.id, text);
-    return assets.has(full) ? { full, bytes: assets.get(full) } : null;
+    return assets.has(full) ? { full, bytes: sectors(assets.get(full)) } : null;
   }
   const image = Object.keys(images).find((i) => images[i].includes(board.id));
   const files = { package: packageName(image, text), boot: bootName(image, text, board.flashMb) };
   if (!image || !assets.has(files.package) || !assets.has(files.boot)) return null;
-  return { ...files, bytes: APP_AT + assets.get(files.package) - PACKAGE_HEADER };
+  return { ...files, bytes: sectors(APP_AT + assets.get(files.package)) };
 }
 
 /** Where a release keeps the board's settings on the flash. */

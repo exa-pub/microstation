@@ -176,7 +176,6 @@ fn main() -> ! {
     flash_semantics(&mut f);
 
     let cfg = Config::new(Identity {
-        image: BoardId::new("core2-v13").unwrap(),
         board: BoardId::new("core2-v13").unwrap(),
         chip_id: fwupdate::image::CHIP_ESP32,
         running: VERSION,

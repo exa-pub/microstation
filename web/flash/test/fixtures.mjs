@@ -75,12 +75,19 @@ export function fullImage(boardId, version, appSize, l = LAYOUT[boardId]) {
   return img;
 }
 
-/** An image's update package (crates/fwupdate/src/package.rs): a header, the application. */
-export function updatePackage(chipId, version, appSize) {
+/** An image's update package (crates/fwupdate/src/package.rs): header, list of boards, application. */
+export function updatePackage(chipId, version, appSize, boards = ['sticks3']) {
   const app = appImage(chipId, version, appSize);
-  const out = new Uint8Array(128 + app.length);
+  const ids = new TextEncoder().encode(boards.join(' '));
+  const out = new Uint8Array(128 + 4 + ids.length + app.length);
   out.set(new TextEncoder().encode('GBFW'));
-  out.set(app, 128);
+  const v = new DataView(out.buffer);
+  v.setUint32(12, 4 + ids.length, true);
+  v.setUint32(40, app.length, true);
+  v.setUint16(128, 1, true);
+  v.setUint16(130, ids.length, true);
+  out.set(ids, 132);
+  out.set(app, 132 + ids.length);
   return out;
 }
 
@@ -168,7 +175,7 @@ export async function releaseAssets(plan = TWO_PLAN) {
     const files = {};
     if (boards === IMAGES) {
       for (const [i, [image, ids]] of Object.entries(IMAGES).entries()) {
-        files[`${image}-${version}.gbfw`] = updatePackage(LAYOUT[ids[0]].chipId, version, (120 + 14 * i) * 1024);
+        files[`${image}-${version}.gbfw`] = updatePackage(LAYOUT[ids[0]].chipId, version, (120 + 14 * i) * 1024, ids);
         for (const b of BOARDS.filter((x) => x.image === image)) {
           files[`${image}-${version}-boot-${b.flashMb}mb.bin`] ||= fullImage(b.id, version, 0).slice(0, 0x9000);
         }

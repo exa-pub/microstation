@@ -1,7 +1,7 @@
 //! The release path end to end, on synthetic images: packages and manifests made by `fwpack`
 //! as firmware/release.sh makes them, published as the assets of GitHub Releases, found at the
 //! address the firmware asks by default
-//! (https://github.com/exa-pub/microstation/releases/latest/download/manifest-<image>.json),
+//! (https://github.com/exa-pub/microstation/releases/latest/download/manifest.json),
 //! and a station on the simulated flash that finds the newest release, downloads and checks
 //! it, selects it and boots it on trial, and confirms it. (GitHub's redirects are the station's
 //! HTTP client's business: crates/station/src/update/http.rs and its tests.)
@@ -134,41 +134,45 @@ fn workdir(name: &str) -> PathBuf {
     dir
 }
 
-/// The release files of `version` for two images, as firmware/release.sh writes them: each one's
-/// package, also under the name of the board whose stations are from before the shared images, and
-/// the manifests naming the packages by the release's own URL.
+/// The release files of `version` for two images, as firmware/release.sh writes them and
+/// tools/ci/publish.py puts them together: the packages and the manifest naming them by the release's
+/// own URL; the first image also as the stations from before the shared images ask for it.
 fn release(dir: &Path, version: &str) -> PathBuf {
     let out = dir.join(format!("v{version}"));
     std::fs::create_dir_all(&out).unwrap();
     let core2s = "core2-v10 core2-v11 core2-v13";
+    let fwpack = env!("CARGO_BIN_EXE_fwpack");
+    let base = format!("{REPO}/download/v{version}");
+    let manifest = |name: &str, packages: &[String]| {
+        run(Command::new(fwpack)
+            .args(["manifest", "--base-url", &base, "-o"])
+            .arg(out.join(name))
+            .args(packages));
+    };
+    let mut packages = Vec::new();
     for (chip, soc, id, boards) in [
         (CHIP_ESP32, "esp32", "esp32-touch-rect", core2s),
-        (CHIP_ESP32, "esp32", "core2-v13", "core2-v13"),
         (CHIP_ESP32S3, "esp32s3", "s3-epaper", "epaper-1in54-v2"),
+        (CHIP_ESP32, "esp32", "core2-v13", ""),
     ] {
         let seed = Version::parse(version).unwrap().0 as u64 ^ chip as u64;
         let app = dir.join(format!("{id}-{version}-app.bin"));
         std::fs::write(&app, test_image_versioned(chip, seed, 20_000, version)).unwrap();
         let pkg = out.join(format!("{id}-{version}.gbfw"));
-        let manifest = out.join(format!("manifest-{id}.json"));
-        let fwpack = env!("CARGO_BIN_EXE_fwpack");
-        run(Command::new(fwpack)
-            .args(["pack", "--image", app.to_str().unwrap()])
-            .args([
-                "--chip",
-                soc,
-                "--for",
-                id,
-                "--build",
-                version,
-                "-o",
-                pkg.to_str().unwrap(),
-            ]));
-        let base = format!("{REPO}/download/v{version}");
-        run(Command::new(fwpack)
-            .args(["manifest", "--base-url", &base, "--boards", boards, "-o"])
-            .args([manifest.to_str().unwrap(), pkg.to_str().unwrap()]));
+        let mut pack = Command::new(fwpack);
+        pack.args(["pack", "--image", app.to_str().unwrap(), "--chip", soc])
+            .args(["--for", id, "--build", version, "-o"])
+            .arg(&pkg);
+        let pkg = pkg.to_str().unwrap().to_string();
+        if boards.is_empty() {
+            run(&mut pack);
+            manifest(&format!("manifest-{id}.json"), &[pkg]);
+        } else {
+            run(pack.args(["--boards", boards]));
+            packages.push(pkg);
+        }
     }
+    manifest("manifest.json", &packages);
     out
 }
 
@@ -179,7 +183,7 @@ fn a_station_updates_from_the_latest_github_release() {
     github.publish("v0.2.0", &release(&dir, "0.2.0"));
     github.publish("v0.3.0", &release(&dir, "0.3.0"));
 
-    // each release: per image a package and a manifest that lists it alone, by its own URL
+    // each release: per image a package, and one manifest that lists them alone, by its own URL
     let mut names: Vec<_> = github.releases[1].2.keys().cloned().collect();
     names.sort();
     assert_eq!(
@@ -188,16 +192,15 @@ fn a_station_updates_from_the_latest_github_release() {
             "core2-v13-0.3.0.gbfw",
             "esp32-touch-rect-0.3.0.gbfw",
             "manifest-core2-v13.json",
-            "manifest-esp32-touch-rect.json",
-            "manifest-s3-epaper.json",
+            "manifest.json",
             "s3-epaper-0.3.0.gbfw",
         ]
     );
     let paper = github
-        .asset(&format!("{REPO}/latest/download/manifest-s3-epaper.json"))
+        .asset(&format!("{REPO}/latest/download/manifest.json"))
         .unwrap();
     let paper = String::from_utf8(paper.clone()).unwrap();
-    assert!(paper.contains("\"board\": \"s3-epaper\""), "{paper}");
+    assert!(paper.contains("\"image\": \"s3-epaper\""), "{paper}");
     assert!(
         paper.contains(&format!(
             "\"url\": \"{REPO}/download/v0.3.0/s3-epaper-0.3.0.gbfw\""
@@ -206,9 +209,19 @@ fn a_station_updates_from_the_latest_github_release() {
     );
     assert!(!paper.contains("0.2.0"), "{paper}");
 
-    // a Core2 running 0.1.0, from when the board had its own image
-    let manifest_url = format!("{REPO}/latest/download/manifest-core2-v13.json");
-    let package_url = format!("{REPO}/download/v0.3.0/core2-v13-0.3.0.gbfw");
+    // for the stations from before v0.6.0: their board's own, naming their package
+    let old = github
+        .asset(&format!("{REPO}/latest/download/manifest-core2-v13.json"))
+        .unwrap();
+    let old = String::from_utf8(old.clone()).unwrap();
+    assert!(
+        old.contains("\"board\": \"core2-v13\"") && old.contains("/core2-v13-0.3.0.gbfw\""),
+        "{old}"
+    );
+
+    // a Core2 running 0.1.0 of whatever image
+    let manifest_url = format!("{REPO}/latest/download/manifest.json");
+    let package_url = format!("{REPO}/download/v0.3.0/esp32-touch-rect-0.3.0.gbfw");
     let power = Power::new();
     let mut flash = SimFlash::with_power(0x40000, power.clone());
     flash.load(
@@ -216,8 +229,7 @@ fn a_station_updates_from_the_latest_github_release() {
         &test_image_versioned(CHIP_ESP32, 1, 20_000, "0.1.0"),
     );
     let store = SimStore::new(power);
-    let me = |image, running| Identity {
-        image: BoardId::new(image).unwrap(),
+    let me = |running| Identity {
         board: BoardId::new("core2-v13").unwrap(),
         chip_id: CHIP_ESP32,
         running,
@@ -230,7 +242,7 @@ fn a_station_updates_from_the_latest_github_release() {
             &mut flash,
             store.clone(),
             LAYOUT,
-            Config::new(me("core2-v13", Version::new(0, 1, 0))),
+            Config::new(me(Version::new(0, 1, 0))),
             boot.slot,
             report,
         )
@@ -274,20 +286,25 @@ fn a_station_updates_from_the_latest_github_release() {
             &mut flash,
             store.clone(),
             LAYOUT,
-            Config::new(me("esp32-touch-rect", Version::new(0, 3, 0))),
+            Config::new(me(Version::new(0, 3, 0))),
             boot.slot,
             report,
         )
         .await;
         up.confirm().await.unwrap();
-        // nothing newer is on offer to its image any more, then the next release
-        let shared_url = format!("{REPO}/latest/download/manifest-esp32-touch-rect.json");
+        // nothing newer is on offer to its board any more, then the next release
         for (publish, want) in [(None, None), (Some("0.4.0"), Some(Version::new(0, 4, 0)))] {
             if let Some(version) = publish {
                 github.publish(&format!("v{version}"), &release(&dir, version));
             }
             let offer = up
-                .check(&mut github, &shared_url, Origin::Auto, b"device", &mut buf)
+                .check(
+                    &mut github,
+                    &manifest_url,
+                    Origin::Auto,
+                    b"device",
+                    &mut buf,
+                )
                 .await
                 .unwrap();
             assert_eq!(offer.map(|o| o.release.version), want);
@@ -304,9 +321,9 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     let firmware = read("firmware/src/platform/update.rs");
     assert!(
         firmware.contains(&format!("pub const RELEASES: &str = \"{REPO}\";"))
-            && firmware.contains("channel.manifest_url(releases, image(), &mut url)")
-            && firmware.contains("image: image(),"),
-        "firmware/src/platform/update.rs: the manifest and the packages by the image's id"
+            && firmware.contains("channel.manifest_url(releases, &mut url)")
+            && firmware.contains("board: assemble::caps().id,"),
+        "firmware/src/platform/update.rs: the manifest, and in it the board"
     );
     let script = read("firmware/release.sh");
     assert!(
@@ -336,7 +353,7 @@ fn candidates_follow_the_rolling_rc_release_and_stable_stations_do_not_see_them(
     github.publish_as("rc", true, &rc1);
     let url = |channel: Channel| {
         let mut s = String::new();
-        channel.manifest_url(REPO, "core2-v13", &mut s).unwrap();
+        channel.manifest_url(REPO, &mut s).unwrap();
         s
     };
     let offer = |github: &mut GitHub, channel: Channel, running: &str| {
@@ -348,7 +365,6 @@ fn candidates_follow_the_rolling_rc_release_and_stable_stations_do_not_see_them(
         let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).expect("boots");
         let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
         let me = Identity {
-            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running: Version::parse(running).unwrap(),
@@ -375,7 +391,7 @@ fn candidates_follow_the_rolling_rc_release_and_stable_stations_do_not_see_them(
                 })
         })
     };
-    let rc_package = format!("{REPO}/download/v0.3.0-rc.1/core2-v13-0.3.0-rc.1.gbfw");
+    let rc_package = format!("{REPO}/download/v0.3.0-rc.1/esp32-touch-rect-0.3.0-rc.1.gbfw");
     // stable stations see the release only; candidate stations the candidate, by its own URL
     assert_eq!(
         offer(&mut github, Channel::Stable, "0.1.0").unwrap().0,

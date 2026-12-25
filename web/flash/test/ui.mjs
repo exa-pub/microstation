@@ -259,9 +259,10 @@ async function run({ width, height, dark, tag, checks }) {
     const f = window.__fake.port.device.flash;
     const get = async (name) => new Uint8Array(await (await fetch('/fw/${tag2}/' + name)).arrayBuffer());
     const at = (from, bytes) => bytes.length > 1000 && bytes.every((b, i) => f[from + i] === b);
+    const app = (p) => p.subarray(128 + p[12] + (p[13] << 8));
     if (${!image}) return at(0, await get('${board}-${tag2.slice(1)}-full.bin'));
     const id = new TextDecoder().decode(f.subarray(0x12000, 0x12018)).replace(/\\0+$/, '');
-    return at(0, await get('${image}-${tag2.slice(1)}-boot-${mb}mb.bin')) && at(0x20000, (await get('${image}-${tag2.slice(1)}.gbfw')).subarray(128))
+    return at(0, await get('${image}-${tag2.slice(1)}-boot-${mb}mb.bin')) && at(0x20000, app(await get('${image}-${tag2.slice(1)}.gbfw')))
       && id === 'MSBOARD1${board}' && f.subarray(0x1201c, 0x13000).every((b) => b === 0xff) && f.subarray(0xf000, 0x11000).every((b) => b === 0xff); })()`);
   const kvIs = (page, at, text) => page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(${at}, ${at} + 4)) === ${JSON.stringify(text)}`);
 

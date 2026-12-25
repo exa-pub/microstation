@@ -5,7 +5,7 @@ export const PARTITION_TABLE = 0x8000;
 // (the same in every partition table of MicroStation: firmware/partitions*.csv)
 const BOARD_AT = 0x12000; // the board's id, by which a shared image finds its board
 export const APP_AT = 0x20000; // ota_0
-export const PACKAGE_HEADER = 128; // an update package's, before the application
+const PACKAGE_HEADER = 128; // an update package's; then its trailer, then the application
 const BOOT_BYTES = 0x9000; // the bootloader and the partition table
 const APP_DESC_MAGIC = 0xabcd5432;
 const IMAGE_MAGIC = 0xe9;
@@ -104,9 +104,11 @@ export function boardRecord(id) {
  * the id is, and the choice of the slot. Null if the files are not what they should be.
  */
 export function mergedImage(boot, pkg, boardId) {
-  const magic = new TextDecoder().decode(pkg.subarray(0, 4));
-  if (boot.length !== BOOT_BYTES || magic !== 'GBFW' || pkg[PACKAGE_HEADER] !== IMAGE_MAGIC) return null;
-  const app = pkg.subarray(PACKAGE_HEADER);
+  if (boot.length !== BOOT_BYTES || new TextDecoder().decode(pkg.subarray(0, 4)) !== 'GBFW') return null;
+  // (crates/fwupdate/src/package.rs: the trailer's length, the application's)
+  const at = PACKAGE_HEADER + u32(pkg, 12);
+  const app = pkg.subarray(at, at + u32(pkg, 40));
+  if (app[0] !== IMAGE_MAGIC || app.length !== u32(pkg, 40)) return null;
   const out = new Uint8Array(APP_AT + app.length).fill(0xff);
   out.set(boot);
   out.set(boardRecord(boardId), BOARD_AT);

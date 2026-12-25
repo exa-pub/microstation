@@ -34,8 +34,9 @@ from station import HOST_ADDR, ROOT, Failure, plain
 
 PORT_BASE = int(os.environ.get("UPDATE_EMU_PORT", "18190"))      # one emulator per test: +0 .. +4
 UPDATE_PORT = int(os.environ.get("UPDATE_PORT", "18198"))        # compiled into the images
-# whose manifest and package: the image's ($UPDATE_ID=core2-v13: an image from before v0.6.0 asks for its board's)
+# the package's name, and the manifest's ($UPDATE_ID=core2-v13: an image from before v0.6.0 reads its board's own)
 ASK = os.environ.get("UPDATE_ID", board.IMAGE)
+MANIFEST = f"manifest-{ASK}.json" if "UPDATE_ID" in os.environ else "manifest.json"
 UPD = os.path.join(cloud.CACHE, "upd")                           # packages, manifests, ELF files
 SERVE = os.path.join(ROOT, "crates/fwupdate/emu/serve.py")
 VN, VN1, VN2 = "1.4.0", "1.5.0", "1.6.0"                         # running, newer, newer and broken
@@ -103,7 +104,7 @@ class Site:
             shutil.copyfile(os.path.join(UPD, name), os.path.join(d, name))
         tmp = os.path.join(d, "manifest.tmp")
         shutil.copyfile(os.path.join(UPD, f"manifest-{version}.json"), tmp)
-        os.replace(tmp, os.path.join(d, f"manifest-{ASK}.json"))
+        os.replace(tmp, os.path.join(d, MANIFEST))
 
     def requests(self, what=""):
         """The server's log: [(path, from, status, bytes sent)] of the requests whose path

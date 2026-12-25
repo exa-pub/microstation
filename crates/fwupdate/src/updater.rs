@@ -9,9 +9,11 @@ use embedded_storage::nor_flash::MultiwriteNorFlash;
 
 use crate::health::Level;
 use crate::install::{PAGE, Pacer, PageBuf, hash_region, read_full, write_page};
-use crate::manifest::{Chooser, ManifestError, Release, Url, choose};
+use crate::manifest::{Chooser, ManifestError, Reader, Release, Url};
 use crate::otadata::{self, BootReport, RejectReason, Rollback, SlotError, TrialParams};
-use crate::package::{HEADER_LEN, Header, HeaderError, Identity, Origin, Refusal, Relation};
+use crate::package::{
+    BoardId, HEADER_LEN, Header, HeaderError, Holds, Identity, Origin, Refusal, Relation,
+};
 use crate::partition::{Layout, Slot};
 use crate::state::{Failed, Phase, STATE_LEN, State, StateStore, Target};
 use crate::{Version, image};
@@ -87,7 +89,7 @@ pub enum UpdateError {
     Manifest(ManifestError),
     Header(HeaderError),
     Refused(Refusal),
-    /// The package is not the one the manifest announced (version, length or hash differ).
+    /// The package is not the one the manifest announced (image, version, length or hash differ).
     NotAsAnnounced,
     /// The source ended before the image did. A download resumes from where it stopped.
     Truncated,
@@ -406,12 +408,12 @@ impl<F: MultiwriteNorFlash, S: StateStore> Updater<F, S> {
         }
     }
 
-    /// Fetch the manifest at `url` and choose a release for this station.
+    /// Fetch the manifest at `url` and choose the release for this board.
     ///
     /// [`Origin::Auto`] offers only what the periodic check may install by itself (newer,
     /// inside the rollout, not the image that just failed). [`Origin::Owner`] ("Check now")
     /// offers the newest installable release whatever its relation to the running version.
-    /// `buf` receives the manifest (at most 4 KiB). `device_id`: any stable bytes of this
+    /// The manifest is read through `buf`, whatever its length. `device_id`: any stable bytes of this
     /// station (MAC address), for the staged rollout.
     pub async fn check<H: HttpClient>(
         &mut self,
@@ -421,29 +423,30 @@ impl<F: MultiwriteNorFlash, S: StateStore> Updater<F, S> {
         device_id: &[u8],
         buf: &mut PageBuf,
     ) -> Result<Option<Offer>, UpdateError> {
-        let len = {
-            let mut resp = http.get(url, 0).await.map_err(transfer)?;
-            if resp.status != 200 {
-                return Err(UpdateError::HttpStatus(resp.status));
-            }
-            let n = read_full(&mut resp.body, &mut buf.0)
-                .await
-                .map_err(transfer)?;
-            if n == PAGE {
-                return Err(UpdateError::Manifest(ManifestError::TooLarge));
-            }
-            n
-        };
+        let mut resp = http.get(url, 0).await.map_err(transfer)?;
+        if resp.status != 200 {
+            return Err(UpdateError::HttpStatus(resp.status));
+        }
         let (skip_sha8, skip_version) = self.blocked();
-        let chooser = Chooser {
+        let mut manifest = Reader::new(Chooser {
             me: &self.cfg.me,
             origin,
             device_id,
             skip_sha8,
             skip_version,
-        };
-        let Some(mut release) = choose(&buf.0[..len], &chooser).map_err(UpdateError::Manifest)?
-        else {
+        });
+        loop {
+            let n = read_full(&mut resp.body, &mut buf.0)
+                .await
+                .map_err(transfer)?;
+            manifest
+                .feed(&buf.0[..n])
+                .map_err(UpdateError::Manifest)?;
+            if n < PAGE {
+                break;
+            }
+        }
+        let Some(mut release) = manifest.finish().map_err(UpdateError::Manifest)? else {
             return Ok(None);
         };
         release.url = Url::resolve(url, release.url.as_str())
@@ -502,13 +505,17 @@ impl<F: MultiwriteNorFlash, S: StateStore> Updater<F, S> {
             self.pos = self.state.written;
             self.unsaved = 0;
         } else {
-            let header = read_header(&mut resp.body, buf).await?;
-            if header.version != release.version
+            let (header, holds) = read_header(&mut resp.body, &self.cfg.me.board, buf).await?;
+            if header.image != release.image
+                || header.version != release.version
                 || header.sha256 != release.sha256
                 || header.package_len() != release.size as u64
             {
                 return Err(UpdateError::NotAsAnnounced);
             }
+            header
+                .check_board(holds, Some(&release.image), &self.cfg.me)
+                .map_err(UpdateError::Refused)?;
             self.begin(&header, origin).await?;
         }
         self.write_body(&mut resp.body, buf, pacer).await
@@ -530,9 +537,10 @@ impl<F: MultiwriteNorFlash, S: StateStore> Updater<F, S> {
         if self.trial.is_some() {
             return Err(UpdateError::OnTrial);
         }
-        let header = read_header(package, buf).await?;
+        let (header, holds) = read_header(package, &self.cfg.me.board, buf).await?;
         header
-            .check(&self.cfg.me, self.other().len, origin)
+            .check_board(holds, None, &self.cfg.me)
+            .and_then(|()| header.check(&self.cfg.me, self.other().len, origin))
             .map_err(UpdateError::Refused)?;
         if origin == Origin::Bot {
             let request = InstallRequest {
@@ -784,14 +792,23 @@ fn transfer<E: core::fmt::Debug>(e: E) -> UpdateError {
     UpdateError::Transfer
 }
 
-/// Read and check the 128 header bytes, skip the trailer.
-async fn read_header<R: Read>(r: &mut R, buf: &mut PageBuf) -> Result<Header, UpdateError> {
+/// Read and check the 128 header bytes and the trailer: is `board` in the image?
+async fn read_header<R: Read>(
+    r: &mut R,
+    board: &BoardId,
+    buf: &mut PageBuf,
+) -> Result<(Header, Holds), UpdateError> {
     let n = read_full(r, &mut buf.0[..HEADER_LEN])
         .await
         .map_err(transfer)?;
     let header = Header::parse(&buf.0[..n]).map_err(UpdateError::Header)?;
-    skip_bytes(r, header.trailer_len as u64, buf).await?;
-    Ok(header)
+    let first = (header.trailer_len as usize).min(PAGE);
+    if read_full(r, &mut buf.0[..first]).await.map_err(transfer)? < first {
+        return Err(UpdateError::Truncated);
+    }
+    let holds = Holds::of(&buf.0[..first], board);
+    skip_bytes(r, header.trailer_len as u64 - first as u64, buf).await?;
+    Ok((header, holds))
 }
 
 async fn skip_bytes<R: Read>(r: &mut R, mut n: u64, buf: &mut PageBuf) -> Result<(), UpdateError> {

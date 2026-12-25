@@ -14,7 +14,7 @@
 - **No sample of the boards:** a run takes seconds, an image minutes. All images take about as
   long as the host tests.
 - **An image that does not build stops a version**, candidate or stable, as does a usable board
-  that no manifest names (`tools/ci/publish.py`).
+  that the manifest does not name exactly once (`tools/ci/publish.py`).
 - **What the build refuses** (`firmware/build.sh`, so on every pull request): less than 32 KiB free
   in the smallest OTA slot of an image, code beyond the ESP32's instruction flash, a main stack
   under 30,000 bytes.

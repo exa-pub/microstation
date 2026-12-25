@@ -74,7 +74,7 @@ if [ "$1" = update ]; then
                 STATION_UPDATE_FIRST_S=5 STATION_UPDATE_HEALTH_S=60 STATION_TEST_CRASH_ON_TRIAL="$crash" STATION_DIM=off \
                 OUT="target/firmware-upd-$ver.bin" ./build.sh)
             cp "$ROOT/firmware/target/esp32-touch-rect/xtensa-esp32-none-elf/release/station-fw" "$UPD/station-fw-$ver.elf"
-            "$FWPACK" pack --image "$ROOT/firmware/target/firmware-upd-$ver.app.bin" --chip esp32 --for esp32-touch-rect \
+            "$FWPACK" pack --image "$ROOT/firmware/target/firmware-upd-$ver.app.bin" --chip esp32 --for esp32-touch-rect --boards "core2-v10 core2-v11 core2-v13" \
                 --build "update test $ver" -o "$UPD/esp32-touch-rect-$ver.gbfw"
             "$FWPACK" verify "$UPD/esp32-touch-rect-$ver.gbfw" >/dev/null
             "$FWPACK" manifest -o "$UPD/manifest-$ver.json" "$UPD/esp32-touch-rect-$ver.gbfw" >/dev/null

@@ -2,10 +2,10 @@
 """Releases on GitHub (.github/workflows; docs/decisions/release-channels.md says why).
 
     publish.py release VERSION DIST --target SHA [--notes-from TAG] [--dry-run]
-        the release VERSION, a pre-release if it is a candidate, with the files of every image:
-        refused while one is missing. A draft until all of them are up, so nobody sees half of it
+        the release VERSION, a pre-release if it is a candidate, with the files of every image and
+        `manifest.json`, by which stations find theirs: refused while one is missing. A draft until all of them are up, so nobody sees half of it
     publish.py rc VERSION DIST
-        DIST's update manifests into the rolling release `rc`, each only if it is newer, and the
+        the update manifests into the rolling release `rc`, each only if it is newer, and the
         installer's list of releases (`releases.json`), VERSION among them
     publish.py report RUN true|false SHA SINCE
         the daily run's result (green?) at a commit: a red one opens an issue or adds to it, a
@@ -14,7 +14,7 @@
 DIST holds what firmware/release.sh makes of every image (firmware/images.txt). Needs gh with
 GH_TOKEN and GH_REPO.
 """
-import concurrent.futures, glob, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
+import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 
 import plan
 
@@ -88,41 +88,53 @@ def fetch(url):
         time.sleep(wait)
 
 
-def manifest(text):
-    """What an update manifest offers: (tag, boards)."""
-    r = json.loads(text)["releases"][0]
-    return "v" + r["version"], r.get("boards", [])
+def version_of(manifest):
+    """The tag of the release that an update manifest offers."""
+    return "v" + json.loads(manifest)["releases"][0]["version"]
 
 
-def manifests(dist):
-    """The update manifests in DIST: whose (an image's, a board's) → (tag, boards)."""
-    out = {}
-    for path in glob.glob(os.path.join(dist, "manifest-*.json")):
-        with open(path) as f:
-            out[os.path.basename(path)[len("manifest-"):-len(".json")]] = manifest(f.read())
-    return out
+def boards_of(manifest):
+    """What `manifest.json` says: image → its boards."""
+    return {r["image"]: r["boards"] for r in json.loads(manifest)["releases"]}
+
+
+def read(dist, name):
+    with open(os.path.join(dist, name)) as f:
+        return f.read()
+
+
+def old_boards():
+    """Those whose stations from before there were ids ask for a manifest and a package by name."""
+    return [b["id"] for b in plan.usable() if plan.descriptor(b["id"])["station"].get("without_id")]
 
 
 def expected(dist, version):
-    """The names of a release's files, and what is missing in DIST: a file, or a board that no
-    image's manifest names."""
-    v, boards = version[1:], plan.usable()
-    names = {n for i in plan.IMAGES for n in (f"{i}-{v}.gbfw", f"manifest-{i}.json")}
-    names |= {f"{b['image']}-{v}-boot-{b['flashMb']}mb.bin" for b in boards}
-    for b in boards:
-        # (its stations, from before there were ids, ask for it by name)
-        if plan.descriptor(b["id"])["station"].get("without_id"):
-            names |= {f"{b['id']}-{v}.gbfw", f"manifest-{b['id']}.json", f"{b['id']}-{v}-full.bin"}
-    there = manifests(dist)
-    missing = [n for n in sorted(names | {f"{i}-{v}.elf" for i in plan.IMAGES}) if not os.path.exists(os.path.join(dist, n))]
-    missing += [b["id"] for b in boards if b["image"] in there and b["id"] not in there[b["image"]][1]]
-    return names, missing
+    """The names of a release's files but `manifest.json`, and what is missing in DIST."""
+    v = version[1:]
+    names = {f"{i}-{v}.gbfw" for i in plan.IMAGES}
+    names |= {f"{b['image']}-{v}-boot-{b['flashMb']}mb.bin" for b in plan.usable()}
+    names |= {n for id in old_boards() for n in (f"{id}-{v}.gbfw", f"manifest-{id}.json", f"{id}-{v}-full.bin")}
+    parts = {f"{i}-{v}.{what}" for i in plan.IMAGES for what in ("elf", "manifest.json")}
+    return names, [n for n in sorted(names | parts) if not os.path.exists(os.path.join(dist, n))]
+
+
+def merge(dist, version):
+    """`manifest.json` in DIST, of the images' parts: every usable board is in it, each once."""
+    parts = [json.loads(read(dist, f"{i}-{version[1:]}.manifest.json")) for i in plan.IMAGES]
+    text = json.dumps({"format": 1, "releases": [r for p in parts for r in p["releases"]]}, indent=1) + "\n"
+    listed = [id for ids in boards_of(text).values() for id in ids]
+    wrong = [b["id"] for b in plan.usable() if listed.count(b["id"]) != 1]
+    if wrong:
+        sys.exit(f"publish.py: no {version}: in no image or in several: {', '.join(wrong)}")
+    with open(os.path.join(dist, "manifest.json"), "w") as f:
+        f.write(text)
 
 
 def release(version, dist, target, notes_from):
     names, missing = expected(dist, version)
     if missing:
         sys.exit(f"publish.py: no {version} without {', '.join(missing)}")
+    merge(dist, version)
     exists = False
     if not DRY:
         view = subprocess.run(["gh", "release", "view", version, "--json", "isDraft"], capture_output=True, text=True)
@@ -131,7 +143,7 @@ def release(version, dist, target, notes_from):
             print(f"Release {version} already exists, skipping.")
             return
     # the symbols of all images in one archive
-    files = [os.path.join(dist, n) for n in sorted(names)]
+    files = [os.path.join(dist, n) for n in ["manifest.json", *sorted(names)]]
     files.append(os.path.join(dist, f"debug-symbols-{version[1:]}.zip"))
     with zipfile.ZipFile(files[-1], "w", zipfile.ZIP_DEFLATED) as z:
         for i in plan.IMAGES:
@@ -152,17 +164,12 @@ def release(version, dist, target, notes_from):
 
 def rc(version, dist):
     # (the manifests name the packages by their own release's URL)
-    def offered(id):
-        text = fetch(f"{DOWNLOAD}/rc/manifest-{id}.json")
-        return id, text and manifest(text)[0]
-    new = manifests(dist)
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        now = dict(pool.map(offered, new))
-    newer = [os.path.join(dist, f"manifest-{id}.json") for id, (tag, _) in sorted(new.items())
-             if not now[id] or order(tag) > order(now[id])]
+    names = ["manifest.json", *(f"manifest-{id}.json" for id in old_boards())]
+    now = {n: fetch(f"{DOWNLOAD}/rc/{n}") for n in names}
+    newer = [n for n in names if not now[n] or order(version_of(read(dist, n))) > order(version_of(now[n]))]
     if newer:
-        upload("rc", newer)
-    print(f"rc: {len(newer)} of {len(new)} manifests are newer")
+        upload("rc", [os.path.join(dist, n) for n in newer])
+    print(f"rc: {len(newer)} of {len(names)} manifests are newer")
     index(version)
 
 
@@ -181,8 +188,8 @@ def index(version):
     out = []
     for r in listed:
         tag = r["tag_name"]
-        if tag not in images and any(f"manifest-{i}.json" in r["assets"] for i in plan.IMAGES):
-            images[tag] = {i: manifest(fetch(f"{DOWNLOAD}/{tag}/manifest-{i}.json"))[1] for i in plan.IMAGES}
+        if tag not in images and "manifest.json" in r["assets"]:
+            images[tag] = boards_of(fetch(f"{DOWNLOAD}/{tag}/manifest.json"))
         own = images.get(tag)
         kind = r"-boot-\d+mb\.bin|\.gbfw" if own else r"-full\.bin"
         ids = own or {b["id"] for b in plan.usable()}

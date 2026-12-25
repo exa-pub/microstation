@@ -176,7 +176,7 @@ test('worker allow-list: this repository, version tags, what an install writes a
   for (const path of [
     '/fw/v0.1.0/core2-v13-0.1.1-full.bin', // another version than the tag
     '/fw/v0.1.0/core2-v13-0.1.0-app.bin', '/fw/v0.1.0/core2-v13-0.1.0.elf', '/fw/v0.1.0/core2-v13-0.1.0.gbfw',
-    '/fw/v0.6.0/manifest-s3-compact.json', '/fw/v0.6.0/s3-compact-0.6.0.elf', '/fw/v0.6.0/s3-compact-0.6.1.gbfw', '/fw/v0.6.0/s3-watch-0.6.0.gbfw',
+    '/fw/v0.6.0/manifest.json', '/fw/v0.6.0/s3-compact-0.6.0.elf', '/fw/v0.6.0/s3-compact-0.6.1.gbfw', '/fw/v0.6.0/s3-watch-0.6.0.gbfw',
     '/fw/v0.6.0/s3-oled-0.6.0-boot-8mb.bin', '/fw/v0.6.0/s3-compact-0.6.0-boot-mb.bin', '/fw/v0.6.0/debug-symbols-0.6.0.zip', '/fw/v0.1.0/manifest-core2-v13.json', '/fw/rc/checksums.txt', '/fw/rc/releases.json', '/fw/v0.1.0/debug-symbols-boards-0.1.0.zip', '/fw/latest/checksums.txt',
     '/fw/v0.1.0/other-board-0.1.0-full.bin', '/fw/v0.1.0/cores3-cores3-0.1.0-full.bin', '/fw/v0.1.0/CoreS3-0.1.0-full.bin', '/fw/v0.1.0/../../x', '/fw/v0.1.0/%2e%2e%2fchecksums.txt',
     '/fw/v0.1.0/checksums.txt/x', '/fw/v0.1.0', '/fw/https:%2F%2Fevil.example%2Fx/checksums.txt',
@@ -263,11 +263,11 @@ test('partition table, otadata and the application descriptor', () => {
 });
 
 test('a shared image for a board: bootloader and table, the id, the application, erased between', () => {
-  const pkg = updatePackage(9, '0.6.0', 5000);
+  const pkg = updatePackage(9, '0.6.0', 5000, ['cores3', 'esp32-s3-box-3']);
   const boot = fullImage('cores3', '0.6.0', 0).slice(0, 0x9000);
   const img = mergedImage(boot, pkg, 'cores3');
   assert.deepEqual(img.subarray(0, 0x9000), boot);
-  assert.deepEqual(img.subarray(0x20000), pkg.subarray(128));
+  assert.deepEqual(img.subarray(0x20000), appImage(9, '0.6.0', 5000));
   // crates/fwupdate/src/board.rs: the mark, the id in 16 bytes, the CRC-32 of both
   const record = img.subarray(0x12000, 0x1201c);
   assert.equal(new TextDecoder().decode(record.subarray(0, 24)), 'MSBOARD1cores3' + '\0'.repeat(10));
@@ -276,6 +276,7 @@ test('a shared image for a board: bootloader and table, the id, the application,
   assert.ok([[0x9000, 0x12000], [0x1201c, 0x20000]].every(([a, b]) => img.subarray(a, b).every((x) => x === 0xff)));
   assert.equal(checkMergedImage(img, { CHIP_NAME: 'ESP32-S3', BOOTLOADER_FLASH_OFFSET: 0, IMAGE_CHIP_ID: 9 }), null);
   assert.equal(mergedImage(boot, pkg.subarray(1), 'cores3'), null);
+  assert.equal(mergedImage(boot, pkg.subarray(0, pkg.length - 1), 'cores3'), null);
   assert.equal(mergedImage(boot.subarray(0, 0x8000), pkg, 'cores3'), null);
   assert.ok(Object.keys(IMAGES).length === 7 && Object.values(IMAGES).flat().every((id) => id.length <= 16));
 });

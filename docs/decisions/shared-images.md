@@ -5,8 +5,10 @@
 - **All firmware is one of 7 images** (`firmware/images.txt`), named by its boards' chip and UI
   profile: `s3-compact`; `p4` alone for all of that chip's. The descriptors put the boards there.
   `./build.sh sticks3` builds the image and a flash of it for that board, `./flash.sh sticks3` puts
-  it on the board, `tests/boards.py s3-compact` runs it as each of its boards. Releases, updates
-  ([by the image](firmware-updates.md)) and the installer use the same images.
+  it on the board, `tests/boards.py s3-compact` runs it as each of its boards. Releases and the
+  installer use the same images.
+- **The grouping may change with any release;** a board's id may not. Stations find their firmware
+  [by the board](firmware-updates.md).
 - **The image carries its boards' descriptions,** written by `boarddesc` from the same
   `board.toml` files: a corrected description arrives with an update. They are constants of one
   Rust type (`assemble/table.rs`), not a format of our own: no parser, no versions, and the

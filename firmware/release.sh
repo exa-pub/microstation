@@ -7,11 +7,11 @@
 #   VERSION   0.3.1 (a release), 0.3.1-rc.2 (a candidate) or 0.3.1-g1a2b3c4 (a pull request: a
 #             development build); a leading v is dropped
 #   OUTDIR    receives, with V the version:
-#     IMAGE-V.gbfw         the update package (tools/fwpack); the installer takes the application
-#                          from it: what follows its 128-byte header
-#     manifest-IMAGE.json  the update manifest: what the image's stations read in the latest release
-#                          or in the rolling `rc`; it names the package by this release's own URL,
-#                          valid when a newer one is out, and the image's boards
+#     IMAGE-V.gbfw         the update package (tools/fwpack), which lists the image's boards; the
+#                          installer takes the application from it
+#     IMAGE-V.manifest.json  the image's part of the release's manifest.json, in which every station
+#                          looks for its board: the package by this release's own URL, valid when a
+#                          newer one is out, and the boards (docs/decisions/firmware-updates.md)
 #     IMAGE-V-boot-Nmb.bin for the installer: the bootloader and the partition table for N MB of
 #                          flash, written at 0x0 (0x9000 bytes)
 #     IMAGE-V.elf          the symbols, for crash backtraces: function names (line numbers would be
@@ -25,13 +25,13 @@
 # build machine's environment that tests use. TEST_RELEASES=URL: a test release instead, with the
 # environment as it is, its packages at that address and $TEST_FEATURES (tests/update_board.py).
 set -eu
-[ $# -eq 3 ] || { sed -n '2,24p' "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n '2,25p' "$0" >&2; exit 2; }
 RELEASES=https://github.com/exa-pub/microstation/releases
 IMAGE=$1 VERSION=${2#v}
 OUT=$(mkdir -p "$3" && cd "$3" && pwd)
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
-grep -qx -- "$IMAGE" images.txt || { echo "release.sh: no image $IMAGE (images.txt)" >&2; exit 2; }
+[ -n "${TEST_RELEASES:-}" ] || grep -qx -- "$IMAGE" images.txt || { echo "release.sh: no image $IMAGE (images.txt)" >&2; exit 2; }
 boards() { (cd ../tools/boarddesc && CARGO_TARGET_DIR=../../.target/boarddesc cargo run -q --example image -- "$IMAGE" "$@"); }
 BOARDS=$(boards) OLD=$(boards without-id)
 SOC=$(boards build | awk 'NR == 1 { print $2 }')
@@ -66,14 +66,14 @@ if [ -z "$FWPACK" ]; then
 fi
 # (the version comes from the image's own application descriptor)
 package() {
-    id=$1 boards=$2
-    "$FWPACK" pack --image "$WORK/m.app.bin" --chip "$SOC" --for "$id" --build "$VERSION" -o "$OUT/$id-$VERSION.gbfw"
+    id=$1 manifest=$2; shift 2
+    "$FWPACK" pack --image "$WORK/m.app.bin" --chip "$SOC" --for "$id" --build "$VERSION" -o "$OUT/$id-$VERSION.gbfw" "$@"
     "$FWPACK" verify --for "$id" --chip "$SOC" "$OUT/$id-$VERSION.gbfw" >/dev/null
-    "$FWPACK" manifest --base-url "$RELEASES/download/v$VERSION" --boards "$boards" -o "$OUT/manifest-$id.json" "$OUT/$id-$VERSION.gbfw"
+    "$FWPACK" manifest --base-url "$RELEASES/download/v$VERSION" -o "$OUT/$manifest" "$OUT/$id-$VERSION.gbfw"
 }
-package "$IMAGE" "$BOARDS"
+package "$IMAGE" "$IMAGE-$VERSION.manifest.json" --boards "$BOARDS"
 for id in $OLD; do
-    package "$id" "$id"
+    package "$id" "manifest-$id.json"
     mb=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "../boards/$id/board.toml")
     cp "$WORK/m-${mb}mb.bin" "$OUT/$id-$VERSION-full.bin"
 done

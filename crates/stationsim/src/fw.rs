@@ -37,7 +37,7 @@ pub struct FwWorld {
     pub flash: fwupdate::sim::SimFlash,
     /// Where the slots are (read from the partition table in the chip).
     pub layout: Layout,
-    /// The id packages must carry: here the board's (firmware/images.txt has the real images).
+    /// The board's id (here its image has the same).
     pub board: &'static str,
     /// The chip id images must carry.
     pub chip_id: u16,
@@ -91,13 +91,13 @@ pub fn fw_manifest(caps: &BoardCaps, releases: &[(&str, u64)]) -> String {
             let header = fwupdate::Header::parse(&pkg).expect("a package");
             let sha: String = header.sha256.iter().map(|b| format!("{b:02x}")).collect();
             format!(
-                r#"{{"version":"{version}","url":"{board}-{version}.gbfw","size":{},"sha256":"{sha}"}}"#,
+                r#"{{"image":"{board}","boards":["{board}"],"version":"{version}","url":"{board}-{version}.gbfw","size":{},"sha256":"{sha}"}}"#,
                 pkg.len()
             )
         })
         .collect();
     format!(
-        r#"{{"format":1,"board":"{board}","releases":[{}]}}"#,
+        r#"{{"format":1,"releases":[{}]}}"#,
         entries.join(",")
     )
 }

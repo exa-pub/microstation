@@ -85,6 +85,8 @@ pub enum RejectReason {
     TriesExhausted,
     /// The bootloader refused the image and started the other slot.
     NotBootable,
+    /// The image does not hold this board ([`crate::read_board`]); it gave itself up at once.
+    WrongBoard,
     /// A reject was begun, the reason byte is not one of the above (interrupted write).
     Unknown,
 }
@@ -95,6 +97,7 @@ impl RejectReason {
             RejectReason::Unhealthy => 0x01,
             RejectReason::TriesExhausted => 0x02,
             RejectReason::NotBootable => 0x04,
+            RejectReason::WrongBoard => 0x08,
             RejectReason::Unknown => 0x00,
         }
     }
@@ -104,6 +107,7 @@ impl RejectReason {
             0x01 => RejectReason::Unhealthy,
             0x02 => RejectReason::TriesExhausted,
             0x04 => RejectReason::NotBootable,
+            0x08 => RejectReason::WrongBoard,
             _ => RejectReason::Unknown,
         }
     }
@@ -113,6 +117,7 @@ impl RejectReason {
             RejectReason::Unhealthy => "did not come up healthy",
             RejectReason::TriesExhausted => "did not start properly",
             RejectReason::NotBootable => "was refused by the bootloader",
+            RejectReason::WrongBoard => "is not for this board",
             RejectReason::Unknown => "was given up",
         }
     }

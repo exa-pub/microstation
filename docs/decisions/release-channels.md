@@ -7,9 +7,9 @@
   ([how](../development.md#release-cut)).
 - **A setting, not a build flag.** "Release candidates" on the About page, stored in
   `kv`, off by default:
-  - off: the station reads the manifest of its [image](firmware-updates.md) in
-    `releases/latest/download/`. GitHub's "latest" is never a pre-release;
-  - on: in `releases/download/rc/`, the rolling pre-release `rc`. It holds the manifests of the
+  - off: the station reads the [manifest](firmware-updates.md) in `releases/latest/download/`.
+    GitHub's "latest" is never a pre-release;
+  - on: in `releases/download/rc/`, the rolling pre-release `rc`. It holds the manifest of the
     newest build, candidate or stable, and is never "latest".
   - The choice applies from the next check.
 - **Every version has the files of every image** and is a draft until all of them are up. One
@@ -17,7 +17,7 @@
   stable release.
 - **A manifest in `rc` only moves up.**
 - **`rc` also holds `releases.json`**, the installer's list of releases with their images and
-  boards. GitHub's own list is megabytes and is limited to 60 requests an hour per address.
+  boards, taken from their manifests. GitHub's own list is megabytes and is limited to 60 requests an hour per address.
 - **Semver order:** development builds < `rc.1` < `rc.2` < the release
   (`0.2.0-dev < 0.2.0-rc.1 < 0.2.0`).
 - **Never downgrade.** The automatic check takes only a higher version. Switched off on
@@ -32,17 +32,18 @@
 
 About 45 MB:
 
-- of each image: the update package and its manifest; for the installer, the bootloader with the
-  partition table for each flash size (the application is the package's);
-- for the Core2 v1.3 and the ePaper-1.54 V2, whose stations before v0.6.0 ask by the board's name:
-  the package and the manifest under that name, and a merged image to install by hand;
+- `manifest.json`, one for all: every board's package;
+- of each image: the update package; for the installer, the bootloader with the partition table for
+  each flash size (the application is the package's);
+- for the Core2 v1.3 and the ePaper-1.54 V2, whose stations before v0.6.0 read their
+  board's own manifest: that one, the package under the board's name, and a merged image to install by hand;
 - the symbols in one archive, `checksums.txt`.
 
 ## Why
 
 - A channel baked into the image could only be left by flashing over a cable.
 - One rolling release gives candidate stations one fixed address, as `latest` does for stable
-  ones; each manifest still names its package by the versioned URL of its own release.
+  ones; the manifest still names its packages by the versioned URL of its own release.
 - A promote that rebuilds the tested commit keeps "stable" meaning "the candidate people ran".
 
 ## Encoding

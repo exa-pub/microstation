@@ -741,11 +741,11 @@ mod tests {
             .collect();
         let tag = format!("v{version}");
         let manifest = format!(
-            r#"{{"format":1,"board":"core2-v13","releases":[{{"version":"{version}","url":"{REPO}/download/{tag}/core2-v13-{version}.gbfw","size":{},"sha256":"{sha}"}}]}}"#,
+            r#"{{"format":1,"releases":[{{"image":"core2-v13","boards":["core2-v13"],"version":"{version}","url":"{REPO}/download/{tag}/core2-v13-{version}.gbfw","size":{},"sha256":"{sha}"}}]}}"#,
             pkg.len()
         );
         web.release(&tag, &format!("core2-v13-{version}.gbfw"), &pkg);
-        web.release(&tag, "manifest-core2-v13.json", manifest.as_bytes());
+        web.release(&tag, "manifest.json", manifest.as_bytes());
         pkg
     }
 
@@ -754,7 +754,7 @@ mod tests {
         let web = Web::default();
         web.0.borrow_mut().padding = 5_800;
         publish(&web, "0.3.0", 3);
-        let manifest_url = format!("{REPO}/latest/download/manifest-core2-v13.json");
+        let manifest_url = format!("{REPO}/latest/download/manifest.json");
 
         let power = Power::new();
         let mut flash = SimFlash::with_power(0x40000, power.clone());
@@ -765,7 +765,6 @@ mod tests {
         let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).unwrap();
         let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
         let mut cfg = Config::new(Identity {
-            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running: Version::new(0, 1, 0),
@@ -835,7 +834,7 @@ mod tests {
         // (the first three: the manifest's)
         assert!(requests[0]
             .0
-            .ends_with("/latest/download/manifest-core2-v13.json"));
+            .ends_with("/latest/download/manifest.json"));
         let package = &requests[3..];
         // the versioned URL (no `latest`), then its signed URL; twice
         assert_eq!(package.len(), 4, "{package:?}");
@@ -858,7 +857,7 @@ mod tests {
         let web = Web::default();
         web.0.borrow_mut().padding = 5_800;
         publish(&web, "0.3.0", 3);
-        let manifest_url = format!("{REPO}/latest/download/manifest-core2-v13.json");
+        let manifest_url = format!("{REPO}/latest/download/manifest.json");
         let power = Power::new();
         let mut flash = SimFlash::with_power(0x40000, power.clone());
         flash.load(
@@ -868,7 +867,6 @@ mod tests {
         let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).unwrap();
         let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
         let cfg = Config::new(Identity {
-            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running: Version::new(0, 1, 0),

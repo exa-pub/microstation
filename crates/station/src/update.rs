@@ -73,9 +73,9 @@ pub struct UpdateParts<P: Platform> {
     pub slot: Slot,
     /// What `fwupdate::boot_check` found at the start of this boot.
     pub report: BootReport,
-    /// The running image's id, which packages must carry (`s3-compact`).
+    /// The running image (`s3-compact`), for the log: updates go by the board.
     pub image: &'static str,
-    /// The board's (`core2-v13`), which the manifest's releases name.
+    /// The board's id (`core2-v13`), by which the manifest says which image it gets.
     pub board: &'static str,
     /// The chip id application images must carry.
     pub chip_id: u16,
@@ -363,7 +363,6 @@ struct Core<P: Platform> {
 pub(crate) struct Ctl<P: Platform> {
     hub: Rc<Hub<P>>,
     core: Mutex<NoopRawMutex, Core<P>>,
-    image: BoardId,
     device_id: [u8; 6],
     /// The source is asked on the schedule (Automatic and Ask). Not for a development build
     /// (`Version::is_development`): whoever flashed it did so on purpose; only "Check now"
@@ -425,12 +424,11 @@ impl<P: Platform> Ctl<P> {
     /// station then has no self-update.
     pub async fn open(hub: &Rc<Hub<P>>, parts: Option<UpdateParts<P>>) -> Option<Rc<Self>> {
         let p = parts?;
-        let (Some(image), Some(board)) = (BoardId::new(p.image), BoardId::new(p.board)) else {
-            log::error!("update: bad id {:?} {:?}", p.image, p.board);
+        let Some(board) = BoardId::new(p.board) else {
+            log::error!("update: bad board id {:?}", p.board);
             return None;
         };
         let cfg = fwupdate::Config::new(Identity {
-            image,
             board,
             chip_id: p.chip_id,
             running: p.version,
@@ -472,7 +470,6 @@ impl<P: Platform> Ctl<P> {
                 svc,
                 buf: p.buf,
             }),
-            image,
             device_id: p.device_id,
             auto_check,
             vfs: RefCell::new(None),
@@ -655,9 +652,8 @@ impl<P: Platform> Ctl<P> {
                 let mut head = [0u8; fwupdate::package::HEADER_LEN];
                 let size = source.stat().await.map_or(0, |m| m.size);
                 let short = match source.read_full(&mut head).await {
-                    // (a package of another image is refused as that, whatever its length)
                     Ok(n) => fwupdate::Header::parse(&head[..n]).is_ok_and(|h| {
-                        h.image == self.image && size > 0 && size < h.package_len()
+                        size > 0 && size < h.package_len()
                     }),
                     Err(_) => false,
                 };

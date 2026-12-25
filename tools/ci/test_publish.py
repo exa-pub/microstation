@@ -71,10 +71,13 @@ def build(dist, version):
     def write(name, text="x"):
         with open(os.path.join(dist, name), "w") as f:
             f.write(text)
-    for id in [*plan.IMAGES, *OLD]:
-        boards = [b["id"] for b in BOARDS if id in (b["id"], b["image"])]
+    for id in plan.IMAGES:
+        boards = [b["id"] for b in BOARDS if id == b["image"]]
         write(f"{id}-{v}.gbfw")
-        write(f"manifest-{id}.json", json.dumps({"releases": [{"version": v, "boards": boards}]}))
+        write(f"{id}-{v}.manifest.json", json.dumps({"releases": [{"image": id, "version": v, "boards": boards}]}))
+    for id in OLD:
+        write(f"{id}-{v}.gbfw")
+        write(f"manifest-{id}.json", json.dumps({"board": id, "releases": [{"version": v}]}))
     for b in BOARDS:
         write(f"{b['image']}-{v}-boot-{b['flashMb']}mb.bin")
     for i in plan.IMAGES:
@@ -99,8 +102,8 @@ class Publish(unittest.TestCase):
             publish.release(version, d, "sha", None)
             publish.rc(version, d)
 
-    def offered(self, id):
-        return publish.manifest(self.github.fetch(f"{publish.DOWNLOAD}/rc/manifest-{id}.json"))[0]
+    def offered(self, name="manifest.json"):
+        return publish.version_of(self.github.fetch(f"{publish.DOWNLOAD}/rc/{name}"))
 
     def listed(self):
         return {r["tag_name"]: r for r in json.loads(self.github.releases["rc"]["assets"]["releases.json"])}
@@ -117,31 +120,35 @@ class Publish(unittest.TestCase):
         self.assertEqual((r["prerelease"], r["draft"], r["latest"]), (True, False, False))
         boots = {f"{b['image']}-0.6.0-rc.2-boot-{b['flashMb']}mb.bin" for b in BOARDS}
         self.assertEqual(set(r["assets"]), {
-            *(f"{id}-0.6.0-rc.2.gbfw" for id in [*plan.IMAGES, *OLD]), *(f"manifest-{id}.json" for id in [*plan.IMAGES, *OLD]),
+            *(f"{id}-0.6.0-rc.2.gbfw" for id in [*plan.IMAGES, *OLD]), "manifest.json", *(f"manifest-{id}.json" for id in OLD),
             *(f"{id}-0.6.0-rc.2-full.bin" for id in OLD), *boots, "debug-symbols-0.6.0-rc.2.zip", "checksums.txt"})
         self.assertEqual(r["assets"]["checksums.txt"].count(b"\n"), len(r["assets"]) - 1)
         self.publish("v0.6.0")
         r = self.github.releases["v0.6.0"]
         self.assertEqual((r["prerelease"], r["draft"], r["latest"]), (False, False, True))
-        self.assertEqual({self.offered(id) for id in [*plan.IMAGES, *OLD]}, {"v0.6.0"})
+        self.assertEqual({self.offered(n) for n in ("manifest.json", *(f"manifest-{id}.json" for id in OLD))}, {"v0.6.0"})
+        # every board finds its image in the one manifest
+        releases = json.loads(r["assets"]["manifest.json"])["releases"]
+        self.assertEqual({(x["image"], id) for x in releases for id in x["boards"]}, {(b["image"], b["id"]) for b in BOARDS})
         # a release promoted from an older candidate takes nothing back
         self.publish("v0.6.1-rc.1")
         self.publish("v0.5.9")
-        self.assertEqual(self.offered("s3-round"), "v0.6.1-rc.1")
+        self.assertEqual(self.offered(), "v0.6.1-rc.1")
 
     def test_nothing_without_every_file(self):
-        for name in ("s3-oled-0.6.0.gbfw", "manifest-p4.json", "s3-round-0.6.0-boot-8mb.bin", "core2-v13-0.6.0-full.bin",
+        for name in ("s3-oled-0.6.0.gbfw", "p4-0.6.0.manifest.json", "s3-round-0.6.0-boot-8mb.bin", "core2-v13-0.6.0-full.bin",
                      "manifest-epaper-1in54-v2.json", "s3-compact-0.6.0.elf"):
             with self.assertRaisesRegex(SystemExit, name):
                 self.publish("v0.6.0", [name])
         self.assertNotIn("v0.6.0", self.github.releases)
-        # a usable board that its image's manifest does not name
-        with tempfile.TemporaryDirectory() as d:
-            build(d, "v0.6.0")
-            with open(os.path.join(d, "manifest-s3-compact.json"), "w") as f:
-                json.dump({"releases": [{"version": "0.6.0", "boards": ["stickS3"]}]}, f)
-            with self.assertRaisesRegex(SystemExit, "sticks3"):
-                publish.release("v0.6.0", d, "sha", None)
+        # a usable board in no image, or in two
+        for image, boards in (("s3-compact", []), ("s3-oled", ["sticks3"])):
+            with tempfile.TemporaryDirectory() as d:
+                build(d, "v0.6.0")
+                with open(os.path.join(d, f"{image}-0.6.0.manifest.json"), "w") as f:
+                    json.dump({"releases": [{"image": image, "version": "0.6.0", "boards": boards}]}, f)
+                with self.assertRaisesRegex(SystemExit, "sticks3"):
+                    publish.release("v0.6.0", d, "sha", None)
 
     def test_a_failed_upload_is_tried_again_and_a_draft_finished(self):
         self.github.fail_uploads = 3
@@ -151,7 +158,7 @@ class Publish(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.publish("v0.6.0")
         self.assertTrue(self.github.releases["v0.6.0"]["draft"])
-        self.assertEqual(self.offered("p4"), "v0.6.0-rc.1")
+        self.assertEqual(self.offered(), "v0.6.0-rc.1")
         self.github.fail_uploads = 0
         self.publish("v0.6.0")
         self.assertFalse(self.github.releases["v0.6.0"]["draft"])
@@ -171,7 +178,7 @@ class Publish(unittest.TestCase):
         self.assertIn("s3-compact-0.6.0-rc.1.gbfw", names)
         self.assertIn("s3-compact-0.6.0-rc.1-boot-8mb.bin", names)
         self.assertFalse(any(n.endswith("-full.bin") or n.startswith(("manifest", "core2")) for n in names))
-        # (from the manifests again, if the list is lost)
+        # (from the releases' manifests again, if the list is lost)
         del self.github.releases["rc"]["assets"]["releases.json"]
         self.publish("v0.6.0-rc.2")
         self.assertEqual(self.listed()["v0.6.0-rc.1"], new)

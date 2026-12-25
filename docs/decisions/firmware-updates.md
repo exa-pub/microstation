@@ -7,26 +7,34 @@ Status: accepted, 2026-12.
 Stations fetch updates from the project's GitHub Releases, with no host of our own:
 
 ```
-https://github.com/exa-pub/microstation/releases/latest/download/manifest-<image>.json
+https://github.com/exa-pub/microstation/releases/latest/download/manifest.json
 ```
 
 With "Release candidates" on, `download/rc` replaces `latest/download`
-([channels](release-channels.md)). A manifest lists its release alone, by the versioned URL
-(`.../releases/download/vX.Y.Z/<image>-X.Y.Z.gbfw`): a download begun before a newer release
-still finds its file. The owner's choice: nothing to run beside the releases.
+([channels](release-channels.md)). The manifest lists its release's images, each with its boards,
+by the versioned URL (`.../releases/download/vX.Y.Z/<image>-X.Y.Z.gbfw`): a download begun before a
+newer release still finds its file. The owner's choice: nothing to run beside the releases.
 
-## By the image, not the board
+## By the board, not the image
 
-- **A station asks for its [image](shared-images.md)** (`manifest-s3-compact.json`) and takes only
-  packages of that image. One manifest and one package serve all its boards: 7 of each, not 142.
-- **A release in the manifest names its boards.** A station whose board is not named is not offered
-  it, so no image without its board can reach it.
-- **A board that moves to another image is no dead end:** the old image's manifest gets a second
-  release for that board alone, the new image packed under the old one's id. It stays there as
-  long as stations may be on the old image; whoever took it asks by the new image.
-- **Stations before v0.6.0 ask by their board's id.** For the Core2 v1.3 and the ePaper-1.54 V2
-  every release has the image under that name too. The other boards' old manifests are gone:
-  their one-board images are not updated, and the installer moves them to the shared one.
+- **A station looks for its board's id** and takes the package listed for it. A board's id never
+  changes; which boards share an [image](shared-images.md), and what it is called, may change with any
+  release. The running image plays no part, so a station of any age finds its firmware after any
+  regrouping, without a word about the old images.
+- **A board on no list is offered nothing.**
+- **One file for all boards** (about 6 kB), so a release cannot disagree with itself. The station
+  reads it piece by piece: its length is not bounded by memory.
+- **It can grow, but not change:** stations ignore keys they do not know, and releases for other
+  boards whatever their shape. A higher `format` stops every station in the field: what they could
+  not read gets another file name beside this one.
+- **What still protects a station** from an image without its board: the manifest's word, the
+  package's own list of boards, the chip, size and SHA-256; then the image itself, which looks for
+  the board before it drives a pin, goes back at once, and is not tried again.
+- **A package from a file** (`fwupdate FILE`) has no manifest: it must list the board, or be of
+  the board's own image, as those before v0.6.0 are.
+- **Stations before v0.6.0** read `manifest-<board>.json` and take only a package under their
+  board's id. Every release has both for the Core2 v1.3 and the ePaper-1.54 V2. The other boards'
+  are gone: the installer moves them to the shared images.
 
 ## Redirects
 
@@ -46,7 +54,7 @@ signature. The asset host honours `Range`, so a resume starts at the last checkp
 ## Trust
 
 Packages are **not signed**: the owner's choice, open firmware anyone may build and install.
-The station checks image, chip, size and the image's SHA-256 before it switches slots, and the
+The station checks board, chip, size and the image's SHA-256 before it switches slots, and the
 automatic path only moves forward. Against a substituted package the protection is TLS: the
 manifest names the SHA-256 and comes over connections checked against the **root** CAs in
 `firmware/certs`, every received record authenticated
