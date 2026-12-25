@@ -329,7 +329,8 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     assert!(
         script.contains(&format!("RELEASES={REPO}\n"))
             && script.contains(r#"--base-url "$RELEASES/download/v$VERSION""#)
-            && script.contains(r#"-o "$OUT/manifest-$id.json""#),
+            && script.contains(r#""$IMAGE-$VERSION.manifest.json" --boards "$BOARDS""#)
+            && script.contains(r#"package "$id" "manifest-$id.json""#),
         "firmware/release.sh"
     );
     for image in read("firmware/images.txt").lines() {
