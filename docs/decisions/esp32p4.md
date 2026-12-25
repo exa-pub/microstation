@@ -43,6 +43,4 @@ A call's downlink (about 10 kB/s) costs under 0.1 % of a 360 MHz core; ChaCha20 
 `tests/soc_p4.py` in m5emu: panic and backtrace, the watchdog's reset and the next boot's
 record of it, an update from a file through the other slot and its confirmation, MbedTLS's
 self tests, a handshake inside the image and `tlsrec` records both ways (the console's `crypto`
-and `tls`, bring-up builds). m5emu needs `tools/ci/m5emu-p4-rng.patch`: its P4 has no random
-number registers; and `m5emu-gdma-outfifo.patch` for audio: its DMA's FIFO read empty while a
-transfer ran, and esp-hal's start waits for the first data in it.
+and `tls`, bring-up builds).

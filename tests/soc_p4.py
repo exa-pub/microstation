@@ -15,8 +15,7 @@ runs it with one):
     python3 tests/soc_p4.py --no-build   # the images built last time
 
 Builds in .target/soc-p4/ (the firmware in the P4's target directory of tests/boards.py,
-fwpack and vfs's `mkflash` for the host). Needs m5emu with tools/ci/m5emu-p4-rng.patch (the P4's random number
-register; `tools/ci/m5emu.sh DIR` builds that m5emu) and the RISC-V GCC (CONTRIBUTING.md). Evidence: tests/evidence/soc_p4/.
+fwpack and vfs's `mkflash` for the host). Needs m5emu (`tools/ci/m5emu.sh DIR` builds it) and the RISC-V GCC (CONTRIBUTING.md). Evidence: tests/evidence/soc_p4/.
 """
 import os, re, subprocess, sys
 

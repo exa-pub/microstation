@@ -1,0 +1,19 @@
+diff --git a/crates/core/esp-periph/src/i2s.rs b/crates/core/esp-periph/src/i2s.rs
+index 7eaceff..c5f4629 100644
+--- a/crates/core/esp-periph/src/i2s.rs
++++ b/crates/core/esp-periph/src/i2s.rs
+@@ -303,7 +303,13 @@ impl I2s {
+         }
+         self.rx_bytes += out.len() as u32;
+         let eof = self.rx_eof_bytes();
+-        if eof != 0 && self.rx_bytes >= eof { self.rx_bytes %= eof; self.int_raw |= 1; }
++        if eof != 0 && self.rx_bytes >= eof {
++            self.rx_bytes %= eof;
++            // RX_DONE at an EOF is the C5's RX_DONE_MODE (bit 14 of its RX_CONF; reserved on the P4).
++            // Without it RX_DONE means a full FIFO, which the DMA empties here: an S3 keeps it 0
++            // through seconds of a stream with RX_STOP_MODE 2 and RXEOF_NUM 4094 (measured)
++            if self.moved_layout() && self.rx_conf & 1 << 14 != 0 { self.int_raw |= 1; }
++        }
+         out
+     }
+     /// Bytes after which the receiver marks a DMA descriptor EOF (RXEOF_NUM, a byte count in

@@ -22,11 +22,9 @@ emulator run per board: m5emu boots once
 and forks a branch per check (`--branches`), headless, `--fast`, without network, with a fixed
 seed and clock. The board's wiring is compared with m5emu's first (`tools/boarddesc/m5emu.py
 verify`): a difference fails the board. Needs m5emu ($M5EMU, default
-`.target/m5emu/target/release/m5emu` of this checkout or the main one); on the S3 its I2C model
-must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal, and its
-UART must clear UART_ID's REG_UPDATE (a board with its console on UART0) (both proposed
-upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
-tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
+`.target/m5emu/target/release/m5emu` of this checkout or the main one; `tools/ci/m5emu.sh DIR`
+builds the one CI runs). Evidence: tests/evidence/boards/<id>/ (screenshots, console, the
+emulator's report, result.txt).
 """
 import concurrent.futures, json, os, re, struct, subprocess, sys, time, tomllib, zlib
 
@@ -131,12 +129,19 @@ NAMES = {(1, 0, 0): "red", (0, 1, 0): "green", (0, 0, 1): "blue", (1, 1, 0): "ye
          (0, 1, 1): "cyan", (1, 0, 1): "magenta", (1, 1, 1): "white", (0, 0, 0): "black"}
 
 
-def bars(path, size):
+# glasses mounted upside down that m5emu's pictures show as their controller scans them; its page
+# turns them (`screen_rotation = 180` of the device's look)
+UPSIDE_DOWN = {"atoms3r-echo-pyramid"}
+
+
+def bars(path, size, upside_down=False):
     """The colours of the bars, of a picture of `size`: down each column (what most of a row is),
     from the first colour (the title over them is black and white) to the second, thin runs
     (outlines, text) left out. (m5emu draws some glasses as their controller scans them, a
     quarter turn from how the board mounts them: turned back, either way.)"""
     w, h, px = png_pixels(path)
+    if upside_down:
+        px = [r[::-1] for r in px[::-1]]
     if (w, h) != size and (h, w) == size:
         turned = [bars_of([list(r) for r in zip(*px[::-1])]), bars_of([list(r) for r in zip(*px)][::-1])]
         return BARS if BARS in turned else turned[0]
@@ -181,8 +186,9 @@ def run(id, image):
     # the console's lines: m5emu's `serial` is an S3's or a P4's USB port (and the ESP32's UART0)
     ser = "uart0" if soc in ("esp32s3", "esp32p4") and st.get("console") == "uart" else "serial"
     # the first recording starts the codec (whose start is muted for its settling), the second
-    # runs on it: 1 kHz at -26 dBFS for the microphones meanwhile
-    script = [f"{MIC_AT} {ser} mic 300", f"{MIC_AT + 0.05} {ser} mic 1000", f"{MIC_AT} mic 1000 1.8 0.05"]
+    # runs on it: 1 kHz at 80 dB SPL for the microphones meanwhile, a phone's tone at arm's length
+    # (m5emu's amplitude 1 is 94 dB SPL)
+    script = [f"{MIC_AT} {ser} mic 300", f"{MIC_AT + 0.05} {ser} mic 1000", f"{MIC_AT} mic 1000 1.8 0.2"]
     reference = audio.get("echo_ref") in ("board-loopback", "codec-internal")
     if reference:
         script.append(f"{DUPLEX_AT} {ser} duplex 2")
@@ -340,7 +346,7 @@ def run(id, image):
             if lit > len(outside) // 100:
                 errs.append(f"drawn outside the round glass ({lit} pixels)")
         if colours:
-            seen = bars(os.path.join(d, "colors.png"), (w, h))
+            seen = bars(os.path.join(d, "colors.png"), (w, h), dev in UPSIDE_DOWN)
             out.append("colours: " + ("as named" if seen == BARS else " | ".join(" ".join(c) for c in seen)))
             if seen != BARS:
                 errs.append("the colour test's bars are not where and as they are named")
