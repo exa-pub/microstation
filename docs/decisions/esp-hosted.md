@@ -32,8 +32,7 @@
 ## Slave versions
 
 All five that boards ship work in m5emu (`tests/cloud_p4.py`: WiFi, sign-in, the bot's
-commands, a chat message; m5emu needs `tools/ci/m5emu-sdio-restart.patch` for 3.0). What each
-needs of the host:
+commands, a chat message). What each needs of the host:
 
 | Slave | Mode | Needs |
 | --- | --- | --- |

@@ -1,0 +1,42 @@
+diff --git a/crates/chips/src/audio/es8388/mod.rs b/crates/chips/src/audio/es8388/mod.rs
+index 3826c63..b2168f0 100644
+--- a/crates/chips/src/audio/es8388/mod.rs
++++ b/crates/chips/src/audio/es8388/mod.rs
+@@ -104,6 +104,10 @@ impl AudioChip for Es8388 {
+         Path { on, muted: r.bit(15, 2), gain_db: [gain_of(route[0]), gain_of(route[1])], route, port }
+     }
+ 
++    /// Line level (a guess, as `WIRED_REFERENCE_DB`): the drivers leave the reference's PGA at 0 dB
++    /// (https://github.com/78/xiaozhi-esp32/blob/275a70764fb24fb7c9bd0e2aee5112d51a313902/main/audio/codecs/es8388_audio_codec.cc#L161-L163).
++    fn reference_db(&self) -> f32 { 0.0 }
++
+     fn set_reset(&mut self, asserted: bool) { if asserted { self.regs.reset(); } }
+ }
+ 
+diff --git a/crates/chips/src/audio/mod.rs b/crates/chips/src/audio/mod.rs
+index f0919e2..2988254 100644
+--- a/crates/chips/src/audio/mod.rs
++++ b/crates/chips/src/audio/mod.rs
+@@ -198,6 +198,8 @@ pub trait AudioChip: emu_snap::Snap {
+     /// What stands before the capture side's inputs where a board wires a microphone: by default
+     /// an analog one at an ADC that takes 1 V rms (AVDD / 3.3), as most of the codecs here do.
+     fn microphone(&self) -> Mic { Mic::on_adc(0.0) }
++    /// The level at which a board's wired speaker signal reaches the chip's inputs, dB.
++    fn reference_db(&self) -> f32 { WIRED_REFERENCE_DB }
+     /// The chip's reset (or power-down) pin: asserted, the chip returns to its reset state.
+     fn set_reset(&mut self, _asserted: bool) {}
+ }
+@@ -337,11 +339,11 @@ impl<T: AudioChip + Send> ChipIn<T> {
+     pub fn new(chip: std::sync::Arc<std::sync::Mutex<T>>) -> Self { ChipIn(chip, true, 0) }
+     fn convert(&mut self, air: &mut Air, rate: u32, slots: u8, frames: usize, reference: &[i16]) -> Option<Vec<i16>> {
+         if !self.1 { return None; }
+-        let (path, ear) = { let chip = self.0.lock().unwrap(); (chip.capture(), chip.microphone().ear()) };
++        let (path, ear, reference_db) = { let chip = self.0.lock().unwrap(); (chip.capture(), chip.microphone().ear(), chip.reference_db()) };
+         // a powered-down capture side does not drive its data line
+         if !path.on { return None; }
+         let r = |i: usize| reference.get(i).copied().unwrap_or(0);
+-        let divider = db(WIRED_REFERENCE_DB as f64) as f32;
++        let divider = db(reference_db as f64) as f32;
+         let mask = self.2;
+         let sound = air.take(rate, frames);
+         let mut input = |ch: u8, i: usize, s: i16| if mask & (1 << ch) != 0 { r(i) as f32 * divider } else { air.hear(s, &ear) };

@@ -11,9 +11,8 @@ Toolchain and commands: [CONTRIBUTING.md](../CONTRIBUTING.md).
    [m5emu](https://github.com/exa-pub/m5emu). About an hour; **once per release cut**. A
    single test only for a problem that exists on the device and not on the host. m5emu does
    not model cache misses or watchdogs: compare instruction counts, not times.
-   m5emu must have the fixes this firmware relies on: coprocessor enable after reset, TIMG
-   alarms and level interrupts, I2S descriptor write-back and TX idle, 16-bit mono receive
-   order, and the WiFi MAC's receive descriptor list (`M5EMU` names the binary).
+   `M5EMU` names the binary; `tools/ci/m5emu.sh DIR` builds the one this firmware needs. Its
+   host sound at full scale is 94 dB SPL at the microphones.
 4. **Boards**: radio timing, flash stalls, audio through air, the e-paper panel.
 
 A failing snapshot test writes the new picture and names it; the crate's tests say how to

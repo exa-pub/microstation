@@ -1,9 +1,8 @@
 # LCEDA EDA-Robot-Pro, the course's robot dog: the 0.96" 128×64 SSD1306 on I2C, an INMP441, a
 # MAX98357, BOOT and a touch key. Format: docs/decisions/board-descriptor.md.
 # Sources: m5emu's `eda-robot-pro` (xiaozhi's `lceda-course-examples/eda-robot-pro`: the SSD1306
-# not mirrored). m5emu draws that picture upside down: its glass has no `turns` (Kevin Box's
-# has); xiaozhi's setting is kept. Emulator-verified only. Not driven: the four servos, the
-# battery.
+# not mirrored). m5emu's picture is as the controller scans it, upside down. Emulator-verified
+# only. Not driven: the four servos, the battery.
 
 [board]
 vendor = "LCEDA"

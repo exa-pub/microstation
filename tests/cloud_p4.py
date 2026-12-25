@@ -16,8 +16,8 @@ slave on SDIO, against tools/fakegrok, once per C6 image given:
     python3 tests/cloud_p4.py --no-build C6_IMAGE...  # the image built last time
 
 C6 images: m5emu's co-processor firmware (its `firmware.toml` files: 1.4.7, 2.3.2, 2.12.3,
-2.13.1, 3.0.10). Needs fakegrok (`tests/run.sh cloud` builds it), m5emu with tools/ci's patches
-(`m5emu.sh`: the P4's RNG, the co-processor's reset) and the RISC-V GCC (CONTRIBUTING.md). hostsim reads the screen
+2.13.1, 3.0.10). Needs fakegrok (`tests/run.sh cloud` builds it), m5emu
+(`tools/ci/m5emu.sh DIR` builds it) and the RISC-V GCC (CONTRIBUTING.md). hostsim reads the screen
 ($HOSTSIM, `tests/run.sh` builds it). Real time (the network is
 the host's): about two minutes per image. Evidence: tests/evidence/cloud_p4/<image>/.
 """

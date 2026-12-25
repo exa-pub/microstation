@@ -20,7 +20,7 @@ import e2e_cloud as cloud
 from e2e_cloud import (CACHE, EOL, Frames, Skip, expect, mem_console, mem_text, stack_after)
 from station import (EVIDENCE, HOSTSIM, ROOT, Failure, hostsim, plain, png_to_rgb, rgb565_key, tone_level)
 from fakegrok import HOST_ADDR, FakeError
-from m5emu_harness import bmp_to_rgb, png_from_rgb
+from m5emu_harness import png_from_rgb
 
 IMAGE = cloud.CLOUD_IMAGE
 BUILDSRV = os.environ.get("BUILDSRV", os.path.join(ROOT, ".target/host/release/buildsrv"))
@@ -607,7 +607,7 @@ def ask(lab, clip, tries=3):
     rig = lab.rig
     for attempt in range(1, tries + 1):
         mark = rig.mark()
-        rig.play(clip)
+        rig.play(clip, room=True)
         try:
             lab.wait(r"audio: playing at \d+ Hz", mark, timeout=40)
             return mark, attempt
@@ -1801,7 +1801,7 @@ def test_d1_wake_word(port):
         calling = None
         for bmp in frames.seen:
             path = os.path.join(lab.dir, ".frame.png")
-            w, h, rgb = bmp_to_rgb(bmp)
+            w, h, rgb = rig.emu.rgb_of(bmp)
             with open(path, "wb") as f: f.write(png_from_rgb(w, h, rgb))
             if rig.find_text("Calling", path) and rig.find_text(bot, path):
                 rig.shots += 1

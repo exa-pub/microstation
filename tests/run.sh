@@ -20,9 +20,8 @@
 #                                # packages (tools/fwpack) and a static update server (crates/fwupdate/emu/serve.py)
 #   tests/run.sh update rollback # only the update tests whose names contain one of the words
 #
-# Needs: the `esp` Rust toolchain (~/export-esp.sh), espflash, python3, and m5emu with the
-# fixes listed in docs/development.md ($M5EMU, default:
-# `m5emu` on the PATH). Ports used: 18110-18139 (emulators), 18180-18182 (time
+# Needs: the `esp` Rust toolchain (~/export-esp.sh), espflash, python3, and m5emu
+# (tools/ci/m5emu.sh builds it; $M5EMU, default: `m5emu` on the PATH). Ports used: 18110-18139 (emulators), 18180-18182 (time
 # and TLS test servers on the docker0 address 172.17.0.1, where the emulated device reaches this
 # host), 18160-18162 (fakegrok: HTTPS, HTTP, control; $FAKEGROK_PORT moves all three), 18175
 # (buildsrv, stage 3; $BUILDSRV_PORT); the update suite: 18190-18197 (emulators) and 18198 (its

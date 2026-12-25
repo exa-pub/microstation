@@ -17,6 +17,10 @@ import base64, json, os, re, socket, struct, subprocess, threading, time, urllib
 
 M5EMU = os.environ.get("M5EMU", "m5emu")
 
+# glasses mounted upside down that m5emu shows, and touches, as their controller scans them: the
+# pictures taken here are turned, and so are the touches
+UPSIDE_DOWN = {"atoms3r-echo-pyramid", "esp32-p4-wifi6-touch-lcd-7b"}
+
 
 def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
@@ -101,6 +105,7 @@ class Emu:
         `device`: m5emu's device (default $STATION_DEVICE, else the Core2 v1.3; another board's
         console: $STATION_CONSOLE)."""
         device = device or os.environ.get("STATION_DEVICE", "core2-v1.3")
+        self.upside_down = device in UPSIDE_DOWN
         self.port = port or free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         cmd = [M5EMU, "--device", device, "--port", str(self.port), *(["--fast"] if fast else []), *args, *images]
@@ -216,7 +221,11 @@ class Emu:
     def get_state(self): return self.get("/api/state")
     def emu_time(self): return self.get_state()["time"]
 
-    def touch(self, x, y, down): self.command(t="touch", x=x, y=y, down=1 if down else 0)
+    def touch(self, x, y, down):
+        if self.upside_down:
+            w, h = struct.unpack_from("<ii", self.screenshot_bmp(), 18)
+            x, y = w - 1 - x, abs(h) - 1 - y
+        self.command(t="touch", x=x, y=y, down=1 if down else 0)
     def tap(self, x, y, hold=0.12):
         """A tap. `hold` is emulated seconds; the emulator itself guarantees at least 60 ms."""
         self.touch(x, y, True); self.sleep_emu(hold); self.touch(x, y, False)
@@ -252,7 +261,15 @@ class Emu:
             return self.blobs.pop(rid)
 
     def screenshot_bmp(self): return self.get("/api/screenshot.bmp", raw=True)
-    def screenshot_rgb(self): return bmp_to_rgb(self.screenshot_bmp())
+    def screenshot_rgb(self): return self.rgb_of(self.screenshot_bmp())
+    def rgb_of(self, bmp):
+        w, h, rgb = bmp_to_rgb(bmp)
+        if self.upside_down:
+            back = rgb[::-1]          # (the pixels in reverse, each BGR)
+            rgb = bytearray(back)
+            rgb[0::3], rgb[2::3] = back[2::3], back[0::3]
+            rgb = bytes(rgb)
+        return w, h, rgb
     def screenshot_png(self, path):
         w, h, rgb = self.screenshot_rgb()
         with open(path, "wb") as f: f.write(png_from_rgb(w, h, rgb))
@@ -265,7 +282,7 @@ class Emu:
             time.sleep(0.05)
             cur = self.screenshot_bmp()
             if cur != last: last, since = cur, time.time()
-            elif time.time() - since >= quiet: return bmp_to_rgb(cur)
+            elif time.time() - since >= quiet: return self.rgb_of(cur)
         raise TimeoutError("the screen keeps changing")
 
     # ------------------------------------------------------------ time

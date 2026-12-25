@@ -77,6 +77,7 @@ bus = "i2c"
 address = 0x5a
 int = 11
 reset = "touch_reset"
+mount = { mirror_y = true, swap_xy = true }
 
 [[wiring.part]]
 id = "rtc"
@@ -138,8 +139,10 @@ up = [
   { delay_ms = 120 },
 ]
 
-# The glass is a quarter turn from the CO5300's scan: MADCTL A0h (MY, MV) as Waveshare's BSP and
-# xiaozhi's table write it. Rounded corners: xiaozhi keeps 48 px of each corner free.
+# The glass is a quarter turn from the CO5300's scan: MADCTL A0h (MY, MV) as Waveshare's BSP writes
+# it, and the touch panel, which reports in the scan's axes, turned with it (not tried on hardware).
+# xiaozhi's table writes A0h too, but its driver then clears it to 00h: its touch needs no turn.
+# Rounded corners: xiaozhi keeps 48 px of each corner free.
 # No backlight: the brightness is the panel's own (WRDISBV).
 [station.screen]
 part = "lcd"
