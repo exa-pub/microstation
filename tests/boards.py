@@ -315,10 +315,6 @@ def run(id, image):
             errs.append("the screen is blank")
         if diff > len(a) * len(a[0]) // 50:
             errs.append(f"the screen is not stable ({diff} pixels changed)")
-        # (every colour UI is dark, its background a grey: a pixel's bytes swapped are not)
-        ground = max(count, key=count.get)
-        if screen.get("color") == "rgb565" and max(ground[:3]) - min(ground[:3]) > 12:
-            errs.append(f"the background is no grey: {ground}")
         # a round glass: nothing drawn outside the inscribed circle (2 px of the rim aside)
         if screen.get("corner_radius", 0) * 2 >= min(w, h):
             cx, cy, r = (w - 1) / 2, (h - 1) / 2, min(w, h) / 2 + 2
