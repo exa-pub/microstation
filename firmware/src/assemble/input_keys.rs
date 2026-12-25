@@ -119,35 +119,14 @@ impl Ladder {
     }
 }
 
-/// ... of the board's pad, whichever it is: the pin is part of esp-hal's types, so the reading
-/// is a closure over it.
+/// ... of the board's pad, whichever it is.
 #[cfg(all(board_keys = "gpio-ladder", shared))]
-pub(super) struct Ladder(alloc::boxed::Box<dyn FnMut() -> Option<u16>>);
+pub(super) struct Ladder(super::shared::AdcRead);
 
 #[cfg(all(board_keys = "gpio-ladder", shared))]
 impl Ladder {
     pub(super) fn new(pad: u8) -> Option<Self> {
-        use esp_hal::{
-            analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation},
-            peripherals::{self, ADC1},
-        };
-        macro_rules! on {
-            ($pad:expr, $n:literal, $gpio:ident) => {
-                if $pad == $n {
-                    // SAFETY: the board's ladder has the pad and the ADC to itself
-                    let (adc, pin) = unsafe { (ADC1::steal(), peripherals::$gpio::steal()) };
-                    let mut cfg = AdcConfig::new();
-                    let mut pin = cfg
-                        .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(pin, Attenuation::_11dB);
-                    let mut adc = Adc::new(adc, cfg);
-                    return Some(Self(alloc::boxed::Box::new(move || {
-                        nb::block!(adc.read_oneshot(&mut pin)).ok()
-                    })));
-                }
-            };
-        }
-        desc::ladder_pads!(on, pad);
-        None
+        super::shared::adc_pad(pad).map(Self)
     }
 
     /// The pad's voltage, mV.

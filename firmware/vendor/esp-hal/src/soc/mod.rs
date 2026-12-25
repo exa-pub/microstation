@@ -87,6 +87,10 @@ fn hal_main(a0: usize, a1: usize, a2: usize) -> ! {
 
     setup_stack_guard();
 
+    // (station: the thread pointer is undefined after a reset, and esp-rtos takes anything but
+    // zero for the running thread)
+    unsafe { core::arch::asm!("mv tp, zero", options(nomem, nostack)) };
+
     unsafe {
         main(a0, a1, a2);
     }
@@ -225,6 +229,11 @@ mod xtensa {
             l32r   a2, sym_stack_chk_guard
             l32r   a3, stack_guard_value
             s32i.n a3, a2, 0
+
+            // (station: undefined after a reset, and esp-rtos takes anything but zero for the
+            // running thread)
+            movi.n a2, 0
+            wur.threadptr a2
 
             l32r   a2, sym_esp32_init
             callx4 a2

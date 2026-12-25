@@ -605,6 +605,31 @@
 +        w.sar1_en_pad_force().set_bit()
 +    });
 +}
+--- a/esp-hal/src/soc/mod.rs
++++ b/esp-hal/src/soc/mod.rs
+@@ -87,6 +87,10 @@
+ 
+     setup_stack_guard();
+ 
++    // (station: the thread pointer is undefined after a reset, and esp-rtos takes anything but
++    // zero for the running thread)
++    unsafe { core::arch::asm!("mv tp, zero", options(nomem, nostack)) };
++
+     unsafe {
+         main(a0, a1, a2);
+     }
+@@ -226,6 +230,11 @@
+             l32r   a3, stack_guard_value
+             s32i.n a3, a2, 0
+ 
++            // (station: undefined after a reset, and esp-rtos takes anything but zero for the
++            // running thread)
++            movi.n a2, 0
++            wur.threadptr a2
++
+             l32r   a2, sym_esp32_init
+             callx4 a2
+ 
 --- a/esp-hal/src/spi/master/dma.rs
 +++ b/esp-hal/src/spi/master/dma.rs
 @@ -389,7 +389,18 @@
