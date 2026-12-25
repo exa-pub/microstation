@@ -68,7 +68,8 @@ const HEAP_STATIC: usize = 112 * 1024;
 ))]
 const HEAP_STATIC: usize = 104 * 1024;
 /// A shared image takes these buffers, and the audio rings' 24 KiB, out of the heap: a board
-/// has as much left as in an image of its own.
+/// has as much left as in an image of its own. (With the microphone on the
+/// speaker's port the rings are 32 KiB: that board has 8 KiB less heap.)
 #[cfg(shared)]
 const HEAP_STATIC: usize = (112 + 24) * 1024;
 /// What a bring-up image leaves of it to the main stack, where the microphone on the speaker's
