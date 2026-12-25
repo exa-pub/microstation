@@ -66,7 +66,7 @@ pub fn choose(flash: &mut impl ReadNorFlash) -> Result<(), Unknown> {
             .find(|b| b.caps.id == id.as_str())
             .ok_or(Unknown::NotHere(*id))?,
         // (released before there were ids: the one board of the image with this flash)
-        (None, Some((i, bytes))) if flash.capacity() == bytes => &BOARDS[i],
+        (None, Some((i, bytes))) if bytes.is_none_or(|n| n == flash.capacity()) => &BOARDS[i],
         _ => return Err(Unknown::NoId),
     };
     if !fits(b) {

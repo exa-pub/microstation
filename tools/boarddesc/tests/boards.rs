@@ -904,15 +904,15 @@ fn an_image_holds_the_boards_of_its_chip_and_ui() {
     let fw = image::firmware(&compact).unwrap();
     assert!(fw.contains(&format!("BOARDS: [Desc; {}]", compact.len())));
     // a flash without an id belongs to the board released before there were ids, by its size
-    assert!(fw.contains("WITHOUT_ID: Option<(usize, usize)> = None;"));
+    assert!(fw.contains("WITHOUT_ID: Option<(usize, Option<usize>)> = None;"));
     let paper = Image::parse("s3-epaper").unwrap().boards(&all);
     let i = paper.iter().position(|b| b.station.id == "epaper-1in54-v2").unwrap();
     let old = image::firmware(&paper).unwrap();
-    assert!(old.contains(&format!("WITHOUT_ID: Option<(usize, usize)> = Some(({i}, 8388608));")), "{old}");
+    assert!(old.contains(&format!("WITHOUT_ID: Option<(usize, Option<usize>)> = Some(({i}, Some(8388608)));")), "{old}");
     let small = Board::parse(&text("zectrix-note4").replace("flash_mb = 16", "flash_mb = 8")).unwrap();
     let mut two = paper.clone();
     two.push(&small);
-    assert!(image::firmware(&two).unwrap_err().contains("the only board with its flash size"));
+    assert!(image::firmware(&two).unwrap_err().contains("nothing tells the two apart"));
     // pins and peripherals as numbers: an MCLK-less codec on the second I2C bus's board
     assert!(fw.contains("i2c: I2cWires { port: 0, sda: 38, scl: 39, khz: 400 }, i2caux: I2cWires { port: 1, sda: 45, scl: 0, khz: 400 }"), "{fw}");
 }

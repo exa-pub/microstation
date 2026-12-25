@@ -113,16 +113,25 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
     pads.dedup();
     let arms: String = pads.iter().map(|n| format!("$with!({n}, GPIO{n}); ")).collect();
     let _ = writeln!(o, "/// `$with!(n, GPIOn)` for every ADC pad a board uses.\n#[allow(unused_macros)]\nmacro_rules! adc_pads {{\n    ($with:ident) => {{ {arms}}};\n}}\n#[allow(unused_imports)]\npub(crate) use adc_pads;");
-    // the board of a flash without an id; the flash's size says that it is not another one
+    // The board of a flash without an id. Another board of the image could have lost its id: the
+    // flash's size tells them apart, or both boards' power chips, which the firmware asks.
     let old = boards.iter().position(|b| b.station.without_id);
+    let mut size = None;
     if let Some(i) = old {
-        let same = |b: &&&Board| b.chip.flash_mb == boards[i].chip.flash_mb || b.station.without_id;
-        if let Some(b) = boards.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, b)| b).find(same) {
-            return Err(format!("{}: a flash without an id is {}'s, which must be the only board with its flash size", b.station.id, boards[i].station.id));
+        let own = boards[i];
+        for b in boards.iter().filter(|b| b.station.id != own.station.id) {
+            if b.station.without_id {
+                return Err(format!("{}: a second board without an id on the flash in the same image", b.station.id));
+            }
+            if b.chip.flash_mb != own.chip.flash_mb {
+                size = Some(own.chip.flash_mb << 20);
+            } else if b.power.pmic.is_none() || own.power.pmic.is_none() {
+                return Err(format!("{}: a flash without an id is {}'s, and nothing tells the two apart", b.station.id, own.station.id));
+            }
         }
     }
-    let old = old.map(|i| (i, boards[i].chip.flash_mb << 20));
-    let _ = writeln!(o, "/// The board a flash without an id belongs to (its place in `BOARDS`), if it has this many bytes.\npub const WITHOUT_ID: Option<(usize, usize)> = {old:?};");
+    let old = old.map(|i| (i, size));
+    let _ = writeln!(o, "/// The board (of `BOARDS`) whose stations have no id on the flash, and the flash's bytes where\n/// other boards of the image have another size.\npub const WITHOUT_ID: Option<(usize, Option<usize>)> = {old:?};");
     let _ = writeln!(o, "\n/// The image's boards.\npub static BOARDS: [Desc; {}] = [", boards.len());
     for b in boards {
         let _ = writeln!(o, "{},", b.desc(true)?);
