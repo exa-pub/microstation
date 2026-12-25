@@ -712,10 +712,23 @@ pub fn dma_buffer(
     esp_hal::dma::aligned::DmaAlignedMut<'static, [u8]>,
 ) {
     use esp_hal::dma::{DmaDescriptor, aligned::DmaAlignedMut};
-    let descriptors = internal_slice(len.div_ceil(chunk), DmaDescriptor::EMPTY);
-    let words = internal_slice(len.div_ceil(4), 0u32);
-    // SAFETY: the words' bytes
-    let bytes = unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), len) };
+    /// (whole cache lines on the P4, whose internal RAM is cached)
+    #[derive(Clone, Copy)]
+    #[cfg_attr(target_arch = "riscv32", repr(align(64)))]
+    struct Line(#[allow(dead_code)] [u32; 16]);
+    let lines = |bytes: usize| internal_slice(bytes.div_ceil(64), Line([0; 16])).as_mut_ptr();
+    let n = len.div_ceil(chunk);
+    // SAFETY: the lines' bytes, zeros first, as many as each slice takes
+    let (descriptors, bytes) = unsafe {
+        let d = lines(n * size_of::<DmaDescriptor>()).cast::<DmaDescriptor>();
+        for i in 0..n {
+            d.add(i).write(DmaDescriptor::EMPTY);
+        }
+        (
+            core::slice::from_raw_parts_mut(d, n),
+            core::slice::from_raw_parts_mut(lines(len).cast::<u8>(), len),
+        )
+    };
     (
         DmaAlignedMut::new(descriptors).unwrap(),
         DmaAlignedMut::new(bytes).unwrap(),

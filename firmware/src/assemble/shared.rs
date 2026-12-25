@@ -129,6 +129,8 @@ fn fits(b: &Desc) -> bool {
         _ => true,
     }
 }
+
+/// (another chip's PSRAM has pins of its own, or the same on every board)
 #[cfg(not(board_soc = "esp32s3"))]
 fn fits(_: &Desc) -> bool {
     true
@@ -209,31 +211,31 @@ pub fn adc_pad(n: u8) -> Option<AdcRead> {
     None
 }
 
-// DMA channels by role, the same on every board.
-#[cfg(not(board_soc = "esp32"))]
-mod dma {
-    use super::AnyI2s;
-    pub type AudioPeriph = AnyI2s<'static>;
-    pub type AudioDma = esp_hal::peripherals::DMA_CH0<'static>;
-    pub type MicPeriph = AnyI2s<'static>;
-    pub type MicDma = esp_hal::peripherals::DMA_CH1<'static>;
-    pub type ScreenDma = esp_hal::peripherals::DMA_CH2<'static>;
-    #[allow(dead_code)]
-    pub const SCREEN_DMA_CH: u8 = 2;
-    /// (an RGB panel's copies into its bounce buffers)
-    #[allow(dead_code)]
-    pub type ScreenCopyDma = esp_hal::peripherals::DMA_CH3<'static>;
-    #[allow(dead_code)]
-    pub const SCREEN_COPY_DMA_CH: u8 = 3;
-}
-/// (the ESP32's belong to the ports: the screen's is SPI3's, checked by `boarddesc`; its audio
-/// has the two I2S ports' own, `audio_pdm_i2s`)
+// DMA channels by role, the same on every board (a DSI panel's stream has a DMA of its own). The
+// ESP32's belong to the ports: the screen's is SPI3's (checked by `boarddesc`), its audio has the
+// two I2S ports' own (`audio_pdm_i2s`).
 #[cfg(board_soc = "esp32")]
-mod dma {
-    pub type ScreenDma = esp_hal::peripherals::DMA_SPI3<'static>;
-    pub type ScreenCopyDma = ();
-}
-pub use dma::*;
+pub type ScreenDma = esp_hal::peripherals::DMA_SPI3<'static>;
+#[cfg(not(board_soc = "esp32"))]
+pub type AudioPeriph = AnyI2s<'static>;
+#[cfg(not(board_soc = "esp32"))]
+pub type AudioDma = esp_hal::peripherals::DMA_CH0<'static>;
+#[cfg(not(board_soc = "esp32"))]
+pub type MicPeriph = AnyI2s<'static>;
+#[cfg(not(board_soc = "esp32"))]
+pub type MicDma = esp_hal::peripherals::DMA_CH1<'static>;
+#[cfg(board_soc = "esp32s3")]
+pub type ScreenDma = esp_hal::peripherals::DMA_CH2<'static>;
+#[cfg(board_soc = "esp32s3")]
+#[allow(dead_code)]
+pub const SCREEN_DMA_CH: u8 = 2;
+/// (an RGB panel's copies into its bounce buffers)
+#[cfg(board_soc = "esp32s3")]
+#[allow(dead_code)]
+pub type ScreenCopyDma = esp_hal::peripherals::DMA_CH3<'static>;
+#[cfg(board_soc = "esp32s3")]
+#[allow(dead_code)]
+pub const SCREEN_COPY_DMA_CH: u8 = 3;
 
 /// The screen's bus.
 pub fn screen_wires() -> &'static ScreenWires {

@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::{
-    chip_kind, dcs_table, i2c_amp, line_host, qspi_chip, rail, rgb_chip, touch_driver, Battery, Bus, Key, Line, Part, PowerStep, Board,
+    chip_kind, dcs_table, dsi_chip, i2c_amp, line_host, qspi_chip, rail, rgb_chip, touch_driver, Battery, Bus, Key, Line, Part, PowerStep, Board,
     SetupLine,
 };
 
@@ -31,6 +31,8 @@ impl Board {
         field("rtc", self.rtc_desc()?);
         if shared {
             field("wires", self.wires()?);
+            let ui: String = self.ui_profile()?.split('-').map(rail).collect();
+            field("ui", format!("Ui::{ui}"));
         }
         o.push('}');
         Ok(o)
@@ -256,7 +258,7 @@ impl Board {
             ));
         }
         if kind == "dsi" {
-            return Ok("Screen::Other".into());
+            return self.dsi_desc();
         }
         let Some((ctl, default)) = rgb_chip(&part.chip) else {
             return Ok("Screen::Other".into());
@@ -300,6 +302,43 @@ impl Board {
         Ok(format!(
             "Screen::Rgb(Rgb {{ panel: rgb_panel::Panel {{ controller: rgb_panel::Controller::{ctl}, madctl: {madctl}, colmod: {colmod}, timing: rgb_panel::timing::{timing} }}, table: {table}, bounce_lines: {}, setup: {setup} }})",
             s.bounce_lines
+        ))
+    }
+
+    /// A MIPI-DSI panel; its set-up is put together when the image is built.
+    fn dsi_desc(&self) -> Result<String, String> {
+        let s = &self.screen;
+        let chip = &self.part[&s.part].chip;
+        let (ctl, default) = dsi_chip(chip).ok_or_else(|| format!("screen: {chip:?} is not a MIPI-DSI panel"))?;
+        let table = s
+            .table
+            .as_deref()
+            .or(default.map(|d| d.0))
+            .ok_or_else(|| format!("station.screen.table: name the {chip} set-up table (dsi_panel::init)"))?;
+        let timing = s
+            .timing
+            .as_deref()
+            .or(default.map(|d| d.1))
+            .ok_or_else(|| format!("station.screen.timing: name the {chip} stream (dsi_panel::timing)"))?;
+        let mbps = s.lane_mbps.ok_or("station.screen.lane_mbps: the DSI lanes' bit rate")?;
+        if !(80..=1500).contains(&mbps) {
+            return Err(format!("station.screen.lane_mbps {mbps}: 80 to 1500"));
+        }
+        if s.rddid.is_some() || s.offset != [0, 0] || s.swap_xy || s.mirror_x || s.mirror_y || s.bgr || s.invert {
+            return Err("station.screen: a DSI panel takes no rddid, offset, mirror, swap, bgr or invert (its table sets them)".into());
+        }
+        let [w, h] = s.pixels;
+        Ok(format!(
+            "{{
+        const PANEL: dsi_panel::Panel = dsi_panel::Panel {{ controller: dsi_panel::Controller::{ctl}, lanes: 2, lane_mbps: {mbps}, madctl: 0, timing: dsi_panel::timing::{timing} }};
+        const TABLE: &[dsi_panel::Cmd] = dsi_panel::init::{table};
+        const SETUP: [dsi_panel::Cmd; dsi_panel::sequence_len(PANEL.controller, TABLE)] = dsi_panel::sequence(TABLE, &PANEL);
+        const _: () = assert!(PANEL.timing.h_res == {w} && PANEL.timing.v_res == {h}, \"station.screen.pixels is not the timing's picture\");
+        const _: () = assert!(PANEL.timing.h_res % 2 == 0, \"two pixels a word\");
+        const _: () = assert!(PANEL.lanes_carry_stream(), \"the lanes do not carry the stream\");
+        Screen::Dsi(Dsi {{ panel: &PANEL, setup: &SETUP, turned: {} }})
+    }}",
+            s.rotation == 180
         ))
     }
 
@@ -547,7 +586,7 @@ impl Board {
         let (battery, divider) = self.battery_pad().unwrap_or((NO_PIN, 1));
         let [a, b] = self.input.knob.as_ref().map_or([NO_PIN; 2], |(_, p)| *p);
         Ok(format!(
-            "Wires {{ psram_octal: {}, uart_rx: {}, lines: &[{}], {roles}i2c: {}, i2caux: {}, light: {light}, touch_int: {touch_int}, touch_bus: {}, keys: [{}], knob: [{a}, {b}], ladder: {}, battery: {battery}, battery_divider: {divider}, screen: {}, audio: {}, mic: {} }}",
+            "Wires {{ psram_octal: {}, uart_rx: {}, lines: &[{}], {roles}i2c: {}, i2caux: {}, light: {light}, touch_int: {touch_int}, touch_bus: {}, keys: [{}], knob: [{a}, {b}], ladder: {}, battery: {battery}, battery_divider: {divider}, screen: {}, audio: {}, mic: {}{} }}",
             self.chip.psram.as_deref() == Some("octal"),
             self.console.uart.as_ref().map_or(NO_PIN, |b| pin(&self.bus[b], "rx")),
             lines.join(", "),
@@ -559,7 +598,18 @@ impl Board {
             self.screen_wires()?,
             i2s(audio_bus),
             i2s(mic_bus),
+            self.wifi_wires(),
         ))
+    }
+
+    /// The WiFi co-processor's bus `wifi` and its enable line.
+    fn wifi_wires(&self) -> String {
+        let (Some(c), Some(b)) = (&self.wiring.coprocessor, self.bus.get("wifi")) else { return String::new() };
+        let data: Vec<String> = (0..4).map(|i| pin(b, &format!("d{i}")).to_string()).collect();
+        format!(
+            ", wifi: WifiWires {{ clk: {}, cmd: {}, data: [{}], enable: {} }}",
+            pin(b, "clk"), pin(b, "cmd"), data.join(", "), c.enable
+        )
     }
 
     fn i2c_wires(&self, bus: Option<&String>) -> String {
@@ -621,6 +671,7 @@ impl Board {
                 self.oled_bus().is_some(),
                 self.i2c_wires(part.bus.as_ref())
             ),
+            "dsi" => "ScreenWires::Dsi".into(),
             "i80" => format!("ScreenWires::I80 {{ wr: {}, data: [{}], cs: {cs}, dc: {dc} }}", pin(bus, "wr"), data(8)),
             "rgb" => {
                 let set = |l: Option<&SetupLine>| match l {

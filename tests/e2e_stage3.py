@@ -15,6 +15,7 @@ measurements.txt); what the last run printed: tests/evidence/s3_results.txt.
 import json, math, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, wave
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "harness"))
+import board
 import e2e_cloud as cloud
 from e2e_cloud import (CACHE, EOL, Frames, Skip, expect, mem_console, mem_text, stack_after)
 from station import (EVIDENCE, HOSTSIM, ROOT, Failure, hostsim, plain, png_to_rgb, rgb565_key, tone_level)
@@ -166,6 +167,10 @@ def brightest(png_path, rect):
 # ------------------------------------------------------------------------------------------
 # One station, its backend, and what stage 3 adds
 
+# a round glass's buttons are pictures on its lower arc (ui/round's `arc_buttons`): the place of
+# each and how many there are
+ARC = {"Chats": (0, 3), "Dictate": (0, 2), "Call": (1, 2), "Mute": (0, 2), "Hang up": (1, 2)}
+
 class Lab(cloud.Lab):
     """The stage-2 lab (a fresh fakegrok + one emulated station with WiFi) with the evidence in
     s3_<name>, optionally another image, and the helpers of the conversation and app tests."""
@@ -193,14 +198,23 @@ class Lab(cloud.Lab):
             if a.get("agent_id") == agent: return a.get("unread_count")
         raise Failure(f"[{self.name}] no bot {agent} on the backend")
 
+    def press(self, label):
+        """Tap the button that says `label`, or its picture on a round glass."""
+        if not board.ROUND: return self.rig.tap_text(label)
+        (w, h), (i, n) = board.PIXELS, ARC[label]
+        r = min(w, h) // 2
+        k = lambda v: v * r // 120
+        self.rig.settle(5)
+        self.rig.emu.tap(w // 2 - (n * k(40) + (n - 1) * k(10)) // 2 + k(40) // 2 + i * (k(40) + k(10)), h // 2 + r * 70 // 100)
+
     def open_bots(self):
         """Home -> the bots list: a tap on the clock face (the Core2: its A, B, C are below the
         screen), else on the dock's Chats."""
         mark = self.rig.mark()
-        if cloud.board.ID.startswith("core2"):
+        if board.ID.startswith("core2"):
             self.rig.emu.tap(160, 100)
         else:
-            self.rig.tap_text("Chats")
+            self.press("Chats")
         self.wait(r"ui: route Bots", mark, timeout=60)
 
     def open_chat(self, bot="Research", row="Found 4 sources"):
@@ -213,7 +227,7 @@ class Lab(cloud.Lab):
         rig.tap_text(bot)
         self.wait(r"ui: route Chat", mark, timeout=60)
         rig.wait_text(row, timeout=60)
-        rig.wait_text("Dictate", timeout=30)
+        if not board.ROUND: rig.wait_text("Dictate", timeout=30)
         rig.settle(5)
 
     def wait_emu(self, pattern, since, seconds):
@@ -605,7 +619,7 @@ def ask(lab, clip, tries=3):
 def hang_up(lab):
     rig = lab.rig
     mark = rig.mark()
-    rig.tap_text("Hang up")
+    lab.press("Hang up")
     lab.wait(r"chat: call ended", mark, timeout=120)
     lab.wait(r"ui: route Chat", mark, timeout=60)
     return mark
@@ -723,6 +737,7 @@ def test_a3_call(port):
     """A voice call in turns: the question reaches the voice socket, the bot's answer leaves
     the emulated speaker (measured), captions, a second turn cut by a tap, hang up, the call's
     row and record; the bot's computer channel works during the call, `tone` is refused."""
+    if board.DUPLEX: raise Skip("this board's calls are full duplex (test_a3_call_duplex)")
     with Lab("a3_call", port) as lab:
         rig, fake = lab.rig, lab.fake
         lab.seed_chats()
@@ -963,6 +978,7 @@ def test_a3_call_duplex(port):
     both levels on the call screen, the bot's answer on the emulated speaker while the
     microphone stays open, the answer's echo starting no turn of the caller, the caller's voice
     over a long answer cutting it, hang up, the call's record."""
+    if not board.DUPLEX: raise Skip("this board's calls take turns (test_a3_call)")
     with Lab("a3_call_duplex", port) as lab:
         rig, fake = lab.rig, lab.fake
         lab.seed_chats()
@@ -973,16 +989,14 @@ def test_a3_call_duplex(port):
         fake.ctl("voice-script", json.dumps({"user_transcript": "What is the weather?", "reply_transcript": "Sunny, plus five.", "reply_ms": 3000}), check=True)
         rig.speaker_capture()
         mark = rig.mark()
-        rig.tap_text("Call")
+        lab.press("Call")
         lab.wait(r"ui: route Call", mark, timeout=60)
         lab.wait(r"chat: call began", mark, timeout=120)
         lab.wait(r"call: Listening", mark, timeout=120)
         rig.settle(3)
-        shot = rig.shot("call_open")
-        if rig.find_text("Listening", shot):
-            raise Skip("this board's calls take turns (test_a3_call)")
+        rig.shot("call_open")
         # (a large screen is drawn in parts: the picture may be still for a moment between them)
-        for text in ("On the call", "You", "Bot", "Mute", "Hang up"):
+        for text in ("Listening",) if board.ROUND else ("On the call", "You", "Bot", "Mute", "Hang up"):
             rig.wait_text(text, timeout=60)
         expect(re.search(r"audio: recording at 16000 Hz", rig.log_plain(mark)), "the call's microphone does not run at 16 kHz")
         m = re.search(r"audio: playing at (\d+) Hz", rig.log_plain(mark))
@@ -1025,10 +1039,11 @@ def test_a3_call_duplex(port):
 
         # --- hang up: back in the chat, which has a row for the call
         hang_up(lab)
-        rig.wait_text("Voice chat", timeout=60)
+        # (a round glass has room for the short row only)
+        rig.wait_text("Call · " if board.ROUND else "Voice chat", timeout=60)
         rig.settle(5)
         row = rig.shot("call_row")
-        expect(rig.find_text("Dictate", row), f"the chat is not back after the call ({row})")
+        expect(board.ROUND or rig.find_text("Dictate", row), f"the chat is not back after the call ({row})")
         calls = fake.get("voice/calls")
         with open(os.path.join(lab.dir, "calls.json"), "w") as f: json.dump(calls, f, indent=1)
         expect(len(calls) == 1, f"{len(calls)} calls on the voice socket")
@@ -1040,8 +1055,58 @@ def test_a3_call_duplex(port):
 @test
 def test_a4_call_numbers(port):
     """The numbers of a call on the default image (the speaker driver follows the call's 24 kHz)."""
+    if board.DUPLEX: raise Skip("this board's calls are full duplex (test_a4_call_numbers_duplex)")
     n = call_numbers(port, "a4_call_numbers", IMAGE)
     expect(n["play_rate"] == 24000 and n["long"]["rate"] == 24000, f"the default image should play a call at 24 kHz: {n['play_rate']} / {n['long']['rate']}")
+
+
+@test
+def test_a4_call_numbers_duplex(port):
+    """The numbers of a full-duplex call (skipped where calls take turns): instruction rates
+    idle, listening and while the bot speaks, the longest the audio engine waited, samples lost,
+    DMA restarts, the holes in a long answer, the internal heap's lowest mark, the stacks."""
+    if not board.DUPLEX: raise Skip("this board's calls take turns (test_a4_call_numbers)")
+    with Lab("a4_call_numbers_duplex", port) as lab:
+        rig, fake = lab.rig, lab.fake
+        n = {"image": lab.image, "built": image_time(lab.image)}
+        lab.seed_chats()
+        lab.boot_signed_in()
+        rig.settle(8)
+        rig.emu.sleep_emu(3.0)
+        n["mem_idle"], n["cpu_idle"] = lab.mem("idle: home screen"), lab.cpu("idle: home screen")
+        lab.open_chat()
+        question = make_wav(os.path.join(lab.dir, "ask.wav"), 16000, "silence:800", "voice:900:3", "silence:600")
+        long_ms = 16000
+        fake.ctl("voice-script", json.dumps({"user_transcript": "Tell me more.", "reply_transcript": "A long answer for the measurement.", "reply_ms": long_ms}), check=True)
+        mark = rig.mark()
+        lab.press("Call")
+        lab.wait(r"chat: call began", mark, timeout=120)
+        lab.wait(r"call: Listening", mark, timeout=120)
+        rig.settle(5)
+        rig.shot("call")
+        rig.emu.sleep_emu(1.0)
+        n["cpu_listening"] = lab.cpu("call: listening")
+        rig.speaker_capture()
+        asked, _ = ask_duplex(lab, question)
+        n["cpu_speaking"] = lab.cpu("call: the bot speaks")
+        rig.shot("speaking")
+        expect(not re.search(r"call: Listening", rig.log_plain(asked)), "the window ran past the end of the bot's answer")
+        lab.wait(r"call: Listening", asked, timeout=180)
+        long = playback(lab, "played_long", long_ms, played=played_out(lab))
+        n["holes"] = [(at, length) for at, length, what in long["odd"] if "silence" in what]
+        n["sound_ms"] = long["sound_ms"]
+        ended = hang_up(lab)
+        m = lab.wait(r"mic: (\d+) ms of sound in (\d+) ms; (\d+) samples lost at a full queue; DMA restarts so far (\d+); longest engine gap (\d+) ms", ended, timeout=60)
+        n.update(zip(("mic_ms", "open_ms", "lost", "restarts", "gap_ms"), (int(v) for v in m.groups())))
+        rig.settle(5)
+        n["mem_after"] = lab.mem("after the call")
+        n["stack"] = stack_after(lab, ended, timeout=600)
+        lab.note("measurements.txt", "AUDIO " + ", ".join(f"{k} {n[k]}" for k in ("mic_ms", "open_ms", "lost", "restarts", "gap_ms", "sound_ms", "holes")))
+        lab.note("measurements.txt", f"STACK after the call: main {n['stack'][0]} of {n['stack'][1]} B, core 1 {n['stack'][2]} of {n['stack'][3]} B (high-water marks)")
+        with open(os.path.join(lab.dir, "numbers.json"), "w") as f: json.dump(n, f, indent=1)
+        expect(n["stack"][0] < n["stack"][1] - 8192, f"the main stack is nearly exhausted after the call: {n['stack']}")
+        expect(n["lost"] == 0 and n["restarts"] == 0, f"the microphone lost {n['lost']} samples, the DMA was restarted {n['restarts']} times")
+        lab.finish()
 
 
 # ------------------------------------------------------------------------------------------ (B)

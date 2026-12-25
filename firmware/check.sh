@@ -21,7 +21,7 @@ for id in $BOARDS; do
         feature=board-$id
     else
         # (a shared image: its name begins with its chip's, tools/boarddesc/src/image.rs)
-        case $id in s3-*) soc=esp32s3 ;; p4-*) soc=esp32p4 ;; *) soc=esp32 ;; esac
+        case $id in s3-*) soc=esp32s3 ;; p4*) soc=esp32p4 ;; *) soc=esp32 ;; esac
         feature=image-$soc
     fi
     target=xtensa-$soc-none-elf

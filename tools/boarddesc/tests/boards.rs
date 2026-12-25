@@ -254,7 +254,8 @@ fn a_dsi_panel_is_data_and_the_p4_its_dma() {
         "($p:ident, audio dma) => { $p.DMA_CH0 }",
         "controller: dsi_panel::Controller::Ek79007, lanes: 2, lane_mbps: 1000",
         "timing: dsi_panel::timing::EK79007_1024X600",
-        "PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::EK79007;",
+        "TABLE: &[dsi_panel::Cmd] = dsi_panel::init::EK79007;",
+        "Screen::Dsi(Dsi { panel: &PANEL, setup: &SETUP, turned: false })",
     ] {
         assert!(fw.contains(want), "p4: {want}");
     }
@@ -873,7 +874,7 @@ fn an_image_holds_the_boards_of_its_chip_and_ui() {
     images.dedup();
     assert_eq!(
         images,
-        ["esp32-touch-rect", "p4-round", "p4-touch-rect", "s3-compact", "s3-epaper", "s3-oled", "s3-round", "s3-touch-rect"]
+        ["esp32-touch-rect", "p4", "s3-compact", "s3-epaper", "s3-oled", "s3-round", "s3-touch-rect"]
     );
     assert!(images.iter().all(|i| i.len() <= 16));
     let compact = Image::parse("s3-compact").unwrap().boards(&all);
@@ -881,7 +882,19 @@ fn an_image_holds_the_boards_of_its_chip_and_ui() {
     assert!(!compact.iter().any(|b| b.station.id == "esp32-s3-box-3"));
     let both = Image::parse("s3-compact+oled").unwrap().boards(&all);
     assert!(both.len() > compact.len());
-    for bad in ["s3", "s3-", "c6-compact", "s3-watch", "sticks3"] {
+    // a chip's name alone: all its boards, whatever their screens
+    let p4 = Image::parse("p4").unwrap().boards(&all);
+    assert!(p4.iter().any(|b| b.station.id == "p4-lcd-8") && p4.iter().any(|b| b.station.id == "p4-lcd-4c"));
+    let fw = image::firmware(&p4).unwrap();
+    for want in [
+        "ui: Ui::TouchRect",
+        "ui: Ui::Round",
+        "wifi: WifiWires { clk: 12, cmd: 13, data: [11, 10, 9, 8], enable: 49 }",
+        "Screen::Dsi(Dsi { panel: &PANEL, setup: &SETUP, turned: true })",
+    ] {
+        assert!(fw.contains(want), "p4: {want}");
+    }
+    for bad in ["s4", "s3-", "c6-compact", "s3-watch", "sticks3"] {
         assert!(Image::parse(bad).is_err(), "{bad}");
     }
     // the flags of all of them, each once

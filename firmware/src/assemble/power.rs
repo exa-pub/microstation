@@ -140,7 +140,8 @@ impl Power for BoardPower {
                 #[cfg(not(shared))]
                 let _ = self.backlight.set_duty(duty);
                 #[cfg(shared)]
-                if let Some(b) = &self.backlight {
+                #[allow(unused_mut)] // (the P4's driver)
+                if let Some(b) = &mut self.backlight {
                     let _ = b.set_duty(duty);
                 }
             }
