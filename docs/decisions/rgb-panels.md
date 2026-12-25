@@ -36,3 +36,5 @@
 - The PSRAM traffic stays: about 30 MB/s at 800 × 480 and 16 MHz beside the call's. Octal
   PSRAM only; quad PSRAM halves the headroom. Measure on hardware before raising the clock.
 - Each bounce buffer costs internal RAM (16 kB at 800 px wide), taken from the internal heap.
+  An 800 × 480 board has the least left of all: 8 to 10 kB at the lowest in a call (m5emu, 19 of
+  the 22 frames the radio may hold alive at once). Nothing larger fits beside a call there.

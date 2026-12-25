@@ -2,8 +2,8 @@
 
 ## Decision
 
-- **An image is named by its boards' chip and UI profile** (`s3-compact`; several UIs with `+`),
-  and holds the boards the descriptors put there. `./build.sh s3-compact` builds one;
+- **An image is named by its boards' chip and UI profile** (`s3-compact`; several UIs with `+`,
+  all of a chip's with its name alone), and holds the boards the descriptors put there. `./build.sh s3-compact` builds one;
   `tests/boards.py --image s3-compact` runs it as each of its boards.
 - **The image carries its boards' descriptions,** written by `boarddesc` from the same
   `board.toml` files: a corrected description arrives with an update. They are constants of one
@@ -24,14 +24,17 @@
   install starts fresh, and the installer erases the whole flash then. The released e-paper keeps
   the old table: an update over the air cannot change it.
 - **An image leaves 32 KiB free in its boards' smallest slot,** or it does not build.
+- **One image for all ESP32-P4 boards** (`p4`), rectangular and round: 3.56 MB of their 6 MB
+  slot, 81 kB more than the rectangular boards' alone, 1.3 kB of RAM. All have one partition
+  table (16 and 32 MB flash), the log on UART0 and the same C6 link.
 - **Buffers whose size depends on the board** (audio rings, the panel's DMA and bounce buffers)
   come from the internal heap, which is larger by as much.
 
 ## Limits
 
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
-- A shared image has no e-paper, reflective LCD or DSI panel yet, and no ESP32 or P4: their parts
-  still read constants. Releases and the installer use the images of one board.
+- A shared image has no e-paper or reflective LCD yet, and no ESP32: their parts still read
+  constants. Releases and the installer use the images of one board.
 
 ## Why
 
@@ -39,3 +42,4 @@
   files.
 - The id's place is the same in all partition tables, so one image needs to know no flash size.
 - The PSRAM check: an octal PSRAM holds GPIO33 to 37, which a board with a quad one may drive.
+  A P4's has pins of its own: no check there.

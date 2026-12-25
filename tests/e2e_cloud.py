@@ -21,7 +21,7 @@ import board
 # the board's image, its flash and partitions ($STATION_BOARD, tests/harness/board.py)
 from board import APP_OFF, APP_SLOT, CLOUD_IMAGE, FLASH_SIZE, KV_LEN, KV_OFF
 CACHE = os.path.join(ROOT, "tests/.cache")
-KV_CACHE = os.path.join(CACHE, "wifi-kv.bin" if board.ID == "core2-v13" else f"wifi-kv-{board.ID}.bin")
+KV_CACHE = os.path.join(CACHE, "wifi-kv.bin" if board.ID == "core2-v13" else f"wifi-kv-{board.SHARED + '.' if board.SHARED else ''}{board.ID}.bin")
 # what the image maps: the ESP32 4 MiB, the other chips the board's PSRAM; a test image can be
 # built to take less (STATION_PSRAM_LIMIT; the first real board mapped 2 MiB)
 PSRAM_TOTAL = int(os.environ.get("STATION_PSRAM_LIMIT") or (4 if board.SOC == "esp32" else board.DESC["chip"].get("psram_mb", 0)) * 1024 * 1024)
@@ -165,7 +165,8 @@ class Lab:
         if rig.read_qr(shot) != url: raise Failure(f"[{self.name}] the QR code changed under the screenshot")
         for part in re.split(r"[-\s]+", code):                 # shown in groups, one per line
             if not rig.find_text(part, shot): raise Failure(f"[{self.name}] the code {code!r} is not on the screen ({part!r} missing, {shot})")
-        if not rig.find_text("Grok sign-in", shot): raise Failure(f"[{self.name}] the sign-in title is missing ({shot})")
+        # (a round glass has no room for the title beside the code)
+        if not board.ROUND and not rig.find_text("Grok sign-in", shot): raise Failure(f"[{self.name}] the sign-in title is missing ({shot})")
         self.note("signin.txt", f"{label}: code {code}  QR/log URL {url}")
         return url, code
 

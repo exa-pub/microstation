@@ -1761,26 +1761,7 @@ impl Board {
         }
         let dsi_bus = part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "dsi");
         if dsi_bus {
-            let (ctl, default) = dsi_chip(&part.chip)
-                .ok_or_else(|| format!("screen: {:?} is not a MIPI-DSI panel", part.chip))?;
-            let table = s.table.as_deref().or(default.map(|d| d.0)).ok_or_else(|| {
-                format!("station.screen.table: name the {} set-up table (dsi_panel::init)", part.chip)
-            })?;
-            let timing = s.timing.as_deref().or(default.map(|d| d.1)).ok_or_else(|| {
-                format!("station.screen.timing: name the {} stream (dsi_panel::timing)", part.chip)
-            })?;
-            let mbps = s.lane_mbps.ok_or("station.screen.lane_mbps: the DSI lanes' bit rate")?;
-            if !(80..=1500).contains(&mbps) {
-                return Err(format!("station.screen.lane_mbps {mbps}: 80 to 1500"));
-            }
-            if s.rddid.is_some() || s.offset != [0, 0] || s.swap_xy || s.mirror_x || s.mirror_y || s.bgr || s.invert {
-                return Err("station.screen: a DSI panel takes no rddid, offset, mirror, swap, bgr or invert (its table sets them)".into());
-            }
-            let _ = writeln!(w, "/// The MIPI-DSI panel: its controller, lanes, set-up table and stream.
-pub const PANEL: dsi_panel::Panel = dsi_panel::Panel {{ controller: dsi_panel::Controller::{ctl}, lanes: 2, lane_mbps: {mbps}, madctl: 0, timing: dsi_panel::timing::{timing} }};
-pub const PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::{table};
-/// The glass is mounted upside down: the stream carries the picture turned by 180 degrees.
-pub const PANEL_TURNED: bool = {};", s.rotation == 180);
+            // (its `Desc`)
         } else if s.lane_mbps.is_some() {
             return Err("station.screen.lane_mbps: a DSI panel's".into());
         } else if qspi_chip(&part.chip).is_some() {
