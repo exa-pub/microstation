@@ -31,7 +31,7 @@ import concurrent.futures, json, os, re, struct, subprocess, sys, time, tomllib,
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "tools", "boarddesc"), os.path.join(ROOT, "tests", "harness")]
 import board_id, m5emu  # noqa: E402
-from m5emu_harness import UPSIDE_DOWN  # noqa: E402
+from m5emu_harness import TOUCH_NOT_TURNED, UPSIDE_DOWN  # noqa: E402
 
 M5EMU = m5emu.m5emu_path()
 OUT = os.path.join(ROOT, ".target", "boards")
@@ -193,7 +193,7 @@ def run(id, image):
         script.append(f"{DUPLEX_AT} {ser} spk 24000 1000 600")
     if touch:
         # a tap on the top edge, where no screen has a control, left of the middle
-        x, y = (w - 1 - w // 4, h - 1 - 2) if dev in UPSIDE_DOWN else (w // 4, 2)
+        x, y = (w - 1 - w // 4, h - 1 - 2) if dev in UPSIDE_DOWN - TOUCH_NOT_TURNED else (w // 4, 2)
         script += [f"{TAP_AT} touch {x} {y} 1", f"{TAP_AT + 0.2} touch {x} {y} 0"]
     with open(os.path.join(d, "script.txt"), "w") as f:
         f.write("\n".join(script) + "\n")

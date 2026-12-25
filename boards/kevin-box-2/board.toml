@@ -3,8 +3,7 @@
 # docs/decisions/board-descriptor.md. Sources: m5emu's `kevin-box-2` (xiaozhi's `kevin/box-2`: the
 # SSD1306 not mirrored; `BoxAudioCodec`). The loopback on MIC3 is m5emu's reading of
 # `BoxAudioCodec`, not confirmed on a board. Emulator-verified only. Not driven: the ML307R 4G
-# module, the WS2812, the AXP2101's power key, xiaozhi's ALDO2 at 3.3 V (what it feeds is not
-# published).
+# module, the WS2812, the AXP2101's power key.
 
 [board]
 vendor = "Kevin"
@@ -99,6 +98,9 @@ up = [
   { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
   { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
   { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  # as xiaozhi does; what ALDO2 feeds is not published, and it is not tried on hardware
+  { part = "pmic", reg = 0x93, write = 28 },                   # ALDO2 = 3.3 V
+  { part = "pmic", reg = 0x90, clear = 0x00, set = 0x02 },     # ALDO2 on
   { line = "amp_enable", on = false },
 ]
 
