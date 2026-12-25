@@ -1,8 +1,8 @@
 diff --git a/crates/board-kit/src/lib.rs b/crates/board-kit/src/lib.rs
-index 9345a89..3d36959 100644
+index 033fb5b..8b6398c 100644
 --- a/crates/board-kit/src/lib.rs
 +++ b/crates/board-kit/src/lib.rs
-@@ -1530,7 +1530,9 @@ look = { width = 10.0, height = 10.0, corner = 1.0, color = "#000", screen = [0.
+@@ -1662,7 +1662,9 @@ look = { width = 10.0, height = 10.0, corner = 1.0, color = "#000", screen = [0.
          assert_eq!(played, [0; 4], "the speaker is silent");
          let heard = b.i2s_input(10, 16_000, 4, 3).unwrap();
          assert_eq!(heard.chunks(4).map(|f| f[1]).collect::<Vec<_>>(), [1000, -2000, 0], "slot 1 (MIC3) carries the DAC, then silence");

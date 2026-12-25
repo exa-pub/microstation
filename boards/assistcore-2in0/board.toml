@@ -111,6 +111,7 @@ offset = [24, 0]
 swap_xy = true
 mirror_x = true
 mirror_y = true
+bgr = true
 
 [station.input]
 touch = "touch"

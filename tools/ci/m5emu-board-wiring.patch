@@ -1,0 +1,79 @@
+diff --git a/devices/chd/src/esp32_s3_box/device.toml b/devices/chd/src/esp32_s3_box/device.toml
+index 78fc0b4..8f7110b 100644
+--- a/devices/chd/src/esp32_s3_box/device.toml
++++ b/devices/chd/src/esp32_s3_box/device.toml
+@@ -112,6 +112,12 @@ dc = 4
+ backlight = 47
+ glass = { base = "ST7789", name = "ST7789-320x240-CHD", width = 240, height = 320, ips = false, swap_xy = true, rows_reversed = true }
+ 
++# the touch panel's axes are the portrait glass's (xiaozhi's `InitializeTouch_ft6336`)
++[[device.wiring.part]]
++id = "touch"
++size = [240, 320]
++mount = { swap_xy = true }
++
+ [[device]]
+ id = "chd-esp32-s3-box-lcd35"
+ aliases = ["chd-esp32s3-box-lcd35"]
+@@ -141,3 +147,9 @@ cs = 5
+ dc = 4
+ backlight = 47
+ glass = { base = "ST7796", name = "ST7796-480x320-CHD", width = 320, height = 480, ips = true, bgr_glass = true, swap_xy = true }
++
++# the touch panel's axes are the portrait glass's (xiaozhi's `InitializeTouch_ft6336`)
++[[device.wiring.part]]
++id = "touch"
++size = [320, 480]
++mount = { swap_xy = true, mirror_x = true }
+diff --git a/devices/m5stack/src/atoms3r_echo_pyramid/device.toml b/devices/m5stack/src/atoms3r_echo_pyramid/device.toml
+index 398f320..88214a1 100644
+--- a/devices/m5stack/src/atoms3r_echo_pyramid/device.toml
++++ b/devices/m5stack/src/atoms3r_echo_pyramid/device.toml
+@@ -58,7 +58,7 @@ part = [
+   # the STM32 co-processor: four touch pads and two strings of 14 RGB LEDs
+   { id = "ctrl", chip = "stm32g030", bus = "pyramid", address = 0x1a, strip = "ring" },
+   { id = "amp", chip = "aw87559", bus = "pyramid", address = 0x5b, after = "codec" },
+-  { id = "lcd", chip = "st7735s", bus = "spi", cs = 14, dc = 42, reset = { from = "gpio48", active = "low" }, backlight = "led.w" },
++  { id = "lcd", chip = "st7735s", bus = "spi", cs = 14, dc = 42, reset = { from = "gpio48", active = "low" }, backlight = "led.w", turns = 2 },
+ ]
+ key = [
+   { id = "screen", pin = 41 },
+diff --git a/devices/m5stack/src/corep4x/device.toml b/devices/m5stack/src/corep4x/device.toml
+index 52e6ace..f18e403 100644
+--- a/devices/m5stack/src/corep4x/device.toml
++++ b/devices/m5stack/src/corep4x/device.toml
+@@ -49,7 +49,9 @@ part = [
+   # echo reference: the ES8311's DAC_P through R54, R56 2.2k, C68 470 nF, R58 10k / R60 20k,
+   # C72 220 nF into AEC_P, R109 (0 Ω), MIC3P (CoreP4X_SCH_20261112 sheet 4 "AEC")
+   { id = "adc", chip = "es7210", bus = "i2c", address = 0x40, i2s = "i2s", din = 5, supply = "audio", echo_of = "codec", echo_inputs = [3] },
+-  { id = "touch", chip = "cst3530", bus = "i2c", address = 0x58, int = 1 },
++  # its axes are the glass's native ones, half a turn from the picture's: xiaozhi mirrors both
++  # (`InitializeTouch`), M5GFX has `rotation_offset` 2 for the panel and the touch
++  { id = "touch", chip = "cst3530", bus = "i2c", address = 0x58, int = 1, mount = { mirror_x = true, mirror_y = true } },
+   { id = "ioe", chip = "m5ioe1", bus = "i2c", address = 0x4f },
+   { id = "pm", chip = "m5pm1", bus = "i2c", address = 0x6e },
+   { id = "imu", chip = "lsm6ds3tr_c", bus = "i2c", address = 0x6a },
+diff --git a/devices/spotpear/src/ball/device.toml b/devices/spotpear/src/ball/device.toml
+index 52cd8af..1ce0653 100644
+--- a/devices/spotpear/src/ball/device.toml
++++ b/devices/spotpear/src/ball/device.toml
+@@ -99,7 +99,8 @@ part = [
+   # schematic); the firmware sets AUDIO_INPUT_REFERENCE
+   { id = "adc", chip = "es7210", bus = "i2c", address = 0x40, i2s = "i2s", din = 10, echo_of = "codec", echo_inputs = [3] },
+   { id = "camera", chip = "ov5640", bus = "i2c", address = 0x3c, dvp = "dvp" },
+-  { id = "amp", chip = "ns4150b", after = "codec" },
++  # no pin of the SoC switches the amplifier (Spotpear's config.h: `AUDIO_CODEC_PA_PIN` NC): it is on
++  { id = "amp", chip = "ns4150b", after = "codec", enable = "high" },
+   { id = "lcd", chip = "gc9a01", bus = "spi", cs = 5, dc = 47, backlight = { from = "gpio42", active = "low", pull = "up" } },
+   { id = "card", chip = "sdcard", bus = "sd" },
+ ]
+@@ -143,7 +144,8 @@ input = [{ to = "gpio41", from = "high", assumed = "on USB, so the USB sense div
+ part = [
+   { id = "codec", chip = "es8311", bus = "i2c", address = 0x18, i2s = "i2s", din = 10, dout = 8 },
+   { id = "camera", chip = "gc0308", bus = "i2c", address = 0x21, dvp = "dvp" },
+-  { id = "amp", chip = "ns4150b", after = "codec" },
++  # no pin of the SoC switches the amplifier (Spotpear's config.h: `AUDIO_CODEC_PA_PIN` NC): it is on
++  { id = "amp", chip = "ns4150b", after = "codec", enable = "high" },
+   { id = "lcd", chip = "gc9a01", bus = "spi", cs = 5, dc = 47, backlight = { from = "gpio42", active = "low", pull = "up" } },
+   { id = "card", chip = "sdcard", bus = "sd" },
+ ]

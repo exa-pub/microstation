@@ -115,7 +115,7 @@ backlight = "backlight"
 # its PA's enable is the expander's SPK_EN
 [[wiring.part]]
 id = "amp"
-chip = "aw8737a"
+chip = "ns4150b"
 enable = "speaker"
 after = "codec"
 

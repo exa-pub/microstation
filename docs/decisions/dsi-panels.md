@@ -8,6 +8,8 @@
   streams the framebuffer in video mode, RGB565, for ever.
 - The framebuffer is the one picture, in PSRAM, drawn in place (no second buffer, no copy).
   The DSI's DMA (DW-GDMA) reads it past the caches: a flush writes the dirty rows back.
+- A glass mounted upside down (`rotation = 180`, the CoreP4X) is the exception: the DMA reads
+  forwards only, so a flush copies the dirty rows, turned, into a second buffer it streams.
 - The stream starts on the APP core, which owns the framebuffer: its interrupt runs beside
   the UI.
 - **One frame per transfer.** The DMA's one descriptor covers the frame and is marked last;

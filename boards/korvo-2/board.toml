@@ -134,8 +134,8 @@ up = [
 ]
 
 # the glass is mounted half a turn from the controller's scan (esp-bsp and xiaozhi mirror both
-# axes); BGR and inverted as the ESP32-S3-BOX's ILI9342C (m5emu's glass; xiaozhi's ILI9341
-# table sets BGR in its own MADCTL)
+# axes); BGR, true colours without inversion (esp-bsp and xiaozhi's ILI9341 table; only its
+# ST7789 variant of the board inverts)
 [station.screen]
 part = "lcd"
 pixels = [320, 240]
@@ -144,7 +144,6 @@ refresh = "fast"
 mirror_x = true
 mirror_y = true
 bgr = true
-invert = true
 
 [station.input]
 touch = "touch"

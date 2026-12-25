@@ -62,7 +62,8 @@ where
             ("BLACK", 0x000000),
         ];
         let bw = w / 4;
-        let bh = (h - top - 60) / 2;
+        let low = (h / 4).min(60); // (the greys and their caption)
+        let bh = (h - top - low) / 2;
         for (i, (name, rgb)) in bars.iter().enumerate() {
             let (col, row) = (i as i32 % 4, i as i32 / 4);
             let r = Rect::new(col * bw, top + row * bh, bw, bh);
@@ -83,7 +84,7 @@ where
         for i in 0..16 {
             let v = (i * 255 / 15) as u32;
             c.fill(
-                Rect::new(i * w / 16, gy, w / 16, 30),
+                Rect::new(i * w / 16, gy, w / 16, low / 2),
                 Color::hex(v << 16 | v << 8 | v),
             );
         }
@@ -91,7 +92,7 @@ where
             &mut c,
             &SMALL,
             6,
-            gy + 34,
+            gy + low / 2 + 4,
             "16 grey steps, black left, white right",
             white,
             black,

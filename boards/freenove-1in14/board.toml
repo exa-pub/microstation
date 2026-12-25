@@ -91,6 +91,7 @@ offset = [40, 53]
 swap_xy = true
 mirror_x = true
 invert = true
+bgr = true                                  # (Freenove's TFT_eSPI set-up: TFT_BGR)
 
 # BOOT alone: a press moves, two select, held talks.
 [station.input]

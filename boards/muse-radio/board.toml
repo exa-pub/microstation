@@ -3,8 +3,8 @@
 # docs/decisions/board-descriptor.md. Sources: m5emu's `muse-radio` (`m5emu --wiring`: from
 # RaspiAudio's ESPHome configuration `esphomeRadio/radio.yaml`). Emulator-verified only. The Tune
 # encoder is the knob, the ladder's Confirm its push; not read: the Volume encoder, Mute, Assist,
-# keys 1-3, the IR receiver, the battery. The glass's quarter turn is a guess (m5emu draws the
-# panel unmounted, portrait): X and Y exchanged, Y mirrored, as the Yunliao S3's.
+# keys 1-3, the IR receiver, the battery. The glass's quarter turn and its BGR
+# order: `radio.yaml` (`rotation: 90` on ESPHome's ST7789V); m5emu draws the panel unmounted, portrait.
 
 [board]
 vendor = "RaspiAudio"
@@ -106,7 +106,8 @@ pixels = [320, 240]
 color = "rgb565"
 refresh = "fast"
 swap_xy = true
-mirror_y = true
+mirror_x = true
+bgr = true
 invert = true
 
 # Tune turns, Confirm pushes.

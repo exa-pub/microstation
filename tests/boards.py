@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
-drawn and stays (on a round glass inside its circle), a key press or a knob's turn changes it,
-an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker
-plays (what its codec, DAC or amplifier puts out reaches the host), and where the speaker's signal
-is wired back to the ADC (board loopback) or the codec returns it (codec-internal), the reference
-carries what the speaker plays. A WiFi co-processor (the ESP32-P4's C6) comes up when its firmware
-is there: $COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
+drawn and stays (on a round glass inside its circle), the colour test picture shows its bars
+where and as they are named (the red/blue order, inversion and mounting fit the glass), a tap is
+read where it was, a key press or a knob's turn changes the screen, an AMOLED's own brightness
+dims and darkens it, the microphone hears a tone, the speaker plays (what its codec, DAC or
+amplifier puts out reaches the host), and where the speaker's signal is wired back to the ADC
+(board loopback) or the codec returns it (codec-internal), the reference carries what the speaker
+plays. A WiFi co-processor (the ESP32-P4's C6) comes up when its firmware is there:
+$COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
 
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
     python3 tests/boards.py --no-build BOARD... # the images built last time
@@ -112,6 +114,44 @@ def png_pixels(path):
     return w, h, rows
 
 
+# the colour test's bars (firmware/src/probe/lcd.rs) in its four columns, from the top
+BARS = [["red", "cyan"], ["green", "magenta"], ["blue", "white"], ["yellow", "black"]]
+NAMES = {(1, 0, 0): "red", (0, 1, 0): "green", (0, 0, 1): "blue", (1, 1, 0): "yellow",
+         (0, 1, 1): "cyan", (1, 0, 1): "magenta", (1, 1, 1): "white", (0, 0, 0): "black"}
+
+
+def bars(path, size):
+    """The colours of the bars, of a picture of `size`: down each column (what most of a row is),
+    from the first colour (the title over them is black and white) to the second, thin runs
+    (outlines, text) left out. (m5emu draws some glasses as their controller scans them, a
+    quarter turn from how the board mounts them: turned back, either way.)"""
+    w, h, px = png_pixels(path)
+    if (w, h) != size and (h, w) == size:
+        turned = [bars_of([list(r) for r in zip(*px[::-1])]), bars_of([list(r) for r in zip(*px)][::-1])]
+        return BARS if BARS in turned else turned[0]
+    return bars_of(px)
+
+
+def bars_of(px):
+    w, h = len(px[0]), len(px)
+    top = max(max(p) for row in px for p in row)
+    cols = []
+    for c in range(4):
+        xs, runs = range(w * c // 4 + 2, w * (c + 1) // 4 - 2, max(1, w // 128)), []
+        for y in range(h):
+            row = [NAMES[tuple(int(v * 2 > top) for v in px[y][x])] for x in xs]
+            name = max(sorted(set(row)), key=row.count)
+            if runs and runs[-1][0] == name:
+                runs[-1][1] += 1
+            else:
+                runs.append([name, 1])
+        seen = [n for n, k in runs if k >= max(3, h // 40)]
+        while seen and seen[0] in ("black", "white"):
+            seen.pop(0)
+        cols.append([n for i, n in enumerate(seen) if i == 0 or n != seen[i - 1]][:2])
+    return cols
+
+
 def run(id, image):
     b = board(id)
     dev, soc = b["board"]["m5emu"], b["chip"]["soc"]
@@ -139,8 +179,8 @@ def run(id, image):
         # 1 kHz at 24 kHz, the rate of a call's downlink
         script.append(f"{DUPLEX_AT} {ser} spk 24000 1000 600")
     if touch:
-        # a tap on the top edge, where no screen has a control
-        script += [f"{TAP_AT} touch {w // 2} 2 1", f"{TAP_AT + 0.2} touch {w // 2} 2 0"]
+        # a tap on the top edge, where no screen has a control, left of the middle
+        script += [f"{TAP_AT} touch {w // 4} 2 1", f"{TAP_AT + 0.2} touch {w // 4} 2 0"]
     with open(os.path.join(d, "script.txt"), "w") as f:
         f.write("\n".join(script) + "\n")
     branches = [
@@ -189,14 +229,18 @@ def run(id, image):
     # an AMOLED's brightness (the panel's WRDISBV): the backlight levels the dimming sets
     panel = screen.get("backlight") == "panel"
     levels = [("dim", [f"{KEY_AT} {ser} screen dim"]), ("dark", [f"{KEY_AT} {ser} screen off"])] if panel else []
+    # the colour test picture
+    colours = screen.get("color") == "rgb565"
     press = None
-    if steps or turn or levels:
+    if steps or turn or levels or colours:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")
             return {"name": name, "seconds": shot, "script": f"{name}.txt", "screenshot": f"{name}.png",
                     "stdout": f"{name}.out", "stderr": f"{name}.err"}
         # (in the order they fork from the trunk: at their first action, or their end)
+        if colours:
+            branches.insert(2, branch("colors", [f"{KEY_AT} {ser} colors"]))
         for name, script in reversed(levels):
             branches.insert(2, branch(name, script))
         if turn:
@@ -205,7 +249,7 @@ def run(id, image):
             branches.insert(2, branch("key", steps))
         branches.append({"name": "idle", "seconds": shot, "screenshot": "idle.png", "stdout": "idle.out",
                          "stderr": "idle.err"})
-        press = ("the keys" if steps else "") + (" and " if steps and turn else "") + ("the knob" if turn else "")
+        press = (steps or turn) and ("the keys" if steps else "") + (" and " if steps and turn else "") + ("the knob" if turn else "")
     with open(os.path.join(d, "branches.jsonl"), "w") as f:
         f.write("".join(json.dumps(x) + "\n" for x in branches))
     # a WiFi co-processor runs its own firmware: the C6's ESP-Hosted slave, if there is one
@@ -283,6 +327,11 @@ def run(id, image):
             out.append(f"round: {lit} of {len(outside)} pixels outside the circle differ from its corner")
             if lit > len(outside) // 100:
                 errs.append(f"drawn outside the round glass ({lit} pixels)")
+        if colours:
+            seen = bars(os.path.join(d, "colors.png"), (w, h))
+            out.append("colours: " + ("as named" if seen == BARS else " | ".join(" ".join(c) for c in seen)))
+            if seen != BARS:
+                errs.append("the colour test's bars are not where and as they are named")
         if press:
             def changed(x, y):
                 _, _, p = png_pixels(os.path.join(d, x))
@@ -346,7 +395,12 @@ def run(id, image):
     # ---- touch
     if touch:
         t = parts[touch]
-        out.append(f"touch: {'answered' if t['address'] in acked else 'silent'} at {hex(t['address'])}")
+        m = re.search(r"touch: down at (\d+) (\d+)", plain[plain.find("bringup: duplex"):] if reference else plain)
+        at = f"a tap at {w // 4} 2 read as {m.group(1)} {m.group(2)}" if m else "the tap was not read"
+        out.append(f"touch: {'answered' if t['address'] in acked else 'silent'} at {hex(t['address'])}; {at}")
+        # (a chip's coarser steps aside)
+        if not m or abs(int(m.group(1)) - w // 4) > w // 50 or abs(int(m.group(2)) - 2) > h // 50:
+            errs.append(f"touch: {at}")
     emu = re.search(r"\[emu\] ([\d.]+) s emulated", report)
     out.append(f"run: {wall:.1f} s wall for {emu.group(1) if emu else '?'} s emulated ({len(branches)} branches)")
     with open(os.path.join(d, "result.txt"), "w") as f:
