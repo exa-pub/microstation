@@ -73,3 +73,15 @@ index 6f696e5..20073dd 100644
          let sel = self.periph.gpio.func_in_sel[if which == 0 { 25 } else { 30 }];
          let pin = (sel & 0x80 != 0).then_some((sel & 0x3f) as u8).filter(|&p| p < 49);
          if pin.is_some() { self.i2s_pins(which, false); }
+@@ -1172,9 +1172,10 @@ impl SocBus {
+             r.rx_eof_pos += n as u32;
+             let eof = eof_bytes == Some(r.rx_eof_pos) || finish;
+             // Keep a final full descriptor pending in VS_EOF mode until VSYNC marks it.
++            let last = r.desc;
+             if (eof || (r.buf_pos == d.size && (eof_bytes.is_some() || pos < data.len())))
+                 && !self.dma_close_in(&mut r, control, d.next, eof) { return Err(()); }
+-            if r.desc == 0 { r.running = false; }
++            if r.desc == 0 { r.running = false; r.tail = last; }
+             self.periph.gdma.inp[ch] = r;
+         }
+         Ok(())

@@ -37,33 +37,35 @@ pub fn at(cx: i32, cy: i32, r: i32, deg: i32) -> (i32, i32) {
     )
 }
 
-/// Integer square root.
-pub fn isqrt(v: i64) -> i64 {
-    if v <= 0 {
+/// Integer square root, rounded down. (In 32 bits: a circle's pixels ask for thousands a frame,
+/// and the chips divide 64 bits in software.)
+pub fn isqrt(v: u32) -> u32 {
+    if v == 0 {
         return 0;
     }
-    // Newton from above
-    let mut x = v;
-    let mut y = (x + 1) / 2;
-    while y < x {
+    // Newton from above: from the power of two over the root
+    let mut x = 1 << (32 - v.leading_zeros()).div_ceil(2);
+    loop {
+        let y = (x + v / x) / 2;
+        if y >= x {
+            return x;
+        }
         x = y;
-        y = (x + v / x) / 2;
     }
-    x
 }
 
 /// Half the width of a circle of radius `r` at `dy` from its centre.
 pub fn chord(r: i32, dy: i32) -> i32 {
-    isqrt(i64::from(r) * i64::from(r) - i64::from(dy) * i64::from(dy)) as i32
+    isqrt((r * r - dy * dy).max(0) as u32) as i32
 }
 
 /// The angle of a point seen from the centre, 0..360 (0° at the top, clockwise), to a degree.
 fn angle(dx: i32, dy: i32) -> i32 {
     // the sine table backwards: the angle whose (sin, cos) points the same way
-    let (x, y) = (dx as i64, -dy as i64);
-    let len = isqrt(x * x + y * y).max(1);
-    let s = (x * 1024 / len) as i32;
-    let c = (y * 1024 / len) as i32;
+    let (x, y) = (dx, -dy);
+    let len = isqrt((x * x + y * y) as u32).max(1) as i32;
+    let s = x * 1024 / len;
+    let c = y * 1024 / len;
     let a = SIN.partition_point(|&v| (v as i32) < s.abs()) as i32;
     match (s >= 0, c >= 0) {
         (true, true) => a,
@@ -96,6 +98,9 @@ pub fn arc(
     let from = from.rem_euclid(360);
     // in 1/16 px: the outer and inner edges
     let (ro, ri) = (r * 16, (r - width) * 16);
+    // the squares of the distances that touch the ring: a root for its pixels only, not for the
+    // whole disc inside
+    let touching = (ri - 7).max(0).pow(2)..(ro + 8).pow(2);
     for y in clip.y..clip.bottom() {
         let dy = y - cy;
         // the row's span inside the outer circle
@@ -106,11 +111,15 @@ pub fn arc(
         while x < x1 {
             let dx = x - cx;
             // the distance of the pixel's centre, in 1/16 px
-            let (fx, fy) = (i64::from(dx) * 16 + 8, i64::from(dy) * 16 + 8);
-            let d = isqrt(fx * fx + fy * fy) as i32;
-            let cov_out = (ro + 8 - d).clamp(0, 16);
-            let cov_in = (d - ri + 8).clamp(0, 16);
-            let mut cov = cov_out.min(cov_in);
+            let (fx, fy) = (dx * 16 + 8, dy * 16 + 8);
+            let d2 = fx * fx + fy * fy;
+            let mut cov = 0;
+            if touching.contains(&d2) {
+                let d = isqrt(d2 as u32) as i32;
+                let cov_out = (ro + 8 - d).clamp(0, 16);
+                let cov_in = (d - ri + 8).clamp(0, 16);
+                cov = cov_out.min(cov_in);
+            }
             if cov > 0 && !full {
                 let a = (angle(dx, dy) - from).rem_euclid(360);
                 if a >= sweep {
@@ -202,6 +211,12 @@ mod tests {
             let (x, y) = at(0, 0, 400, deg);
             assert!((angle(x, y) - deg).abs() <= 1, "{deg}: {}", angle(x, y));
         }
+        for r in (0..5000).chain([65_534, 65_535]) {
+            let v: u32 = r * r;
+            assert_eq!(isqrt(v), r);
+            assert_eq!(isqrt(v + 2 * r), r);
+        }
+        assert_eq!(isqrt(u32::MAX), 65_535);
         assert_eq!(chord(120, 0), 120);
         assert_eq!(chord(120, 120), 0);
     }

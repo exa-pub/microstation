@@ -90,9 +90,7 @@ impl FrameBuf {
     #[inline]
     fn pixels_mut(&mut self) -> &mut [u16] {
         // SAFETY: as `buf`; a block is aligned for any pixel
-        unsafe {
-            core::slice::from_raw_parts_mut(self.blocks.as_mut_ptr().cast(), self.w * self.h)
-        }
+        unsafe { core::slice::from_raw_parts_mut(self.blocks.as_mut_ptr().cast(), self.w * self.h) }
     }
     /// The picture of another framebuffer of the same size.
     #[cfg_attr(not(feature = "chip-esp32"), allow(dead_code))] // (Core2 only)
