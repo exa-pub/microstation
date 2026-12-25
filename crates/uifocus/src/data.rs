@@ -216,13 +216,12 @@ impl Data {
                 self.wifi = Some(w);
             }
             Model::Sonic(SonicModel::Invite { url, qr }) => {
-                // (the sender's code is taken if its modules come out at least as large here)
+                // (the sender's code is not encoded again to compare: that takes 0.2 s of the core
+                // the receiver listens on, and the microphone gives up)
                 let px = self.qr_px.0;
-                let want = Qr::encode(&url, px).map(|q| q.fit(px).scale);
-                self.sonic_qr = match (qr, want) {
-                    (Some(q), Some(s)) if q.fit(px).scale >= s => Some(q),
-                    _ => Qr::encode(&url, px),
-                };
+                self.sonic_qr = qr
+                    .filter(|q| q.fit(px).scale > 0)
+                    .or_else(|| Qr::encode(&url, px));
                 self.sonic_url = Some(url);
                 self.sonic = Some(SonicPhase::Waiting);
             }
@@ -413,5 +412,25 @@ impl Data {
             _ => self.home.unread,
         }
         .max(self.home.unread)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_that_came_encoded_is_shown_as_it_came() {
+        // (another text's: encoding the link again would show)
+        let sent = Qr::encode("SENT", 200);
+        let mut d = Data {
+            qr_px: (200, 200),
+            ..Data::default()
+        };
+        d.apply(Model::Sonic(SonicModel::Invite {
+            url: "https://example.invalid/s".into(),
+            qr: sent.clone(),
+        }));
+        assert!(sent.is_some() && d.sonic_qr == sent);
     }
 }
