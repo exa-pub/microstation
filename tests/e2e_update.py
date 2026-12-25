@@ -331,7 +331,8 @@ def test_a_automatic_update(port):
         # (through both redirects: the release URL, then the signed one)
         hops = site.redirects(".gbfw")
         expect(len(hops) == 2 and pk[0][0].startswith("/assets/") and len(pk[0][0]) > 900, f"package redirects: {hops}, then {pk[0][0][:80]}...")
-        expect(image_len == size - 128, f"the station wrote {image_len} bytes, the image has {size - 128}")
+        whole = int.from_bytes(package(VN1)[40:44], "little")      # (the header's image length)
+        expect(image_len == whole, f"the station wrote {image_len} bytes, the image has {whole}")
         lab.note("measurements.txt", f"update {VN} -> {VN1}: image {image_len} bytes; first page written {t_write / 1000:.1f} s after boot, "
                                      f"staged (downloaded, written, read back and hashed) at {t_staged / 1000:.1f} s = {(t_staged - t_write) / 1000:.1f} emulated s "
                                      f"({image_len / max(t_staged - t_write, 1):.0f} kB/s), selected at {t_selected / 1000:.1f} s (idle rule: a minute after boot), "
