@@ -41,6 +41,12 @@ pub const fn from_wire(b: [u8; 2]) -> u16 {
     }
 }
 
+/// A pixel as it lies in the framebuffer (`wire`'s bytes).
+#[inline(always)]
+fn pixel(c: Rgb565) -> u16 {
+    u16::from_ne_bytes(wire(RawU16::from(c).into_inner()))
+}
+
 pub struct FrameBuf {
     w: usize,
     h: usize,
@@ -71,6 +77,14 @@ impl FrameBuf {
         // SAFETY: as `buf`
         unsafe {
             core::slice::from_raw_parts_mut(self.blocks.as_mut_ptr().cast(), self.w * self.h * 2)
+        }
+    }
+    /// The pixels, row by row.
+    #[inline]
+    fn pixels_mut(&mut self) -> &mut [u16] {
+        // SAFETY: as `buf`; a block is aligned for any pixel
+        unsafe {
+            core::slice::from_raw_parts_mut(self.blocks.as_mut_ptr().cast(), self.w * self.h)
         }
     }
     /// The picture of another framebuffer of the same size.
@@ -114,32 +128,30 @@ impl DrawTarget for FrameBuf {
         pixels: I,
     ) -> Result<(), Self::Error> {
         let (w, h, stride) = (self.w as i32, self.h as i32, self.w);
-        let buf = self.buf_mut();
+        let buf = self.pixels_mut();
         for Pixel(p, c) in pixels {
             if p.x >= 0 && p.y >= 0 && p.x < w && p.y < h {
-                let raw = wire(RawU16::from(c).into_inner());
-                let i = (p.y as usize * stride + p.x as usize) * 2;
-                buf[i] = raw[0];
-                buf[i + 1] = raw[1];
+                buf[p.y as usize * stride + p.x as usize] = pixel(c);
             }
         }
         Ok(())
     }
 
-    // (a pixel is two byte stores: a `copy_from_slice` of two bytes is a call of `memcpy` in
-    // this crate's `z` build, and these loops are the APP core's hottest code in a call;
+    // (whole pixels and words: these loops are the hottest code of a frame, and at this crate's
+    // `z` an iterator that is not inlined costs a call a pixel, as `chunks_exact_mut` did:
     // docs/decisions/image-size.md)
     fn fill_solid(&mut self, area: &Rectangle, color: Rgb565) -> Result<(), Self::Error> {
         let area = area.intersection(&self.bounding_box());
-        let raw = wire(RawU16::from(color).into_inner());
+        let px = pixel(color);
         let (x0, w, stride) = (area.top_left.x as usize, area.size.width as usize, self.w);
-        let buf = self.buf_mut();
+        let buf = self.pixels_mut();
         for y in area.rows() {
-            let o = (y as usize * stride + x0) * 2;
-            for px in buf[o..o + w * 2].chunks_exact_mut(2) {
-                px[0] = raw[0];
-                px[1] = raw[1];
-            }
+            let o = y as usize * stride + x0;
+            // SAFETY: two pixels are a word of any value
+            let (head, words, tail) = unsafe { buf[o..o + w].align_to_mut::<u32>() };
+            head.fill(px);
+            words.fill(px as u32 | (px as u32) << 16);
+            tail.fill(px);
         }
         Ok(())
     }
@@ -150,19 +162,17 @@ impl DrawTarget for FrameBuf {
         colors: I,
     ) -> Result<(), Self::Error> {
         let (w, h, stride) = (self.w as i32, self.h as i32, self.w);
-        let buf = self.buf_mut();
+        let buf = self.pixels_mut();
         let (x0, y0) = (area.top_left.x, area.top_left.y);
         let (aw, ah) = (area.size.width as i32, area.size.height as i32);
         let mut it = colors.into_iter();
         if x0 >= 0 && y0 >= 0 && x0 + aw <= w && y0 + ah <= h {
             // the common case: entirely on screen, no per-pixel clipping
             for y in y0..y0 + ah {
-                let o = (y as usize * stride + x0 as usize) * 2;
-                for px in buf[o..o + aw as usize * 2].chunks_exact_mut(2) {
+                let o = y as usize * stride + x0 as usize;
+                for px in &mut buf[o..o + aw as usize] {
                     let Some(c) = it.next() else { return Ok(()) };
-                    let raw = wire(RawU16::from(c).into_inner());
-                    px[0] = raw[0];
-                    px[1] = raw[1];
+                    *px = pixel(c);
                 }
             }
         } else {
@@ -170,10 +180,7 @@ impl DrawTarget for FrameBuf {
                 for x in x0..x0 + aw {
                     let Some(c) = it.next() else { return Ok(()) };
                     if x >= 0 && y >= 0 && x < w && y < h {
-                        let i = (y as usize * stride + x as usize) * 2;
-                        let raw = wire(RawU16::from(c).into_inner());
-                        buf[i] = raw[0];
-                        buf[i + 1] = raw[1];
+                        buf[y as usize * stride + x as usize] = pixel(c);
                     }
                 }
             }

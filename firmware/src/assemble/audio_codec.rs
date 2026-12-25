@@ -995,6 +995,8 @@ pub async fn engine_task(mut e: Engine) {
         let failed = loop {
             let now = Instant::now();
             PUMP_GAP_MAX_US.fetch_max((now - last).as_micros() as u32, Relaxed);
+            #[cfg(feature = "bringup")]
+            micdbg::GAP_MAX_MS.fetch_max((now - last).as_millis() as u32, Relaxed);
             last = now;
             pump(&mut run);
             // a stream for a loud source opened or closed while the codec was up

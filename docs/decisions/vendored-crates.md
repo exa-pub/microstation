@@ -25,8 +25,8 @@
   `LP_TRNG`: the P4 has no radio to make its numbers random ([esp-hosted.md](esp-hosted.md)).
 - A DMA receive stream read on in its last descriptor from where the last read stopped
   (esp-hal#6590; a late read repeated data there and swapped microphone and reference slots).
-- On the P4 an I2S transfer is done also when its DMA stopped at the end of its list (a stream's
-  ring ran full or dry): its I2S does not say so in m5emu (hardware unverified), and the audio
+- An I2S transfer is done also when its DMA stopped at the end of its list, a stream's ring full
+  (S3, P4) or dry (P4): its I2S does not say so in m5emu (hardware unverified), and the audio
   engine kept a deaf microphone or a mute speaker.
 
 ## esp-radio 1.0.0-beta.1, esp-radio-rtos-driver 0.4.2

@@ -40,6 +40,10 @@ SHOT_A, SHOT_B, MIC_AT, DUPLEX_AT, TAP_AT, END = 7.0, 8.5, 9.0, 11.0, 15.0, 16.0
 # the keys' and the knob's branches: a press (or a detent) at KEY_AT, the screen at KEY_SHOT
 # (after the next screen's set-up), against a branch without either
 KEY_AT, KEY_SHOT = 8.6, 11.0
+# The longest the audio may wait for the APP core while the UI draws whole screens one after
+# another, ms, of the 128 ms of sound it has queued; less on the P4, whose cache misses m5emu does
+# not count. More: a UI step holds the core too long (docs/decisions/ui-frames.md).
+AUDIO_WAIT_MS = {"esp32": 80, "esp32s3": 80, "esp32p4": 40}
 
 
 def board(id):
@@ -207,7 +211,8 @@ def run(id, image):
     # the colour test picture
     colours = screen.get("color") == "rgb565"
     press = None
-    if steps or turn or levels or colours:
+    mic = bool(audio.get("mic"))
+    if steps or turn or levels or colours or mic:
         def branch(name, script):
             with open(os.path.join(d, f"{name}.txt"), "w") as f:
                 f.write("\n".join(script) + "\n")
@@ -216,6 +221,8 @@ def run(id, image):
         # (in the order they fork from the trunk: at their first action, or their end)
         if colours:
             branches.insert(2, branch("colors", [f"{KEY_AT} {ser} colors"]))
+        if mic:
+            branches.insert(2, branch("redraw", [f"{KEY_AT} {ser} redraw 1500"]))
         for name, script in reversed(levels):
             branches.insert(2, branch(name, script))
         if turn:
@@ -347,6 +354,18 @@ def run(id, image):
             errs.append(f"the microphone did not hear the 1 kHz tone ({hz:.0f} Hz, rms {rms})")
     elif audio.get("mic"):
         errs.append("no microphone result")
+    # ---- the audio beside the UI: whole screens drawn while the microphone records
+    if mic:
+        with open(os.path.join(d, "redraw.out"), errors="replace") as f:
+            m = re.search(r"bringup: redraw: (\d+) screens in (\d+) ms, microphone (\w+) .*waited (\d+) ms at most, (\d+) restarts", f.read())
+        if m:
+            out.append(f"redraw: {m.group(1)} whole screens in {m.group(2)} ms: the audio waited {m.group(4)} ms at most, {m.group(5)} restarts")
+            if m.group(3) != "on":
+                errs.append("redraw: the microphone did not run")
+            if int(m.group(4)) > AUDIO_WAIT_MS[soc] or m.group(5) != "0":
+                errs.append(f"the UI held the audio up for {m.group(4)} ms (at most {AUDIO_WAIT_MS[soc]}; {m.group(5)} DMA restarts)")
+        else:
+            errs.append("no redraw result")
     # ---- the reference carries the speaker's signal
     if reference:
         m = re.search(r"bringup: duplex: .*reference (-?[\d.]+|-inf) dBFS \(peak (\d+)\)", plain)

@@ -51,6 +51,8 @@
 //!   `wakebot NAME` — "Hey Grok" goes to that bot instead of the main one
 //! * `callcap on [SECS]` / `callcap stop` / `callcap dump` — a call's microphone, reference and
 //!   events for the host replay bench (`tools/callreplay`; `tools/hw/ws.py capture`)
+//! * `redraw [MS]` — whole screens one after another while the microphone records: how long the
+//!   audio had to wait for the APP core (`tests/boards.py` sets the limit)
 //! * `lag on` / `lag off` — how late each core's executor ran its timers (longest wait, waits
 //!   over 20 ms), as a log line once a second while it is on
 //! * `warns` — the last warnings and errors of the log, kept in RAM: what went wrong while no
@@ -845,6 +847,7 @@ pub async fn exec(line: &str) -> bool {
             let dump = dec(w.next()).unwrap_or(0) as usize;
             mic(ms, dump).await;
         }
+        "redraw" => redraw(dec(w.next()).unwrap_or(1500)).await,
         "tone" => {
             let (hz, ms) = (dec(w.next()).unwrap_or(1000), dec(w.next()).unwrap_or(500));
             tone(hz, ms).await;
@@ -1592,6 +1595,35 @@ async fn mic(ms: u32, dump: usize) {
         }
         out.finish().await;
     }
+}
+
+/// Whole screens one after another for `ms` while the microphone records.
+async fn redraw(ms: u32) {
+    let sh = &SHARED;
+    while sh.pcm_in.try_receive().is_ok() {}
+    sh.audio_cmd.send(AudioCmd::RecStart { rate: 16000 }).await;
+    // (the codec's start is not what is measured)
+    let started = with_timeout(Duration::from_secs(2), sh.pcm_in.receive()).await;
+    let over0 = assemble::micdbg::OVERRUNS.load(Relaxed);
+    let flushes0 = assemble::FLUSH_COUNT.load(Relaxed);
+    assemble::micdbg::GAP_MAX_MS.store(0, Relaxed);
+    let mut n = 0u32;
+    let read = async {
+        loop {
+            n += sh.pcm_in.receive().await.len as u32;
+        }
+    };
+    let draw = station::ui_task::bringup_redraw(sh);
+    let both = embassy_futures::join::join(read, draw);
+    let _ = with_timeout(Duration::from_millis(ms as u64), both).await;
+    let gap = assemble::micdbg::GAP_MAX_MS.load(Relaxed);
+    let restarts = assemble::micdbg::OVERRUNS.load(Relaxed) - over0;
+    sh.audio_cmd.send(AudioCmd::Stop).await;
+    log::info!(
+        "bringup: redraw: {} screens in {ms} ms, microphone {} ({n} samples): the audio waited {gap} ms at most, {restarts} restarts",
+        assemble::FLUSH_COUNT.load(Relaxed) - flushes0,
+        if started.is_ok() { "on" } else { "silent" },
+    );
 }
 
 /// Record the microphone for `secs` seconds through the audio task and dump it (`#P` lines:
