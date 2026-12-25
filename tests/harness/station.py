@@ -35,6 +35,12 @@ FAKE_DATE = "Thu, 16 Jan 2031 08:30:00 GMT"
 
 AP_SSID, AP_PASSWORD = "M5EMU", "m5emu-wifi"
 
+# A quiet room on m5emu's scale (full scale: 94 dB SPL): a Core2's digital microphone, 26 dB below
+# it, hears the -76 dBFS of the quietest real one. m5emu's room is silent, and that microphone's
+# own noise (-87 dBFS) is what the uplink's level control takes for a muted microphone. The codecs'
+# microphones have a real room's level by themselves.
+ROOM_RMS = 104 if board.SOC == "esp32" else 0
+
 
 class TimeServer:
     """Answers every request with 204 and a fixed `Date`, and counts the requests."""
@@ -249,9 +255,16 @@ class Rig:
         subprocess.run([SONIC_CLI, "encode", url, password, path, *extra], check=True, capture_output=True)
         return path
 
-    def play(self, wav_path):
-        """Play a WAV into the microphone at the pace of emulated time."""
-        self.emu.mic_play_wav(wav_path)
+    def play(self, wav_path, room=False):
+        """Play a WAV into the microphone at the pace of emulated time; `room`: in a quiet room
+        (ROOM_RMS), as a voice detector needs it."""
+        if not (room and ROOM_RMS):
+            return self.emu.mic_play_wav(wav_path)
+        with wave.open(wav_path, "rb") as w:
+            assert (w.getsampwidth(), w.getnchannels()) == (2, 1), "a mono 16-bit WAV expected"
+            rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+        hum = noise(len(pcm) / 2 / rate + 0.01, amp=round(ROOM_RMS * 3 ** 0.5), rate=rate)
+        self.play_pcm([max(-32768, min(32767, s + n)) for s, n in zip(struct.unpack(f"<{len(pcm) // 2}h", pcm), hum)], rate)
 
     def speaker_capture(self):
         """What the device played since the last call: (samples of the first channel, rate)."""

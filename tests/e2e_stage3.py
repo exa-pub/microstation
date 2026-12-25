@@ -607,7 +607,7 @@ def ask(lab, clip, tries=3):
     rig = lab.rig
     for attempt in range(1, tries + 1):
         mark = rig.mark()
-        rig.play(clip)
+        rig.play(clip, room=True)
         try:
             lab.wait(r"audio: playing at \d+ Hz", mark, timeout=40)
             return mark, attempt
