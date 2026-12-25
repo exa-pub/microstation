@@ -1,7 +1,7 @@
 // The flasher window: Device (sidebar), Firmware (releases and options), status bar, console.
 import { BOARDS, boardById, boardsLike, isUsbJtag, mismatch, recognise, searchBoards, usbFilters, usbName } from './boards.js';
 import { CHECKSUMS, boardsWithImages, defaultRelease, fullImageName, parseChecksums, parseReleases, releasesForBoard } from './releases.js';
-import { checkMergedImage, sha256Hex } from './image.js';
+import { PARTITION_TABLE, checkMergedImage, parsePartitions, settingsAt, sha256Hex } from './image.js';
 import { FlashError, Station } from './flasher.js';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +70,7 @@ const ERRORS = {
   download: (detail) => ['Download failed', `${detail}. Check the internet connection and try again. Nothing was written.`],
   checksum: () => ['Checksum mismatch', "The downloaded image does not match the release's checksums.txt. Nothing was written. Try again."],
   image: (detail) => ['The image does not fit this chip', `${detail} Nothing was written.`],
+  layout: () => ['This version starts fresh', 'It keeps its settings in another place of the flash than what is installed, so WiFi, sign-in, apps and files cannot stay. Choose Erase everything first and install again. Nothing was written.'],
   write: (detail) => ['Writing failed', `${detail}. Connect again and install again; until an install completes the station may not start. The console shows where the transfer stopped.`],
 };
 
@@ -280,9 +281,15 @@ function selectRelease(r) {
 function renderOptions() {
   $('options').classList.toggle('locked', state.phase === 'installing');
   renderPlan();
-  document.querySelectorAll('input[name="mode"]').forEach((i) => { i.disabled = state.phase === 'installing'; });
+  const fresh = startsFresh();
+  document.querySelectorAll('input[name="mode"]').forEach((i) => {
+    i.disabled = state.phase === 'installing' || (fresh && i.value === 'keep');
+    if (fresh) i.checked = i.value === 'erase';
+  });
   const b = state.board;
-  $('keep-text').textContent = 'Writes the firmware image only. Saved networks, the sign-in and apps stay.';
+  $('keep-text').textContent = fresh
+    ? 'Not possible: this board\'s flash is laid out anew. Set up WiFi and sign in again after the install.'
+    : 'Writes the firmware image only. Saved networks, the sign-in and apps stay.';
   $('erase-text').textContent = b
     ? `Erases all ${b.flashBytes / MB} MB before writing: WiFi, sign-in, apps and files are gone.`
     : 'Erases the whole flash before writing: WiFi, sign-in, apps and files are gone.';
@@ -312,7 +319,14 @@ function renderPlan() {
   $('plan').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 }
 
+/** What is installed has its settings elsewhere than the board's images: nothing of it can stay. */
+function startsFresh() {
+  const inst = state.device && state.device.installed;
+  return !!(state.board && inst && inst.settingsAt !== null && inst.settingsAt !== state.board.settingsAt);
+}
+
 function installMode() {
+  if (startsFresh()) return 'erase';
   return document.querySelector('input[name="mode"]:checked').value;
 }
 
@@ -628,6 +642,10 @@ async function install() {
     if (!want || want !== got) throw new FlashError('checksum', `expected ${want || 'no entry'}`);
     const bad = checkMergedImage(image, station.chip);
     if (bad) throw new FlashError('image', bad);
+    // (the image's own table: an older release can have another than the board's newest)
+    const inst = state.device.installed;
+    const at = settingsAt(parsePartitions(image.subarray(PARTITION_TABLE, PARTITION_TABLE + 0xc00)));
+    if (!erase && inst && inst.settingsAt !== null && inst.settingsAt !== at) throw new FlashError('layout', '');
 
     writing = true;
     await station.install(image, {

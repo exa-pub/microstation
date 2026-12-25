@@ -2,6 +2,8 @@
 # The board images of one CI shard (.github/workflows/boards.yml), the bring-up ones on a
 # restored dependency build (docs/decisions/ci-boards.md).
 #
+# A name of firmware/images.txt stands for that shared image wherever a board's id does.
+#
 #   tools/ci/boards.sh check            # every board compiles, production and bring-up
 #                                       # (firmware/check.sh); nothing is linked
 #   tools/ci/boards.sh sources DIR...   # before building: files the restored builds saw (every
@@ -61,7 +63,11 @@ image() {
     local log=$LOGS/$id.$mode.log
     if [ "$mode" = prod ]; then
         CARGO_TARGET_DIR=$dir PADDING=no OUT=$OUT/prod/$id.bin firmware/build.sh "$id" >"$log" 2>&1 || ok=FAIL
-        if [ $ok = ok ]; then
+        if [ $ok = ok ] && [ ! -d "boards/$id" ]; then
+            # (a shared image: build.sh checks its slots and the room in them)
+            size=$(stat -c %s "$OUT/prod/$id.app.bin")
+            slot=$((size + 1024 * $(sed -n 's/.* \([0-9]*\) KiB free in the smallest slot$/\1/p' "$log")))
+        elif [ $ok = ok ]; then
             # (as firmware/release.sh: the OTA slot of the table it ships with)
             local table=partitions.csv
             grep -q '^flash_mb *= *8' "boards/$id/board.toml" && table=partitions-8mb.csv
@@ -139,11 +145,11 @@ check() {
     : >"$RESULTS"
     # (one board of each chip first)
     local ids=(core2-v13 cores3 p4-func-ev-v16) id
-    for id in $(ls boards); do
+    for id in $(ls boards) $(cat firmware/images.txt); do
         [[ " ${ids[*]:0:3} " = *" $id "* ]] || ids+=("$id")
     done
     spread check "$ROOT/.target/ci/check" 3
-    echo "### $(grep -c '| ok |' "$RESULTS") of $(ls boards | wc -l) boards compile" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+    echo "### $(grep -c '| ok |' "$RESULTS") of $(ls boards | cat - firmware/images.txt | wc -l) boards and images compile" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
     failures
     ! grep -q '| FAIL |' "$RESULTS"
 }

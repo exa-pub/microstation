@@ -1,0 +1,12 @@
+# 8 MB flash, the shared images (docs/decisions/shared-images.md): slots of 3.75 MB, the
+# filesystem gets what is left (192 kB). The images of one board keep partitions-8mb.csv. kv, crash
+# and storage are not where that table has them: going from one to the other starts fresh.
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0x9000,    0x6000
+otadata,   data, ota,      0xf000,    0x2000
+phy_init,  data, phy,      0x11000,   0x1000
+ota_0,     app,  ota_0,    0x20000,   0x3C0000
+ota_1,     app,  ota_1,    0x3E0000,  0x3C0000
+kv,        0x40, 0x00,     0x7A0000,  0x20000
+crash,     0x40, 0x01,     0x7C0000,  0x10000
+storage,   data, littlefs, 0x7D0000,  0x30000

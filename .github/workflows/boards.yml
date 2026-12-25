@@ -199,27 +199,35 @@ jobs:
         run: |
           set -euo pipefail
           export M5EMU="$PWD/.target/m5emu/m5emu"
-          ids=()
-          for id in $BRINGUP; do [ -f ".target/boards/$id.bin" ] && ids+=("$id"); done
+          # a board, or `IMAGE BOARD` for a shared image as one of its boards (firmware/images.txt)
+          runs=() missing=0
+          for id in $BRINGUP; do
+            if [ -f ".target/boards/$id.bin" ]; then runs+=("$id")
+            elif [ -f ".target/boards/$id.app.bin" ]; then
+              for b in $(python3 tests/boards.py --list "$id"); do runs+=("--image $id $b"); done
+            else missing=1; echo "::error::$id: no image"; fi
+          done
           status=0
-          [ ${#ids[@]} -eq 0 ] || printf '%s\n' "${ids[@]}" | xargs -P "$(nproc)" -n 1 python3 tests/boards.py --no-build || status=$?
+          [ ${#runs[@]} -eq 0 ] || printf '%s\n' "${runs[@]}" | xargs -P "$(nproc)" -L 1 python3 tests/boards.py --no-build || status=$?
           {
             echo "### Smoke test (tests/boards.py)"
             echo
             echo "| Board | Result |"
             echo "| --- | --- |"
-            for id in $BRINGUP; do
+            for run in "${runs[@]}"; do
+              id=${run#--image }; id=${id/ //}
               r=tests/evidence/boards/$id/result.txt
               if [ ! -f "$r" ]; then echo "| $id | not run |"
               elif grep -q '^FAIL' "$r"; then echo "| $id | $(grep '^FAIL' "$r" | tr '\n' ' ' | tr '|' '/') |"
               else echo "| $id | ok |"; fi
             done
           } >>"$GITHUB_STEP_SUMMARY"
-          for id in "${ids[@]}"; do
+          for run in "${runs[@]}"; do
+            id=${run#--image }; id=${id/ //}
             r=tests/evidence/boards/$id/result.txt
             if [ -f "$r" ]; then sed -n "s/^FAIL/::error::$id smoke test/p" "$r"; else echo "::error::$id smoke test: no result"; fi
           done
-          [ ${#ids[@]} -eq $(wc -w <<<"$BRINGUP") ] && exit $status || exit 1
+          [ $missing = 0 ] && exit $status || exit 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

@@ -283,6 +283,18 @@ async function run({ width, height, dark, tag, checks }) {
   C(await page.eval(`window.__fake.port.device.boots.at(-1) === 'app' && !window.__fake.port.device.forceDownload`), 'S3 done: booted the firmware, forced download boot cleared');
   await page.close();
 
+  // what is installed keeps its settings elsewhere: nothing can stay, and the page says so
+  page = await open();
+  await page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
+  await connect(page, { board: 'epaper-1in54-v2', kvAt: 0x7a0000 });
+  C(await page.eval(`document.querySelector('input[name="mode"][value="keep"]').disabled && document.querySelector('input[name="mode"][value="erase"]').checked`), 'another layout: only Erase everything');
+  C((await text(page, 'keep-text')).startsWith('Not possible'), 'another layout: says that the install starts fresh');
+  await page.click('#install');
+  await page.waitFor(`!document.getElementById('done').hidden || !document.getElementById('banner').hidden`, 30000);
+  C(!(await page.eval(`document.getElementById('done').hidden`)), 'another layout: done');
+  C(await page.eval(`window.__fake.port.device.flash[0x7a0000] === 0xff`), 'another layout: the old settings are erased');
+  await page.close();
+
   // ESP32-S3 as a Mac may show it: opening resets it into the firmware, which stops reading and
   // re-creates its USB device; the reset into the loader must win, or the port be found again
   page = await open();
