@@ -292,6 +292,9 @@ class Rig:
         self.wait_log(r"sonic: session \d+ listening", timeout=60)
         self.wait_text("Listening", timeout=60)
         self.settle()
+        # (a round glass says so before the code has come from the other core)
+        end = time.time() + 30
+        while hostsim("qr", self._peek()).returncode != 0 and time.time() < end: time.sleep(0.2)
         return self.read_qr()
 
     def wait_online(self, timeout=180):

@@ -165,7 +165,8 @@ class Lab:
         if rig.read_qr(shot) != url: raise Failure(f"[{self.name}] the QR code changed under the screenshot")
         for part in re.split(r"[-\s]+", code):                 # shown in groups, one per line
             if not rig.find_text(part, shot): raise Failure(f"[{self.name}] the code {code!r} is not on the screen ({part!r} missing, {shot})")
-        if not rig.find_text("Grok sign-in", shot): raise Failure(f"[{self.name}] the sign-in title is missing ({shot})")
+        # (a round glass has no room for the title beside the code)
+        if not board.ROUND and not rig.find_text("Grok sign-in", shot): raise Failure(f"[{self.name}] the sign-in title is missing ({shot})")
         self.note("signin.txt", f"{label}: code {code}  QR/log URL {url}")
         return url, code
 

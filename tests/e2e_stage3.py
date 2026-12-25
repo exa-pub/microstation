@@ -737,6 +737,7 @@ def test_a3_call(port):
     """A voice call in turns: the question reaches the voice socket, the bot's answer leaves
     the emulated speaker (measured), captions, a second turn cut by a tap, hang up, the call's
     row and record; the bot's computer channel works during the call, `tone` is refused."""
+    if board.DUPLEX: raise Skip("this board's calls are full duplex (test_a3_call_duplex)")
     with Lab("a3_call", port) as lab:
         rig, fake = lab.rig, lab.fake
         lab.seed_chats()
@@ -977,6 +978,7 @@ def test_a3_call_duplex(port):
     both levels on the call screen, the bot's answer on the emulated speaker while the
     microphone stays open, the answer's echo starting no turn of the caller, the caller's voice
     over a long answer cutting it, hang up, the call's record."""
+    if not board.DUPLEX: raise Skip("this board's calls take turns (test_a3_call)")
     with Lab("a3_call_duplex", port) as lab:
         rig, fake = lab.rig, lab.fake
         lab.seed_chats()
@@ -992,11 +994,9 @@ def test_a3_call_duplex(port):
         lab.wait(r"chat: call began", mark, timeout=120)
         lab.wait(r"call: Listening", mark, timeout=120)
         rig.settle(3)
-        shot = rig.shot("call_open")
-        if rig.find_text("Listening", shot):
-            raise Skip("this board's calls take turns (test_a3_call)")
+        rig.shot("call_open")
         # (a large screen is drawn in parts: the picture may be still for a moment between them)
-        for text in ("On the call", "You", "Bot", "Mute", "Hang up"):
+        for text in ("Listening",) if board.ROUND else ("On the call", "You", "Bot", "Mute", "Hang up"):
             rig.wait_text(text, timeout=60)
         expect(re.search(r"audio: recording at 16000 Hz", rig.log_plain(mark)), "the call's microphone does not run at 16 kHz")
         m = re.search(r"audio: playing at (\d+) Hz", rig.log_plain(mark))
@@ -1039,10 +1039,11 @@ def test_a3_call_duplex(port):
 
         # --- hang up: back in the chat, which has a row for the call
         hang_up(lab)
-        rig.wait_text("Voice chat", timeout=60)
+        # (a round glass has room for the short row only)
+        rig.wait_text("Call · " if board.ROUND else "Voice chat", timeout=60)
         rig.settle(5)
         row = rig.shot("call_row")
-        expect(rig.find_text("Dictate", row), f"the chat is not back after the call ({row})")
+        expect(board.ROUND or rig.find_text("Dictate", row), f"the chat is not back after the call ({row})")
         calls = fake.get("voice/calls")
         with open(os.path.join(lab.dir, "calls.json"), "w") as f: json.dump(calls, f, indent=1)
         expect(len(calls) == 1, f"{len(calls)} calls on the voice socket")
@@ -1054,6 +1055,7 @@ def test_a3_call_duplex(port):
 @test
 def test_a4_call_numbers(port):
     """The numbers of a call on the default image (the speaker driver follows the call's 24 kHz)."""
+    if board.DUPLEX: raise Skip("this board's calls are full duplex (test_a4_call_numbers_duplex)")
     n = call_numbers(port, "a4_call_numbers", IMAGE)
     expect(n["play_rate"] == 24000 and n["long"]["rate"] == 24000, f"the default image should play a call at 24 kHz: {n['play_rate']} / {n['long']['rate']}")
 
