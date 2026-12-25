@@ -50,7 +50,7 @@ def storage():
     """The `storage` partition with the newer version's package in it."""
     pkg = os.path.join(OUT, "next.gbfw")
     subprocess.run([os.path.join(HOST, "release", "fwpack"), "pack", "--image", os.path.join(OUT, f"{VERSIONS[1]}.app.bin"),
-                    "--chip", "esp32p4", "--for", "p4", "-o", pkg], check=True, stdout=subprocess.DEVNULL)
+                    "--chip", "esp32p4", "--for", "p4", "--boards", BOARD, "-o", pkg], check=True, stdout=subprocess.DEVNULL)
     img = os.path.join(OUT, "storage.img")
     subprocess.run([os.path.join(HOST, "release", "examples", "mkflash"), img, hex(STORAGE[1]), f"next.gbfw={pkg}"], check=True)
     return img
