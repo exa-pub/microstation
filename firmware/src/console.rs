@@ -12,7 +12,8 @@
 //!   production): `tls HOST PORT` — open a verified TLS connection, send `HEAD /`, print the
 //!   status line; `tcp HOST PORT` — the same without TLS (the station binary); `panic` — panic
 //!   on purpose (crash screen, backtrace, reboot); `hang` — stop this core with its interrupts
-//!   masked (the watchdog's reset)
+//!   masked (the watchdog's reset); `panic thread` and `hang thread` do it in a thread of
+//!   their own, as the WiFi library's would (what a reset leaves in the CPU differs)
 //! * bench images (feature `bringup`): the commands of `crate::bench`, handed in by `main`
 //! * `fwupdate [status|check|apply|cancel|FILE]` — the firmware updater, as the owner (the
 //!   bot's `fwupdate` goes through its shell and may need a confirmation on the screen)
@@ -64,6 +65,22 @@ pub async fn run(
     }
 }
 
+/// `panic`, on the calling thread.
+#[cfg(feature = "console-probe")]
+extern "C" fn stop_panic(_: *mut core::ffi::c_void) {
+    panic!("requested on the console")
+}
+
+/// `hang`, on the calling thread.
+#[cfg(feature = "console-probe")]
+extern "C" fn stop_hang(_: *mut core::ffi::c_void) {
+    log::warn!("console: this core stops here");
+    // SAFETY: never released
+    let _ = unsafe { critical_section::acquire() };
+    #[allow(clippy::empty_loop)]
+    loop {}
+}
+
 async fn exec(line: &str, net: &EspNet) {
     #[cfg(not(all(feature = "console-probe", feature = "radio")))]
     let _ = net;
@@ -73,14 +90,26 @@ async fn exec(line: &str, net: &EspNet) {
         Some("lastcall") => station::turnlog::print(|line| log::info!("{line}")),
         Some("time") => log::info!("console: unix {:?}", crate::platform::clock::now_unix()),
         #[cfg(feature = "console-probe")]
-        Some("panic") => panic!("requested on the console"),
-        #[cfg(feature = "console-probe")]
-        Some("hang") => {
-            log::warn!("console: this core stops here");
-            // SAFETY: never released
-            let _ = unsafe { critical_section::acquire() };
-            #[allow(clippy::empty_loop)]
-            loop {}
+        Some(cmd @ ("panic" | "hang")) => {
+            let stop: extern "C" fn(*mut core::ffi::c_void) = match cmd {
+                "panic" => stop_panic,
+                _ => stop_hang,
+            };
+            match w.next() {
+                #[cfg(feature = "wifi-radio")]
+                // SAFETY: the thread takes no parameter
+                Some("thread") => unsafe {
+                    let _ = esp_radio_rtos_driver::task_create(
+                        "stop",
+                        stop,
+                        core::ptr::null_mut(),
+                        1,
+                        Some(0),
+                        8192,
+                    );
+                },
+                _ => stop(core::ptr::null_mut()),
+            }
         }
         // the backlight's dimming (station::dim): `dim off` keeps the screen lit
         Some("dim") => {

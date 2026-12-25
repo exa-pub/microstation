@@ -338,7 +338,7 @@ prof = []
 # The console's network probes and deliberate crash (`tls HOST PORT`, `tcp HOST PORT`, `panic`;
 # src/console.rs): the emulator's WiFi test image (tests/run.sh) and bring-up. Never in
 # an image that ships.
-console-probe = []
+console-probe = ["dep:esp-radio-rtos-driver"]
 # WiFi credentials typed on the debug console (`wifi`, `join SSID`; src/join.rs): the bench
 # images, and a board without the setup by sound in the emulator. Never in an image that ships.
 console-join = ["station/bringup"]
@@ -383,6 +383,8 @@ fwupdate = { path = "../crates/fwupdate" }
 esp-hal = { version = "~1.2.3", features = ["unstable", "log-04"] }
 esp-rtos = { version = "0.4.0", features = ["esp-alloc", "embassy", "log-04"] }
 esp-radio = { version = "1.0.0-beta.1", features = ["wifi", "esp-alloc", "unstable", "log-04"], optional = true }
+# (`console-probe`: a thread that panics or hangs)
+esp-radio-rtos-driver = { version = "0.4.2", optional = true }
 # no `compat` (malloc & co are in src/mem.rs) and no `global-allocator` (src/mem.rs routes by size)
 esp-alloc = { version = "0.11.0", default-features = false, features = ["internal-heap-stats"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["log-04"] }

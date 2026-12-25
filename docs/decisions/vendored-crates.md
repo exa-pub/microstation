@@ -28,6 +28,10 @@
 - On the P4 an I2S transfer is done also when its DMA stopped at the end of its list (a stream's
   ring ran full or dry): its I2S does not say so in m5emu (hardware unverified), and the audio
   engine kept a deaf microphone or a mute speaker.
+- The thread pointer is zeroed before `main`. Its value after a reset is undefined, and esp-rtos
+  0.4.0 takes anything but zero for the running thread: the main executor then waits as a thread
+  of the last run and the boot crashes. The ESP32-S3 clears it at every reset (measured); the
+  ESP32 and the ESP32-P4 are not measured. Not fixed upstream (esp-rtos 0.5.0).
 
 ## esp-radio 1.0.0-beta.1, esp-radio-rtos-driver 0.4.2
 
