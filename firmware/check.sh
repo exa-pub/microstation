@@ -3,7 +3,7 @@
 # bring-up. The guard that work for one board or chip does not break another
 # (CONTRIBUTING.md).
 #
-#   ./check.sh              # every board under boards/
+#   ./check.sh              # every board under boards/, every shared image (images.txt)
 #   ./check.sh core2-v11    # some of them
 #
 # Each board in its production configuration and with the bring-up console; the Core2 v1.3 in
@@ -14,9 +14,16 @@ set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 . "$HOME/export-esp.sh"
-BOARDS=${*:-$(ls ../boards)}
+BOARDS=${*:-$(ls ../boards) $(cat images.txt)}
 for id in $BOARDS; do
-    soc=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "../boards/$id/board.toml")
+    if [ -f "../boards/$id/board.toml" ]; then
+        soc=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "../boards/$id/board.toml")
+        feature=board-$id
+    else
+        # (a shared image: its name begins with its chip's, tools/boarddesc/src/image.rs)
+        case $id in s3-*) soc=esp32s3 ;; p4-*) soc=esp32p4 ;; *) soc=esp32 ;; esac
+        feature=image-$soc
+    fi
     target=xtensa-$soc-none-elf
     bringup=",bringup"
     [ "$soc" = esp32p4 ] && target=riscv32imafc-unknown-none-elf
@@ -25,8 +32,8 @@ for id in $BOARDS; do
         if [ "$id" = core2-v13 ]; then
             cargo check --release ${extra:+--features bringup}
         else
-            CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-$soc} cargo check --release \
-                --no-default-features --features "board-$id$extra" --target "$target"
+            STATION_IMAGE=$id CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-$soc} cargo check --release \
+                --no-default-features --features "$feature$extra" --target "$target"
         fi
     done
 done
@@ -37,12 +44,6 @@ if [ $# -eq 0 ]; then
         STATION_UI=$ui CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-esp32s3} cargo check \
             --release --no-default-features --features board-esp32-s3-box-3 \
             --target xtensa-esp32s3-none-elf
-    done
-    # the shared images (docs/decisions/shared-images.md)
-    for extra in "" ,bringup; do
-        echo "== check: the image s3-compact${extra:+, bring-up}"
-        STATION_IMAGE=s3-compact CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-esp32s3} cargo check \
-            --release --no-default-features --features "image-esp32s3$extra" --target xtensa-esp32s3-none-elf
     done
 fi
 echo "== check: every board builds"

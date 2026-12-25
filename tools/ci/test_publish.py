@@ -211,6 +211,8 @@ class Publish(unittest.TestCase):
 
 class Plan(unittest.TestCase):
     """The images of a pull request, by the files it changes."""
+    BRINGUP, PROD = {*plan.REPRESENTATIVES, *plan.IMAGES}, {*plan.TIGHTEST, *plan.IMAGES}
+
     def images(self, *changed, features=("", "")):
         def git(*args):
             if args[0] == "diff":
@@ -221,7 +223,7 @@ class Plan(unittest.TestCase):
         return [{id for s in shards for id in s[kind].split()} for kind in ("bringup", "prod")]
 
     def test_shared_code_links_the_representatives(self):
-        shared = [set(plan.REPRESENTATIVES), set(plan.TIGHTEST)]
+        shared = [self.BRINGUP, self.PROD]
         for f in ("firmware/src/main.rs", "crates/station/src/lib.rs", "drivers/bus/halbus/src/lib.rs", "tools/ci/plan.py",
                   "firmware/src/assemble/soc_esp32p4.rs", "drivers/audio/es8311/src/lib.rs"):
             self.assertEqual(self.images(f), shared, f)
@@ -233,14 +235,14 @@ class Plan(unittest.TestCase):
 
     def test_the_boards_a_change_touches(self):
         bringup, prod = self.images("boards/sticks3/board.toml", "boards/core2-v13/board.toml")
-        self.assertEqual(bringup - set(plan.REPRESENTATIVES), {"sticks3"})
-        self.assertEqual(prod - set(plan.TIGHTEST), {"sticks3"})  # (the Core2's: ci.yml)
+        self.assertEqual(bringup - self.BRINGUP, {"sticks3"})
+        self.assertEqual(prod - self.PROD, {"sticks3"})  # (the Core2's: ci.yml)
         bringup, prod = self.images("drivers/display/st7305/src/lib.rs")
         users = {id for id, b in plan.load_boards().items() if "st7305" in b["chips"]}
         self.assertTrue(users)
-        self.assertEqual((bringup, prod), (set(plan.REPRESENTATIVES) | users, set(plan.TIGHTEST)))
+        self.assertEqual((bringup, prod), (self.BRINGUP | users, self.PROD))
         bringup, _ = self.images("firmware/Cargo.toml", features=("board-tab5-p4x = []\n", "board-tab5-p4x = ['x']\n"))
-        self.assertEqual(bringup - set(plan.REPRESENTATIVES), {"tab5-p4x"})
+        self.assertEqual(bringup - self.BRINGUP, {"tab5-p4x"})
 
 
 if __name__ == "__main__":

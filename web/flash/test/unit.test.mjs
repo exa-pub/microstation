@@ -9,7 +9,7 @@ import {
   allowedAsset, boardsWithImages, compareVersions, defaultRelease, parseChecksums, parseReleases, parseTag, releasesForBoard,
 } from '../public/js/releases.js';
 import {
-  activeSlot, bootLayout, checkMergedImage, maskMac, maskMacs, parseAppDesc, parsePartitions,
+  activeSlot, bootLayout, checkMergedImage, maskMac, maskMacs, parseAppDesc, parsePartitions, settingsAt,
 } from '../public/js/image.js';
 import { md5Hex } from '../public/js/md5.js';
 import { FlashError, Station } from '../public/js/flasher.js';
@@ -223,6 +223,8 @@ test('partition table, otadata and the application descriptor', () => {
   assert.equal(layout.otadata, 0xf000);
   assert.deepEqual(parseAppDesc(img.subarray(0x20000, 0x20120)), { version: '0.3.1-rc.2', project: 'station-fw', date: '2026-12-13' });
   assert.equal(parseAppDesc(new Uint8Array(0x120).fill(0xff)), null);
+  assert.equal(settingsAt(parts), 0x820000);
+  assert.equal(settingsAt([]), null);
   const blank = new Uint8Array(32).fill(0xff);
   assert.equal(activeSlot(blank, blank), 0);
   assert.equal(activeSlot(otadataEntry(1), blank), 0);
@@ -270,7 +272,7 @@ for (const [board, erase] of [...new Set(LAYOUTS)].flatMap((b) => [[b, false], [
     assert.equal(info.chipName, CHIP_NAMES[l.chip]);
     assert.equal(info.flashBytes, l.flashBytes);
     assert.equal(mismatch(boardById(board), info), null);
-    assert.deepEqual(info.installed, { app: { version: '0.1.0', project: 'station-fw', date: '2026-12-13' }, slot: 'ota_1' });
+    assert.deepEqual(info.installed, { app: { version: '0.1.0', project: 'station-fw', date: '2026-12-13' }, slot: 'ota_1', settingsAt: l.kv });
     assert.match(info.mac, /^••:••:••:••:[0-9A-F]{2}:[0-9A-F]{2}$/);
     const img = mergedImage(board, '0.1.0', 50000);
     const phases = new Set();

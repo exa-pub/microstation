@@ -25,7 +25,8 @@ verify`): a difference fails the board. Needs m5emu ($M5EMU, default
 must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal, and its
 UART must clear UART_ID's REG_UPDATE (a board with its console on UART0) (both proposed
 upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
-tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
+tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt), of a shared
+image below <image>/. `--list IMAGE` prints the image's boards.
 """
 import json, os, re, struct, subprocess, sys, time, tomllib, zlib
 
@@ -156,13 +157,13 @@ def bars_of(px):
     return cols
 
 
-def run(id, image):
+def run(id, image, evidence=EVIDENCE):
     b = board(id)
     dev, soc = b["board"]["m5emu"], b["chip"]["soc"]
     st = b["station"]
     audio, screen, touch = st.get("audio", {}), st["screen"], st.get("input", {}).get("touch")
     parts = {p["id"]: p for p in b.get("wiring", {}).get("part", [])}
-    d = os.path.join(EVIDENCE, id)
+    d = os.path.join(evidence, id)
     os.makedirs(d, exist_ok=True)
     out, errs = [], []
     # ---- the wiring against m5emu's
@@ -428,6 +429,8 @@ def run(id, image):
 def main():
     args = sys.argv[1:]
     no_build = "--no-build" in args
+    if args[:1] == ["--list"]:
+        return print("\n".join(image_boards(args[1])))
     shared = None
     if "--image" in args:
         i = args.index("--image")
@@ -446,7 +449,7 @@ def main():
         if not shared and not no_build:
             secs = build(id, soc)
             print(f"== {id}: built in {secs:.0f} s")
-        out, errs, wall = run(id, image)
+        out, errs, wall = run(id, image, os.path.join(EVIDENCE, shared) if shared else EVIDENCE)
         if shared:
             os.remove(image)
         print(f"== {id}: {'FAIL' if errs else 'ok'} ({wall:.1f} s)")

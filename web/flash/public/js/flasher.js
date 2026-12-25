@@ -8,7 +8,7 @@ import { ESPError, ESPLoader, Transport } from '../vendor/esptool-js-0.7.1/espto
 import { isUsbJtag } from './boards.js';
 import { md5Hex } from './md5.js';
 import {
-  PARTITION_TABLE, activeSlot, bootLayout, maskMac, maskMacs, parseAppDesc, parsePartitions,
+  PARTITION_TABLE, activeSlot, bootLayout, maskMac, maskMacs, parseAppDesc, parsePartitions, settingsAt,
 } from './image.js';
 
 // The bridge of the Core2 runs at 921600 baud; on the chip's own USB port the rate means nothing,
@@ -337,12 +337,14 @@ export class Station {
 
   /**
    * The application the bootloader would start: {app: {project, version, date} or null, slot:
-   * its partition label or null}. Null when the flash holds no partition table.
+   * its partition label or null, settingsAt: where its settings start or null}. Null when the
+   * flash holds no partition table.
    */
   async readInstalled() {
     const table = await this.readFlash(PARTITION_TABLE, 0x1c0); // 14 entries: ours have 8
 
-    const layout = bootLayout(parsePartitions(table));
+    const parts = parsePartitions(table);
+    const layout = bootLayout(parts);
     if (!layout) return null;
     let slot = 0;
     if (layout.otadata !== null && layout.slots.length === 2) {
@@ -351,7 +353,7 @@ export class Station {
       slot = activeSlot(e0, e1);
     }
     const part = layout.slots[slot];
-    return { app: parseAppDesc(await this.readFlash(part.offset, 0x120)), slot: part.label };
+    return { app: parseAppDesc(await this.readFlash(part.offset, 0x120)), slot: part.label, settingsAt: settingsAt(parts) };
   }
 
   /** The chip as esptool-js knows it (CHIP_NAME, BOOTLOADER_FLASH_OFFSET, IMAGE_CHIP_ID). */

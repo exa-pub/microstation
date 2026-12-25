@@ -43,12 +43,11 @@ if [ -f "$DESC" ]; then
     SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
     FLASH_MB=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC")
 else
-    # a shared image, `<chip>-<ui>` (tools/boarddesc/src/image.rs)
+    # a shared image, `<chip>-<ui>` (tools/boarddesc/src/image.rs): its chip, its boards' flash sizes
     SHARED=1
-    case $BOARD in
-        s3-*) SOC=esp32s3 FLASH_MB=${FLASH_MB:-8 16} ;;
-        *) echo "build.sh: no board $BOARD (boards/<id>/board.toml), no image of that name" >&2; exit 2 ;;
-    esac
+    FOR=$(cd ../tools/boarddesc && CARGO_TARGET_DIR=$ROOT/.target/boarddesc cargo run -q --example image -- "$BOARD" build) ||
+        { echo "build.sh: no board $BOARD (boards/<id>/board.toml), no image of that name" >&2; exit 2; }
+    SOC=${FOR%% *} FLASH_MB=${FOR#* }
     export STATION_IMAGE=$BOARD
 fi
 case $SOC in
@@ -72,7 +71,10 @@ table() {
     case $SOC/$1 in
         esp32p4/16|esp32p4/32) echo partitions-p4.csv ;;
         */16|*/32) echo partitions.csv ;;
-        */8) case "$2" in *bringup*) echo partitions-8mb-dev.csv ;; *) echo partitions-8mb.csv ;; esac ;;
+        # (the shared images' slots are larger; s3-epaper's are the released e-paper's)
+        */8) V2=-v2
+            { [ -z "$SHARED" ] || [ "$BOARD" = s3-epaper ]; } && V2=
+            case "$2" in *bringup*) echo partitions-8mb$V2-dev.csv ;; *) echo partitions-8mb$V2.csv ;; esac ;;
         *) echo "build.sh: $BOARD: $1 MB of flash" >&2; exit 2 ;;
     esac
 }
@@ -101,6 +103,24 @@ if [ "$SOC" != esp32p4 ]; then
         exit 1
     fi
 fi
+# (the flash size in an application image's header is not read: the bootloader has its own)
+espflash save-image --chip "$SOC" --flash-size "${FLASH_MB##* }mb" --flash-mode dio --flash-freq $FREQ \
+    "$ELF" "$APP" >/dev/null
+# A shared image must leave its boards' smallest slot room to grow: 32 KiB.
+if [ -n "$SHARED" ]; then
+    case "$ARGS" in *bringup*) ;; *)
+        SIZE=$(wc -c < "$APP") FREE=
+        for MB in $FLASH_MB; do
+            SLOT=$(awk -F, '$1 ~ /^ota_1/ { gsub(/ /, "", $5); print $5 }' "$(table "$MB" "$ARGS")")
+            [ -n "$FREE" ] && [ $FREE -le $((SLOT - SIZE)) ] || FREE=$((SLOT - SIZE))
+        done
+        echo "$BOARD: $SIZE bytes, $((FREE / 1024)) KiB free in the smallest slot"
+        if [ $FREE -lt 32768 ]; then
+            echo "build.sh: $BOARD: $FREE bytes free in the smallest slot, less than 32768" >&2
+            exit 1
+        fi ;;
+    esac
+fi
 for MB in $FLASH_MB; do
     TABLE=$(table "$MB" "$ARGS")
     FILE=$OUT
@@ -110,7 +130,4 @@ for MB in $FLASH_MB; do
     [ "$MB" = 8 ] && echo "$TABLE" > "$FILE.table"
     ls -l "$FILE"
 done
-# (the flash size in an application image's header is not read: the bootloader has its own)
-espflash save-image --chip "$SOC" --flash-size ${MB}mb --flash-mode dio --flash-freq $FREQ \
-    "$ELF" "$APP" >/dev/null
 ls -l "$APP"

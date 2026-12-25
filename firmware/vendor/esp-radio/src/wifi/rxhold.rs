@@ -119,7 +119,12 @@ fn dram(addr: u32) -> bool {
 /// that do not hold a frame (`has_data`, bit 30, clear). Descriptor: word 0
 /// `size:12 length:12 _:6 has_data:1 owner:1`, word 1 buffer, word 2 next (esp32-open-mac).
 /// Also returns the length of the list from there.
+///
+/// Only the ESP32's: on another chip the register is not there, and every descriptor counts as free.
 pub fn free_descriptors() -> (u32, u32) {
+    if cfg!(not(esp32)) {
+        return (u32::MAX, 0);
+    }
     let mut d = reg(RX_NEXT);
     if d != 0 {
         d |= 0x3FF0_0000;
@@ -147,6 +152,9 @@ pub fn free_descriptors() -> (u32, u32) {
 /// descriptors' word 0 from `next` on).
 pub fn ring_raw() -> (u32, u32, u32, [u32; 16]) {
     let mut words = [0u32; 16];
+    if cfg!(not(esp32)) {
+        return (0, 0, 0, words);
+    }
     let mut d = reg(RX_NEXT);
     if d != 0 {
         d |= 0x3FF0_0000;
