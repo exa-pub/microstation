@@ -11,9 +11,24 @@ pub fn choose(boot: &Option<Boot>) {
     let mut flash =
         crate::platform::flash::SafeFlash::new(unsafe { esp_hal::peripherals::FLASH::steal() });
     match shared::choose(&mut flash) {
-        Ok(()) => esp_println::use_uart(crate::assemble::uart_console()),
+        Ok(()) => {
+            #[cfg(board_soc = "esp32s3")]
+            log_to(crate::assemble::uart_console());
+        }
         Err(why) => stop(why, boot),
     }
+}
+
+/// The log's ports a board may have: UART0 (true) or an S3's USB-Serial-JTAG.
+const PORTS: &[bool] = if cfg!(board_soc = "esp32s3") {
+    &[false, true]
+} else {
+    &[true]
+};
+
+fn log_to(#[allow(unused)] uart: bool) {
+    #[cfg(board_soc = "esp32s3")]
+    esp_println::use_uart(uart);
 }
 
 fn stop(why: shared::Unknown, boot: &Option<Boot>) -> ! {
@@ -23,9 +38,9 @@ fn stop(why: shared::Unknown, boot: &Option<Boot>) -> ! {
     // an update into this state is undone
     let rolled_back = boot.as_ref().is_some_and(Boot::reject);
     loop {
-        // the board's port is not known: the message on both
-        for uart in [false, true] {
-            esp_println::use_uart(uart);
+        // the board's port is not known: the message on each
+        for &uart in PORTS {
+            log_to(uart);
             let image = env!("STATION_IMAGE");
             match &why {
                 shared::Unknown::NoId => println!("boot: image {image}: no board id on the flash"),

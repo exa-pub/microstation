@@ -295,6 +295,7 @@ board-ledong-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
 # ---- shared images: one for all boards of a chip and a UI, named by $STATION_IMAGE
 # (`./build.sh s3-compact`; docs/decisions/shared-images.md)
 image-esp32s3 = ["chip-esp32s3-any", "dep:nb", "audiokit/ram-hot"]
+image-esp32p4 = ["chip-esp32p4"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.
