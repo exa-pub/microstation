@@ -5,8 +5,8 @@
 //! the board uses, so a `match` on it is no code. A shared image (`cfg(shared)`: one image for
 //! all boards of a chip and a UI) holds those of all its boards ([`super::shared`]), and each
 //! enum has the variants any of them uses.
-// (an image of one board reads what its parts need)
-#![cfg_attr(not(shared), allow(dead_code))]
+// (an image reads what its boards' parts need)
+#![allow(dead_code)]
 #![allow(unused_imports)]
 use station::platform::{BoardCaps, Key};
 
@@ -82,11 +82,14 @@ pub enum Screen {
     Dcs(Dcs),
     #[cfg(board_display = "rgb")]
     Rgb(Rgb),
+    #[cfg(board_display = "ssd1306")]
+    Oled(Oled),
     /// (the panels whose modules read constants: `desc::PANEL`, `desc::EPD_*`, ...)
     #[cfg(not(any(
         board_display = "dcs-spi",
         board_display = "dcs-i80",
-        board_display = "rgb"
+        board_display = "rgb",
+        board_display = "ssd1306"
     )))]
     Other,
 }
@@ -100,6 +103,13 @@ pub struct Dcs {
     pub panel: dcs_spi::Panel,
     /// No reset line: a software reset first.
     pub soft_reset: bool,
+}
+
+/// A monochrome OLED at its I2C address.
+#[cfg(board_display = "ssd1306")]
+pub struct Oled {
+    pub addr: u8,
+    pub panel: ssd1306::Panel,
 }
 
 /// An RGB panel.
@@ -129,7 +139,6 @@ pub enum RgbSetup {
 /// The keys the UI reads.
 pub struct Keys {
     /// How many, and how many of them (the first) are on SoC pins.
-    #[cfg_attr(shared, allow(dead_code))] // (there: at most three)
     pub count: u8,
     pub soc: u8,
     /// Pressed while high (else low, with the SoC's pull-up).
@@ -287,6 +296,9 @@ pub struct Wires {
     pub knob: [u8; 2],
     /// The resistor ladder's pad.
     pub ladder: u8,
+    /// The battery's pad behind a divider, and how many times the pad's voltage it has.
+    pub battery: u8,
+    pub battery_divider: u8,
     pub screen: ScreenWires,
     pub audio: I2sWires,
     /// The microphone's own port.
@@ -329,6 +341,9 @@ pub enum ScreenWires {
     Spi { port: u8, sclk: u8, mosi: u8, cs: u8, dc: u8 },
     #[cfg(board_display = "dcs-i80")]
     I80 { wr: u8, data: [u8; 8], cs: u8, dc: u8 },
+    /// An OLED's I2C bus: its own, or the board's.
+    #[cfg(board_display = "ssd1306")]
+    I2c { own: bool, bus: I2cWires },
     #[cfg(board_display = "rgb")]
     Rgb {
         pclk: u8,

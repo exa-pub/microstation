@@ -119,11 +119,11 @@ pub const CHIP_ID: u16 = match fwupdate::image::chip_of_soc(CHIP) {
 
 pub mod lines;
 
-#[cfg(not(board_battery = "adc"))]
+#[cfg(any(not(board_battery = "adc"), shared))]
 mod power;
 #[cfg(all(board_backlight = "pwm", board_soc = "esp32p4"))]
 mod ledc_p4;
-#[cfg(board_battery = "adc")]
+#[cfg(all(board_battery = "adc", not(shared)))]
 #[path = "power_adc.rs"]
 mod power;
 
@@ -155,9 +155,12 @@ mod display;
 #[cfg(board_display = "st7305")]
 #[path = "display_st7305.rs"]
 mod display;
-#[cfg(board_display = "ssd1306")]
+#[cfg(all(board_display = "ssd1306", not(shared)))]
 #[path = "display_ssd1306.rs"]
 mod display;
+#[cfg(all(board_display = "ssd1306", shared))]
+#[path = "display_ssd1306.rs"]
+mod oled;
 #[cfg(feature = "bringup")]
 #[allow(unused_imports)] // (the `LCD` line of the radio's netstat)
 pub use display::{LCD_FB_BYTES, LCD_XFERS};
@@ -533,10 +536,10 @@ pub async fn init() -> Board {
         desc::pin!(p, screen_reset),
     )
     .await;
-    #[cfg(all(board_display = "ssd1306", not(board_screen_bus = "own")))]
+    #[cfg(all(board_display = "ssd1306", not(any(board_screen_bus = "own", shared))))]
     let display = display::init(I2cDev(bus)).await;
     // (an OLED on an I2C bus of its own: alone on it)
-    #[cfg(board_screen_bus = "own")]
+    #[cfg(all(board_screen_bus = "own", not(shared)))]
     let display = display::init(I2cDev(mk_static!(
         I2cBus,
         Mutex::new(
@@ -689,9 +692,9 @@ pub async fn init() -> Board {
     };
 
     // ---- battery without a PMIC: an ADC behind a divider
-    #[cfg(board_battery = "adc")]
+    #[cfg(all(board_battery = "adc", not(shared)))]
     let power = power::BoardPower::new(desc::periph!(p, adc), desc::pin!(p, battery_adc));
-    #[cfg(not(board_battery = "adc"))]
+    #[cfg(any(not(board_battery = "adc"), shared))]
     let power = power::BoardPower {
         bus,
         vibration: desc::role_line!(lines, vibration),
@@ -709,6 +712,8 @@ pub async fn init() -> Board {
         },
         #[cfg(board_backlight = "panel")]
         panel: display.brightness(),
+        #[cfg(all(board_battery = "adc", shared))]
+        adc: power::AdcBattery::new(),
     };
 
     #[cfg(board_coprocessor = "esp32c6")]

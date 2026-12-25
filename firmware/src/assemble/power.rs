@@ -33,6 +33,40 @@ pub struct BoardPower {
     pub(super) backlight: Option<BacklightPwm>,
     #[cfg(board_backlight = "panel")]
     pub(super) panel: super::display::Brightness,
+    /// (a board of the image whose battery is on an ADC pin)
+    #[cfg(all(board_battery = "adc", shared))]
+    pub(super) adc: Option<AdcBattery>,
+}
+
+/// A battery without a PMIC, by its voltage on an ADC pad behind a divider (`power_adc`, whose
+/// board has nothing else in its power).
+#[cfg(all(board_battery = "adc", shared))]
+pub(super) struct AdcBattery {
+    read_mv: super::shared::AdcRead,
+    gauge: lipo_gauge::Gauge,
+}
+
+#[cfg(all(board_battery = "adc", shared))]
+impl AdcBattery {
+    pub(super) fn new() -> Option<Self> {
+        Some(Self {
+            read_mv: super::shared::adc_pad(board().wires.battery)?,
+            gauge: lipo_gauge::Gauge::new(),
+        })
+    }
+
+    fn read(&mut self) -> Option<Battery> {
+        let mut sum = 0u32;
+        for _ in 0..8 {
+            sum += (self.read_mv)()? as u32;
+        }
+        let r = self.gauge.update(sum / 8 * board().wires.battery_divider as u32)?;
+        Some(Battery {
+            percent: r.percent,
+            charging: r.charging,
+            millivolts: r.millivolts,
+        })
+    }
 }
 
 /// The backlight's pin as a PWM channel of the LEDC, dark.
@@ -157,13 +191,25 @@ impl Power for BoardPower {
         self.vibration.set(on).await;
     }
 
-    #[cfg(not(board_battery = "pmic"))]
+    /// (a board without a power chip: the LED blinks, as in `power_adc`)
+    #[cfg(all(board_battery = "adc", shared))]
+    async fn nudge(&mut self) {
+        if self.adc.is_some() {
+            super::input::blink(super::input::NUDGE_MS);
+        }
+    }
+
+    #[cfg(not(any(board_battery = "pmic", all(board_battery = "adc", shared))))]
     async fn battery(&mut self) -> Option<Battery> {
         None
     }
 
-    #[cfg(board_battery = "pmic")]
+    #[cfg(any(board_battery = "pmic", all(board_battery = "adc", shared)))]
     async fn battery(&mut self) -> Option<Battery> {
+        #[cfg(all(board_battery = "adc", shared))]
+        if let Some(adc) = &mut self.adc {
+            return adc.read();
+        }
         // (the image's boards without one)
         #[cfg(shared)]
         if !board().caps.battery {
