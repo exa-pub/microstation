@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
-drawn and stays (on a round glass inside its circle), the colour test picture shows its bars where
-and as they are named (the red/blue order, inversion, mirroring and offset fit the glass), a key
-press or a knob's turn changes the screen,
-an AMOLED's own brightness dims and darkens it, the microphone hears a tone, the speaker
-plays (what its codec, DAC or amplifier puts out reaches the host), and where the speaker's signal
-is wired back to the ADC (board loopback) or the codec returns it (codec-internal), the reference
-carries what the speaker plays, a tap is read where it was. A WiFi co-processor (the ESP32-P4's C6) comes up when its firmware
-is there: $COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
+drawn and stays (on a round glass inside its circle), the colour test picture shows its bars
+where and as they are named (the red/blue order, inversion and mounting fit the glass), a tap is
+read where it was, a key press or a knob's turn changes the screen, an AMOLED's own brightness
+dims and darkens it, the microphone hears a tone, the speaker plays (what its codec, DAC or
+amplifier puts out reaches the host), and where the speaker's signal is wired back to the ADC
+(board loopback) or the codec returns it (codec-internal), the reference carries what the speaker
+plays. A WiFi co-processor (the ESP32-P4's C6) comes up when its firmware is there:
+$COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
 
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
     python3 tests/boards.py --no-build BOARD... # the images built last time
