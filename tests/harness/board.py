@@ -17,6 +17,9 @@ FLASH_SIZE = DESC["chip"]["flash_mb"] << 20
 DEVICE = os.environ.get("STATION_DEVICE") or DESC["board"]["m5emu"]
 CONSOLE = os.environ.get("STATION_CONSOLE") or ("usb" if DESC["station"].get("console") == "usb-serial-jtag" else "uart0")
 TOUCH = "touch" in DESC["station"].get("input", {})
+PIXELS = DESC["station"]["screen"]["pixels"]
+ROUND = DESC["station"]["screen"].get("corner_radius", 0) * 2 >= min(PIXELS)
+DUPLEX = DESC["station"].get("audio", {}).get("duplex") == "full"
 
 
 def _table():
