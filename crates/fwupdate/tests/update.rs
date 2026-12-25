@@ -187,7 +187,7 @@ fn damaged_packages_are_refused_and_nothing_is_switched() {
     let other = sim::package("epaper-1in54-v2", v(1, 1, 0), Version::NONE, &new);
     assert!(matches!(
         install_file(&mut up, &other, Origin::Owner),
-        Err(UpdateError::Refused(Refusal::WrongBoard(_)))
+        Err(UpdateError::Refused(Refusal::WrongImage(_)))
     ));
     let step = sim::package(BOARD, v(2, 0, 0), v(1, 5, 0), &new);
     assert_eq!(
@@ -307,7 +307,7 @@ fn manifest_problems_are_errors_not_updates() {
         ),
         (
             &br#"{"format":1,"board":"other","releases":[]}"#[..],
-            UpdateError::Manifest(ManifestError::WrongBoard),
+            UpdateError::Manifest(ManifestError::WrongImage),
         ),
         (
             &[b' '; 5000][..],

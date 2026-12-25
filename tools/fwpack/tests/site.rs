@@ -154,7 +154,7 @@ fn release(dir: &Path, version: &str) -> PathBuf {
             .args([
                 "--chip",
                 soc,
-                "--board",
+                "--for",
                 board,
                 "--build",
                 version,
@@ -214,6 +214,7 @@ fn a_station_updates_from_the_latest_github_release() {
     );
     let store = SimStore::new(power);
     let me = |running| Identity {
+        image: BoardId::new("core2-v13").unwrap(),
         board: BoardId::new("core2-v13").unwrap(),
         chip_id: CHIP_ESP32,
         running,
@@ -336,7 +337,7 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     let firmware = read("firmware/src/platform/update.rs");
     assert!(
         firmware.contains(&format!("pub const RELEASES: &str = \"{REPO}\";"))
-            && firmware.contains("channel.manifest_url(releases, assemble::caps().id, &mut url)")
+            && firmware.contains("channel.manifest_url(releases, image(), &mut url)")
             && firmware.contains("board: assemble::caps().id,"),
         "firmware/src/platform/update.rs: the manifest and the packages by the board's id"
     );
@@ -345,7 +346,7 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
         script.contains(&format!("RELEASES={REPO}\n"))
             && script.contains("ID=$1 ")
             && script.contains(r#"BASE="$OUT/$ID-$VERSION""#)
-            && script.contains(r#"--chip "$SOC" --board "$ID" --build "$VERSION" -o "$BASE.gbfw""#)
+            && script.contains(r#"--chip "$SOC" --for "$ID" --build "$VERSION" -o "$BASE.gbfw""#)
             && script.contains(r#"SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")"#)
             && script.contains(
                 r#"--base-url "$RELEASES/download/v$VERSION" -o "$OUT/manifest-$ID.json""#
@@ -449,6 +450,7 @@ fn candidates_follow_the_rolling_rc_release_and_stable_stations_do_not_see_them(
         let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).expect("boots");
         let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
         let me = Identity {
+            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running: Version::parse(running).unwrap(),

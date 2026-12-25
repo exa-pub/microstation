@@ -38,7 +38,7 @@ for spec in 1.0.0:good 1.1.0:good 1.2.0:crash 1.3.0:nonet 1.4.0:good; do
     espflash save-image --chip esp32 --flash-size 16mb --flash-mode dio --flash-freq 40mhz \
         "out/probe-$ver.elf" "out/probe-$ver.bin" >/dev/null 2>&1
     # (no --version: fwpack takes it from the image's application descriptor)
-    (cd out && "$FWPACK" pack --image "probe-$ver.bin" --board core2-v13 \
+    (cd out && "$FWPACK" pack --image "probe-$ver.bin" --for core2-v13 \
         --build "probe $ver $beh" -o "core2-v13-$ver.gbfw" >/dev/null)
 done
 # the factory flash: bootloader + partition table + 1.0.0 in ota_0, the rest blank
@@ -49,7 +49,7 @@ python3 - <<'PY'
 d = bytearray(open("out/probe-1.4.0.bin", "rb").read()); d[0x3000] ^= 0x5A
 open("out/probe-1.4.0-broken.bin", "wb").write(d)
 PY
-(cd out && "$FWPACK" pack --image probe-1.4.0-broken.bin --board core2-v13 --version 1.4.0 \
+(cd out && "$FWPACK" pack --image probe-1.4.0-broken.bin --for core2-v13 --version 1.4.0 \
     --build "broken image" --allow-invalid-image -o core2-v13-1.4.0-broken.gbfw >/dev/null 2>&1)
 
 echo "== 1. bootloader model against the real bootloader"

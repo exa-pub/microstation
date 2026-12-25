@@ -508,13 +508,13 @@ fn build_image(chip_id: u16, seed: u64, payload: usize, version: Option<&str>) -
 }
 
 /// Wrap an application image into a package (no trailer).
-pub fn package(board: &str, version: Version, min_from: Version, image: &[u8]) -> Vec<u8> {
-    package_with_trailer(board, version, min_from, image, &[])
+pub fn package(id: &str, version: Version, min_from: Version, image: &[u8]) -> Vec<u8> {
+    package_with_trailer(id, version, min_from, image, &[])
 }
 
 /// Wrap an application image into a package with `trailer` between header and image.
 pub fn package_with_trailer(
-    board: &str,
+    id: &str,
     version: Version,
     min_from: Version,
     image: &[u8],
@@ -523,7 +523,7 @@ pub fn package_with_trailer(
     let mut sha256 = [0u8; 32];
     sha256.copy_from_slice(&Sha256::digest(image));
     let header = Header {
-        board: BoardId::new(board).expect("board id"),
+        image: BoardId::new(id).expect("image id"),
         version,
         min_from,
         image_len: image.len() as u32,

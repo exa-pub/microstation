@@ -158,6 +158,7 @@ fn main() {
                 Version::new(1, 4, 0)
             };
             let cfg = Config::new(Identity {
+                image: BoardId::new("core2-v13").unwrap(),
                 board: BoardId::new("core2-v13").unwrap(),
                 chip_id: CHIP,
                 running,

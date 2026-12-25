@@ -40,6 +40,7 @@ pub fn v(major: u8, minor: u8, patch: u16) -> Version {
 
 pub fn identity(running: Version) -> Identity {
     Identity {
+        image: BoardId::new(BOARD).unwrap(),
         board: BoardId::new(BOARD).unwrap(),
         chip_id: CHIP,
         running,
@@ -113,8 +114,10 @@ impl Site {
                 hex(&header.sha256),
                 extra(*version)
             ));
-            self.files
-                .insert(format!("https://microstation.example/fw/core2-v13/{name}"), pkg);
+            self.files.insert(
+                format!("https://microstation.example/fw/core2-v13/{name}"),
+                pkg,
+            );
         }
         let manifest = format!(
             r#"{{"format":1,"board":"{BOARD}","releases":[{}]}}"#,

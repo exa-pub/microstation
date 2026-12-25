@@ -48,6 +48,9 @@ mod tests {
         }
         // (what tools/boarddesc/board_id.py writes)
         let known = b"MSBOARD1sticks3\0\0\0\0\0\0\0\0\0";
-        assert_eq!(board_record(&BoardId::new("sticks3").unwrap())[..24], known[..]);
+        assert_eq!(
+            board_record(&BoardId::new("sticks3").unwrap())[..24],
+            known[..]
+        );
     }
 }
