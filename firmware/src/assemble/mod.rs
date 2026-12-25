@@ -47,6 +47,7 @@ use crate::mk_static;
 
 pub mod table;
 #[cfg(shared)]
+#[allow(dead_code)] // (an image uses what its boards need)
 pub mod shared;
 
 #[allow(dead_code, unused_imports, unused_macros)]
@@ -88,8 +89,8 @@ pub fn h() -> usize {
     return board().caps.screen.height as usize;
 }
 
-/// The log and the console are on UART0.
-#[cfg(shared)]
+/// The log and the console are on UART0 (the other chips' always).
+#[cfg(all(shared, board_soc = "esp32s3"))]
 pub fn uart_console() -> bool {
     board().wires.uart_rx != table::NO_PIN
 }
@@ -143,9 +144,12 @@ mod rgb;
 #[cfg(shared)]
 #[path = "display_any.rs"]
 mod display;
-#[cfg(board_display = "dsi")]
+#[cfg(all(board_display = "dsi", not(shared)))]
 #[path = "display_dsi.rs"]
 mod display;
+#[cfg(all(board_display = "dsi", shared))]
+#[path = "display_dsi.rs"]
+mod dsi;
 #[cfg(all(board_display = "dcs-qspi", not(shared)))]
 #[path = "display_qspi.rs"]
 mod display;
@@ -214,14 +218,18 @@ mod rtc;
 pub use rtc::Rtc;
 
 /// The screens: the UI profile of the board's screen and input class.
-#[cfg(ui_profile = "touch-rect")]
+#[cfg(all(ui_profile = "touch-rect", not(all(shared, ui_profile = "round"))))]
 pub type Frontend = ui_touch_rect::Ui;
 #[cfg(ui_profile = "epaper")]
 pub type Frontend = ui_epaper::Paper;
 #[cfg(ui_profile = "compact")]
 pub type Frontend = ui_compact::Compact;
-#[cfg(ui_profile = "round")]
+#[cfg(all(ui_profile = "round", not(all(shared, ui_profile = "touch-rect"))))]
 pub type Frontend = ui_round::Round;
+#[cfg(all(shared, ui_profile = "touch-rect", ui_profile = "round"))]
+mod ui_any;
+#[cfg(all(shared, ui_profile = "touch-rect", ui_profile = "round"))]
+pub use ui_any::Frontend;
 #[cfg(ui_profile = "oled")]
 pub type Frontend = ui_oled::Oled;
 
@@ -435,8 +443,12 @@ pub async fn init() -> Board {
     #[cfg(shared)]
     let display = display::init(
         bus,
+        #[cfg(board_soc = "esp32s3")]
         p.DMA_CH2,
+        #[cfg(board_soc = "esp32s3")]
         p.DMA_CH3,
+        #[cfg(board_display = "dsi")]
+        (p.MIPI_DSI, p.VDMA_CH0),
         #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
         desc::role_line!(lines, screen_supply),
     )
@@ -522,7 +534,7 @@ pub async fn init() -> Board {
             ],
         },
     );
-    #[cfg(board_display = "dsi")]
+    #[cfg(all(board_display = "dsi", not(shared)))]
     let display = display::init(desc::periph!(p, screen), desc::periph!(p, screen dma)).await;
     #[cfg(all(board_display = "dcs-qspi", not(shared)))]
     let display = display::init(
@@ -636,8 +648,11 @@ pub async fn init() -> Board {
         desc::role_line!(lines, led),
         desc::role_line!(lines, latch),
     );
-    #[cfg(board_input = "touch")]
+    #[cfg(all(board_input = "touch", not(shared)))]
     let input = touch;
+    // (a shared image of touch boards: every one has it)
+    #[cfg(all(board_input = "touch", shared))]
+    let input = touch.unwrap();
     #[cfg(board_input = "keys")]
     let input = keys;
     // (a shared image: its boards without keys)
@@ -751,7 +766,19 @@ pub async fn init() -> Board {
         adc: power::AdcBattery::new(),
     };
 
-    #[cfg(board_coprocessor = "esp32c6")]
+    #[cfg(all(board_coprocessor = "esp32c6", shared))]
+    let wifi = {
+        let w = &board().wires.wifi;
+        let data = w.data.map(desc::pin);
+        soc::coprocessor(
+            p.SDHOST,
+            desc::pin(w.clk),
+            desc::pin(w.cmd),
+            data,
+            desc::pin(w.enable),
+        )
+    };
+    #[cfg(all(board_coprocessor = "esp32c6", not(shared)))]
     let wifi = soc::coprocessor(
         p.SDHOST,
         desc::pin!(p, wifi_clk),
@@ -765,7 +792,12 @@ pub async fn init() -> Board {
         desc::pin!(p, coprocessor_enable),
     );
 
-    #[cfg(shared)]
+    #[cfg(all(shared, board_soc = "esp32p4"))]
+    let console = esp_hal::uart::UartRx::new(p.UART0, esp_hal::uart::Config::default())
+        .unwrap()
+        .with_rx(desc::pin(board().wires.uart_rx))
+        .into_async();
+    #[cfg(all(shared, board_soc = "esp32s3"))]
     let console = match uart_console() {
         #[cfg(board_console = "uart")]
         true => {

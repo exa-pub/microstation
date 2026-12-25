@@ -5,8 +5,9 @@
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use embedded_storage::nor_flash::ReadNorFlash;
+#[cfg(board_soc = "esp32s3")]
+use esp_hal::efuse;
 use esp_hal::{
-    efuse,
     gpio::{AnyPin, Level, Output, OutputConfig},
     i2c::master::AnyI2c,
     i2s::AnyI2s,
@@ -78,6 +79,7 @@ pub fn choose(flash: &mut impl ReadNorFlash) -> Result<(), Unknown> {
 /// The chip can be the board's. An octal PSRAM in the package holds GPIO33 to GPIO37, which a
 /// board with a quad one may drive; the other way round the PSRAM's set-up would drive them.
 /// (That a board's pins are free, and each used once, is checked when the image is built.)
+#[cfg(board_soc = "esp32s3")]
 fn fits(b: &Desc) -> bool {
     // (the eFuse: 0 none in the package, 1 8 MB, 2 2 MB, 3 16 MB)
     match efuse::read_field_le::<u8>(efuse::PSRAM_CAP) {
@@ -85,6 +87,12 @@ fn fits(b: &Desc) -> bool {
         2 => !b.wires.psram_octal,
         _ => true,
     }
+}
+
+/// (a P4's PSRAM has pins of its own)
+#[cfg(not(board_soc = "esp32s3"))]
+fn fits(_: &Desc) -> bool {
+    true
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -161,19 +169,23 @@ pub fn adc_pad(n: u8) -> Option<AdcRead> {
     None
 }
 
-// DMA channels by role, the same on every board.
+// DMA channels by role, the same on every board (a DSI panel's stream has a DMA of its own).
 pub type AudioPeriph = AnyI2s<'static>;
 pub type AudioDma = esp_hal::peripherals::DMA_CH0<'static>;
 #[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicPeriph = AnyI2s<'static>;
 #[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicDma = esp_hal::peripherals::DMA_CH1<'static>;
+#[cfg(board_soc = "esp32s3")]
 pub type ScreenDma = esp_hal::peripherals::DMA_CH2<'static>;
+#[cfg(board_soc = "esp32s3")]
 #[allow(dead_code)]
 pub const SCREEN_DMA_CH: u8 = 2;
 /// (an RGB panel's copies into its bounce buffers)
+#[cfg(board_soc = "esp32s3")]
 #[allow(dead_code)]
 pub type ScreenCopyDma = esp_hal::peripherals::DMA_CH3<'static>;
+#[cfg(board_soc = "esp32s3")]
 #[allow(dead_code)]
 pub const SCREEN_COPY_DMA_CH: u8 = 3;
 

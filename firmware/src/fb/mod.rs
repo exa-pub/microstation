@@ -22,10 +22,10 @@ use embedded_graphics_core::{
 };
 
 /// The low byte first: an RGB or a DSI panel's image. (A shared image has one order for all its
-/// panels: `display_rgb` has LCD_CAM turn it.)
-const LOW_FIRST: bool = cfg!(all(
-    any(board_display = "rgb", board_display = "dsi"),
-    not(shared)
+/// panels: `display_rgb` has LCD_CAM turn it; a P4's are all DSI.)
+const LOW_FIRST: bool = cfg!(any(
+    all(board_display = "rgb", not(shared)),
+    board_display = "dsi"
 ));
 
 /// A pixel in the panel's wire order.

@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 use crate::Board;
 
 /// Which boards share an image: `s3-compact`, the chip and the UI profile; several UIs in one
-/// image with `+` (`s3-compact+round`). The name is the image's id in update packages.
+/// image with `+` (`s3-compact+round`), all of the chip's with its name alone (`p4`). The name is the
+/// image's id in update packages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     pub soc: &'static str,
@@ -21,20 +22,26 @@ const MAX_LINES: usize = 8;
 
 impl Image {
     pub fn parse(name: &str) -> Result<Image, String> {
-        let bad = || format!("image {name:?}: <esp32|s3|p4>-<ui>[+<ui>], a ui of {UIS:?}");
-        let (soc, uis) = name.split_once('-').ok_or_else(bad)?;
+        let bad = || format!("image {name:?}: <esp32|s3|p4>[-<ui>[+<ui>]], a ui of {UIS:?}");
+        let (soc, uis) = match name.split_once('-') {
+            Some((soc, uis)) => (soc, uis.split('+').map(String::from).collect()),
+            None => (name, UIS.map(String::from).to_vec()),
+        };
         let soc = SOCS.iter().find(|(s, _)| *s == soc).ok_or_else(bad)?.1;
-        let uis: Vec<String> = uis.split('+').map(String::from).collect();
+        let uis: Vec<String> = uis;
         if uis.iter().any(|u| !UIS.contains(&u.as_str())) {
             return Err(bad());
         }
         Ok(Image { soc, uis })
     }
 
-    /// The image a board belongs to when each UI has its own.
+    /// The image a board belongs to: the P4's boards share one, elsewhere each UI has its own.
     pub fn of(board: &Board) -> Result<String, String> {
         let soc = SOCS.iter().find(|(_, s)| *s == board.chip.soc).ok_or("no image for this chip")?.0;
-        Ok(format!("{soc}-{}", board.ui_profile()?))
+        Ok(match soc {
+            "p4" => soc.into(),
+            _ => format!("{soc}-{}", board.ui_profile()?),
+        })
     }
 
     /// Its boards, of all of them.

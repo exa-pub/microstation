@@ -5,8 +5,8 @@ use station::platform::{Display, Rect};
 
 #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
 use super::dcs;
-#[cfg(board_display = "rgb")]
-use super::rgb;
+#[cfg(board_display = "dsi")]
+use super::dsi;
 #[cfg(board_display = "ssd1306")]
 use super::oled;
 #[cfg(board_display = "dcs-qspi")]
@@ -15,6 +15,8 @@ use super::qspi;
 use super::epd;
 #[cfg(board_display = "st7305")]
 use super::rlcd;
+#[cfg(board_display = "rgb")]
+use super::rgb;
 use super::{I2cBus, desc, desc::board, table::Screen};
 use crate::fb::FrameBuf;
 
@@ -31,6 +33,8 @@ pub enum Panel {
     Epd(epd::Epd),
     #[cfg(board_display = "st7305")]
     Rlcd(rlcd::Rlcd),
+    #[cfg(board_display = "dsi")]
+    Dsi(dsi::Lcd),
 }
 
 /// Transfers lost (`display_dcs`, `display_qspi`), copies not finished in time (`display_rgb`).
@@ -47,10 +51,15 @@ pub use rgb::LCD_BOUNCE_CYCLES;
 /// future, and a box this large would be in PSRAM.)
 pub(super) async fn init(
     #[allow(unused)] bus: &'static I2cBus,
-    #[allow(unused)] dma: desc::ScreenDma,
-    #[allow(unused)] copy: desc::ScreenCopyDma,
+    #[cfg(board_soc = "esp32s3")]
+    #[allow(unused)]
+    dma: desc::ScreenDma,
+    #[cfg(board_soc = "esp32s3")]
+    #[allow(unused)]
+    copy: desc::ScreenCopyDma,
     #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
     supply: desc::ScreenSupplyLine,
+    #[cfg(board_display = "dsi")] host: (dsi::Host, dsi::Vdma),
 ) -> Panel {
     match &board().screen {
         #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
@@ -71,6 +80,8 @@ pub(super) async fn init(
             let (port, [sclk, mosi, cs, dc, rst]) = rlcd::wires().unwrap();
             Panel::Rlcd(rlcd::init(desc::spi(port), sclk, mosi, cs, dc, rst).await)
         }
+        #[cfg(board_display = "dsi")]
+        Screen::Dsi(_) => Panel::Dsi(dsi::init(host.0, host.1).await),
     }
 }
 
@@ -104,6 +115,8 @@ pub fn crash_screen(title: &str, text: &str) {
         Screen::Epd(_) => epd::crash_screen(title, text),
         #[cfg(board_display = "st7305")]
         Screen::Rlcd(_) => rlcd::crash_screen(title, text),
+        #[cfg(board_display = "dsi")]
+        Screen::Dsi(_) => dsi::crash_screen(title, text),
     }
 }
 
@@ -123,6 +136,8 @@ impl Panel {
             Panel::Epd(p) => p.renew_frame(),
             #[cfg(board_display = "st7305")]
             Panel::Rlcd(p) => p.renew_frame(),
+            #[cfg(board_display = "dsi")]
+            Panel::Dsi(p) => p.renew_frame(),
         }
     }
 }
@@ -158,6 +173,8 @@ impl Display for Panel {
             Panel::Epd(p) => p.frame(),
             #[cfg(board_display = "st7305")]
             Panel::Rlcd(p) => p.frame(),
+            #[cfg(board_display = "dsi")]
+            Panel::Dsi(p) => p.frame(),
         }
     }
 
@@ -175,6 +192,8 @@ impl Display for Panel {
             Panel::Epd(p) => p.flush(dirty).await,
             #[cfg(board_display = "st7305")]
             Panel::Rlcd(p) => p.flush(dirty).await,
+            #[cfg(board_display = "dsi")]
+            Panel::Dsi(p) => p.flush(dirty).await,
         }
     }
 

@@ -28,6 +28,25 @@ pub struct Desc {
     /// `desc::periph!`).
     #[cfg(shared)]
     pub wires: Wires,
+    /// Its screens (a shared image's boards may have different ones).
+    #[cfg(shared)]
+    pub ui: Ui,
+}
+
+/// The UI profiles.
+#[cfg(shared)]
+#[derive(Clone, Copy)]
+pub enum Ui {
+    #[cfg(ui_profile = "touch-rect")]
+    TouchRect,
+    #[cfg(ui_profile = "epaper")]
+    Epaper,
+    #[cfg(ui_profile = "compact")]
+    Compact,
+    #[cfg(ui_profile = "round")]
+    Round,
+    #[cfg(ui_profile = "oled")]
+    Oled,
 }
 
 pub struct Pmic {
@@ -92,18 +111,8 @@ pub enum Screen {
     Epd(Epd),
     #[cfg(board_display = "st7305")]
     Rlcd(Rlcd),
-    /// (a panel whose module reads constants: `desc::PANEL`)
-    #[cfg(not(any(
-        board_display = "dcs-spi",
-        board_display = "dcs-i80",
-        board_display = "dcs-qspi",
-        board_display = "rgb",
-        board_display = "ssd1306",
-        board_display = "ssd16xx",
-        board_display = "ssd2683",
-        board_display = "st7305"
-    )))]
-    Other,
+    #[cfg(board_display = "dsi")]
+    Dsi(Dsi),
 }
 
 /// A MIPI-DCS panel on SPI or on an 8-bit i80 bus.
@@ -187,6 +196,17 @@ pub enum RgbSetup {
     /// A TCA9554's address, the bits of CS, SCL and SDA.
     #[cfg(board_panel_setup = "tca9554")]
     Tca9554(u8, u8, u8, u8),
+}
+
+/// A MIPI-DSI panel.
+#[cfg(board_display = "dsi")]
+pub struct Dsi {
+    /// Its controller, lanes and stream.
+    pub panel: &'static dsi_panel::Panel,
+    /// The whole set-up: the controller's prefix, the glass's table.
+    pub setup: &'static [dsi_panel::Cmd],
+    /// The glass is mounted upside down: the stream carries the picture turned by 180 degrees.
+    pub turned: bool,
 }
 
 /// The touch panel.
@@ -411,6 +431,17 @@ pub struct Wires {
     pub audio: I2sWires,
     /// The microphone's own port.
     pub mic: I2sWires,
+    #[cfg(board_coprocessor = "esp32c6")]
+    pub wifi: WifiWires,
+}
+
+/// The WiFi co-processor's SDIO lines and its enable.
+#[cfg(all(shared, board_coprocessor = "esp32c6"))]
+pub struct WifiWires {
+    pub clk: u8,
+    pub cmd: u8,
+    pub data: [u8; 4],
+    pub enable: u8,
 }
 
 /// A line by where it is: one of `Wires::lines` with the level that means "on", or on a part.
@@ -470,4 +501,7 @@ pub enum ScreenWires {
         /// CS, SCL, SDA of a set-up on SoC pins.
         setup: [u8; 3],
     },
+    /// (the P4's one DSI host, on pins of its own)
+    #[cfg(board_display = "dsi")]
+    Dsi,
 }
