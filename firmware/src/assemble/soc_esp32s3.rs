@@ -118,6 +118,15 @@ pub(super) fn before_heaps() {
 #[cfg(all(board_console = "uart", not(board_console = "usb-serial-jtag")))]
 pub(super) fn before_heaps() {}
 
+/// For the crash screen: the panel's driver left its SPI peripheral taking the data from the DMA,
+/// where the blocking driver puts it in the FIFO (`Spi::new` keeps the setting).
+#[allow(dead_code)] // (a panel on another bus)
+pub(super) fn spi_from_fifo() {
+    use esp_hal::peripherals::{SPI2, SPI3};
+    SPI2::regs().dma_conf().modify(|_, w| w.dma_tx_ena().clear_bit().dma_rx_ena().clear_bit());
+    SPI3::regs().dma_conf().modify(|_, w| w.dma_tx_ena().clear_bit().dma_rx_ena().clear_bit());
+}
+
 /// Heaps: reclaimed bootloader RAM + a static block (internal), then the PSRAM. Returns the
 /// bytes of PSRAM mapped.
 pub(super) fn heaps(psram: PSRAM<'static>) -> usize {

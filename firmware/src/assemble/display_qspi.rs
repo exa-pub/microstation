@@ -567,6 +567,8 @@ pub fn crash_screen(title: &str, text: &str) {
     };
     let mut spi = spi;
     let mut cs = Output::new(cs, Level::High, OutputConfig::default());
+    #[cfg(board_soc = "esp32s3")]
+    super::soc::spi_from_fifo();
     let mut strip = Strip {
         y0: 0,
         px: [0; W_MAX * BAND * 2],
