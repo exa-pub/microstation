@@ -13,12 +13,8 @@ use uimodel::{Action, AppAreas, AppSurface, Dirty, Event, Frontend, Qr, Route, S
 pub enum SimFrontend {
     /// `ui-touch-rect`.
     M5Core2(Box<ui_touch_rect::Ui>),
-    /// `ui-epaper` on the boards' glasses: the 1.54", the 4.2", the 3.97" (drawn at half its
-    /// resolution) and the 2.9" bar.
-    WaveshareEpaper154(Box<ui_epaper::Paper>),
-    Epaper400x300(Box<Epaper<400, 300>>),
-    Epaper400x240(Box<Epaper<400, 240>>),
-    Epaper296x128(Box<Epaper<296, 128>>),
+    /// `ui-epaper`.
+    Epaper(Box<ui_epaper::Paper>),
     /// `ui-compact`.
     Compact(Box<ui_compact::Compact>),
     /// `ui-round`.
@@ -27,16 +23,11 @@ pub enum SimFrontend {
     Oled(Box<ui_oled::Oled>),
 }
 
-type Epaper<const W: i32, const H: i32> = ui_epaper::Paper<ui_epaper::Size<W, H>>;
-
 /// The profiles.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Profile {
     TouchRect,
     Epaper,
-    Epaper400x300,
-    Epaper400x240,
-    Epaper296x128,
     Compact,
     Round,
     Oled,
@@ -47,12 +38,7 @@ fn profile(screen: &ScreenDesc) -> Profile {
         s if s.color == uimodel::ColorClass::Mono && s.refresh == uimodel::RefreshClass::Fast => {
             Profile::Oled
         }
-        s if s.color == uimodel::ColorClass::Mono => match (s.width, s.height) {
-            (400, 300) => Profile::Epaper400x300,
-            (400, 240) => Profile::Epaper400x240,
-            (296, 128) => Profile::Epaper296x128,
-            _ => Profile::Epaper,
-        },
+        s if s.color == uimodel::ColorClass::Mono => Profile::Epaper,
         s if s.round() => Profile::Round,
         s if s.touch => Profile::TouchRect,
         _ => Profile::Compact,
@@ -63,10 +49,7 @@ macro_rules! each {
     ($self:expr, $f:ident => $e:expr) => {
         match $self {
             SimFrontend::M5Core2($f) => $e,
-            SimFrontend::WaveshareEpaper154($f) => $e,
-            SimFrontend::Epaper400x300($f) => $e,
-            SimFrontend::Epaper400x240($f) => $e,
-            SimFrontend::Epaper296x128($f) => $e,
+            SimFrontend::Epaper($f) => $e,
             SimFrontend::Compact($f) => $e,
             SimFrontend::Round($f) => $e,
             SimFrontend::Oled($f) => $e,
@@ -78,10 +61,7 @@ macro_rules! each {
 macro_rules! by_profile {
     ($screen:expr, $f:ident($($arg:expr),*)) => {
         match profile($screen) {
-            Profile::Epaper => <ui_epaper::Paper>::$f($($arg),*),
-            Profile::Epaper400x300 => Epaper::<400, 300>::$f($($arg),*),
-            Profile::Epaper400x240 => Epaper::<400, 240>::$f($($arg),*),
-            Profile::Epaper296x128 => Epaper::<296, 128>::$f($($arg),*),
+            Profile::Epaper => ui_epaper::Paper::$f($($arg),*),
             Profile::TouchRect => ui_touch_rect::Ui::$f($($arg),*),
             Profile::Compact => ui_compact::Compact::$f($($arg),*),
             Profile::Round => ui_round::Round::$f($($arg),*),
@@ -93,10 +73,7 @@ macro_rules! by_profile {
 impl Frontend for SimFrontend {
     fn new(screen: &ScreenDesc) -> Self {
         match profile(screen) {
-            Profile::Epaper => Self::WaveshareEpaper154(Box::new(Frontend::new(screen))),
-            Profile::Epaper400x300 => Self::Epaper400x300(Box::new(Frontend::new(screen))),
-            Profile::Epaper400x240 => Self::Epaper400x240(Box::new(Frontend::new(screen))),
-            Profile::Epaper296x128 => Self::Epaper296x128(Box::new(Frontend::new(screen))),
+            Profile::Epaper => Self::Epaper(Box::new(Frontend::new(screen))),
             Profile::TouchRect => Self::M5Core2(Box::new(Frontend::new(screen))),
             Profile::Compact => Self::Compact(Box::new(Frontend::new(screen))),
             Profile::Round => Self::Round(Box::new(Frontend::new(screen))),

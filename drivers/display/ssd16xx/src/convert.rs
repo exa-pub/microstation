@@ -66,6 +66,11 @@ pub trait Rgb565Frame {
     /// Pixel at (`x`, `y`) as a native RGB565 value (`rrrrrggg gggbbbbb`). Only called with
     /// coordinates inside the picture.
     fn pixel(&self, x: u16, y: u16) -> u16;
+    /// Panel row `py`, byte columns `xb0 .. xb0 + out.len()`, into `out`: what [`pack_row`]
+    /// says. A frame that is memory has a faster way than a call a pixel.
+    fn pack_row(&self, rotation: Rotation, mono: Mono, py: u16, xb0: usize, out: &mut [u8]) {
+        pack_pixels(self, rotation, mono, py, xb0, out);
+    }
 }
 
 impl<T: Rgb565Frame + ?Sized> Rgb565Frame for &T {
@@ -79,40 +84,102 @@ impl<T: Rgb565Frame + ?Sized> Rgb565Frame for &T {
     fn pixel(&self, x: u16, y: u16) -> u16 {
         (**self).pixel(x, y)
     }
+    fn pack_row(&self, rotation: Rotation, mono: Mono, py: u16, xb0: usize, out: &mut [u8]) {
+        (**self).pack_row(rotation, mono, py, xb0, out);
+    }
 }
 
-/// Row-major RGB565 stored as big-endian byte pairs (the firmware's `FrameBuf`, which keeps the
-/// LCD wire order).
+/// Row-major RGB565 stored as big-endian words (the firmware's `FrameBuf`, which keeps the
+/// LCD wire order), each pixel shown `scale` times as wide and high.
 #[derive(Debug, Clone, Copy)]
-pub struct BeBytes<'a> {
-    data: &'a [u8],
+pub struct BeWords<'a> {
+    data: &'a [u16],
+    /// As stored.
     width: u16,
     height: u16,
+    scale: u16,
 }
 
-impl<'a> BeBytes<'a> {
-    /// A view of `data` (`width * height * 2` bytes). `None` if the length does not match.
-    pub fn new(data: &'a [u8], width: u16, height: u16) -> Option<Self> {
-        (data.len() == width as usize * height as usize * 2).then_some(Self {
+impl<'a> BeWords<'a> {
+    /// A view of `data` (`width * height` words). `None` if the length does not match.
+    pub fn new(data: &'a [u16], width: u16, height: u16) -> Option<Self> {
+        (data.len() == width as usize * height as usize).then_some(Self {
             data,
             width,
             height,
+            scale: 1,
         })
+    }
+
+    /// The same picture with every pixel doubled: twice as wide and high.
+    pub fn doubled(self) -> Self {
+        Self { scale: 2, ..self }
     }
 }
 
-impl Rgb565Frame for BeBytes<'_> {
+impl Rgb565Frame for BeWords<'_> {
     fn width(&self) -> u16 {
-        self.width
+        self.width * self.scale
     }
     fn height(&self) -> u16 {
-        self.height
+        self.height * self.scale
     }
     #[inline]
     fn pixel(&self, x: u16, y: u16) -> u16 {
-        let o = (y as usize * self.width as usize + x as usize) * 2;
-        u16::from_be_bytes([self.data[o], self.data[o + 1]])
+        let (x, y) = (x / self.scale, y / self.scale);
+        u16::from_be(self.data[y as usize * self.width as usize + x as usize])
     }
+    /// Where a glass row is a row of the picture, eight pixels at a time: most of a page is
+    /// plain paper, and black and white are fixed points of every [`Mono`].
+    /// (The whole glass goes through here at every full refresh, beside the audio:
+    /// docs/decisions/ui-frames.md.)
+    fn pack_row(&self, rotation: Rotation, mono: Mono, py: u16, xb0: usize, out: &mut [u8]) {
+        let (w, scale) = (self.width as usize, self.scale as usize);
+        let from = (py / self.scale) as usize * w + xb0 * 8 / scale;
+        let row = self.data.get(from..from + out.len() * 8 / scale);
+        let px = (xb0 * 8) as u16;
+        match (rotation, scale, row) {
+            (Rotation::R0, 1, Some(row)) => pack_run::<8>(row, mono, px, py, out),
+            (Rotation::R0, 2, Some(row)) => pack_run::<4>(row, mono, px, py, out),
+            _ => pack_pixels(self, rotation, mono, py, xb0, out),
+        }
+    }
+}
+
+/// A run of stored pixels, `N` to a byte, from panel position (`px`, `py`) on.
+fn pack_run<const N: usize>(row: &[u16], mono: Mono, mut px: u16, py: u16, out: &mut [u8]) {
+    for (byte, eight) in out.iter_mut().zip(row.as_chunks::<N>().0) {
+        let any = eight.iter().fold(0, |a, v| a | v);
+        let all = eight.iter().fold(0xFFFF, |a, v| a & v);
+        *byte = if any == 0 {
+            0
+        } else if all == 0xFFFF {
+            0xFF
+        } else {
+            mixed(eight, mono, px, py)
+        };
+        px += 8;
+    }
+}
+
+/// The byte of glass pixels that a few stored pixels make.
+#[inline(never)]
+fn mixed(eight: &[u16], mono: Mono, mut px: u16, py: u16) -> u8 {
+    let n = 8 / eight.len() as u16;
+    let mut b = 0;
+    for &v in eight {
+        b = b << n
+            | match v {
+                0 => 0,
+                0xFFFF => (1 << n) - 1,
+                v => {
+                    let l = luma(u16::from_be(v));
+                    (0..n).fold(0, |b, i| b << 1 | mono.is_white(l, px + i, py) as u8)
+                }
+            };
+        px += n;
+    }
+    b
 }
 
 /// Row-major RGB565 stored as little-endian byte pairs.
@@ -439,6 +506,18 @@ pub fn pack_row<F: Rgb565Frame>(
     xb0: usize,
     out: &mut [u8],
 ) {
+    frame.pack_row(rotation, mono, py, xb0, out);
+}
+
+/// ... of any frame, pixel by pixel.
+fn pack_pixels<F: Rgb565Frame + ?Sized>(
+    frame: &F,
+    rotation: Rotation,
+    mono: Mono,
+    py: u16,
+    xb0: usize,
+    out: &mut [u8],
+) {
     let g = Glass::of_logical(frame.width(), frame.height(), rotation);
     for (i, byte) in out.iter_mut().enumerate() {
         let px0 = ((xb0 + i) * 8) as u16;
@@ -626,13 +705,59 @@ mod tests {
         assert_eq!((w.xb0, w.xb1, w.y0, w.y1), (0, 0, 295, 295));
     }
 
+    /// `BeWords`'s own way against the pixel by pixel one: every turn, mode and scale, pure and
+    /// shaded pixels, whole rows and parts.
+    #[test]
+    fn rows_from_memory_are_the_pixels() {
+        // (a picture of 48 x 32: mostly black and white, some shades)
+        let words: [u16; 48 * 32] = core::array::from_fn(|i| {
+            let r = (i as u32).wrapping_mul(2_654_435_761) >> 13;
+            match r % 5 {
+                0 | 1 => 0,
+                2 | 3 => 0xFFFF,
+                _ => r as u16,
+            }
+        });
+        let be = words.map(u16::to_be);
+        /// (a view without a way of its own)
+        struct Plain<'a>(BeWords<'a>);
+        impl Rgb565Frame for Plain<'_> {
+            fn width(&self) -> u16 {
+                self.0.width()
+            }
+            fn height(&self) -> u16 {
+                self.0.height()
+            }
+            fn pixel(&self, x: u16, y: u16) -> u16 {
+                self.0.pixel(x, y)
+            }
+        }
+        let one = BeWords::new(&be, 48, 32).unwrap();
+        for frame in [one, one.doubled()] {
+            for rot in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+                let g = Glass::of_logical(frame.width(), frame.height(), rot);
+                for mono in [Mono::UI, Mono::Bayer2, Mono::Bayer4, Mono::Bayer8] {
+                    for py in 0..g.height {
+                        for xb0 in [0, 1, g.row_bytes() - 1] {
+                            let n = g.row_bytes() - xb0;
+                            let (mut a, mut b) = ([0u8; 12], [0u8; 12]);
+                            pack_row(&frame, rot, mono, py, xb0, &mut a[..n]);
+                            pack_row(&Plain(frame), rot, mono, py, xb0, &mut b[..n]);
+                            assert_eq!(a, b, "{rot:?} {mono:?} row {py} from {xb0}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn views_agree_on_the_pixel_value() {
         let words = [0x1234u16, 0xF81F, 0x07E0, 0xFFFF];
-        let be: [u8; 8] = [0x12, 0x34, 0xF8, 0x1F, 0x07, 0xE0, 0xFF, 0xFF];
+        let be = words.map(u16::to_be);
         let le: [u8; 8] = [0x34, 0x12, 0x1F, 0xF8, 0xE0, 0x07, 0xFF, 0xFF];
         let w = Words::new(&words, 2, 2).unwrap();
-        let b = BeBytes::new(&be, 2, 2).unwrap();
+        let b = BeWords::new(&be, 2, 2).unwrap();
         let l = LeBytes::new(&le, 2, 2).unwrap();
         for y in 0..2 {
             for x in 0..2 {
@@ -641,7 +766,7 @@ mod tests {
             }
         }
         assert!(Words::new(&words, 3, 2).is_none());
-        assert!(BeBytes::new(&be, 2, 3).is_none());
+        assert!(BeWords::new(&be, 2, 3).is_none());
         assert!(LeBytes::new(&le, 1, 1).is_none());
     }
 }

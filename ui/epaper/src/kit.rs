@@ -15,7 +15,7 @@ use crate::data::Data;
 use crate::Glass;
 
 /// The status bar: 0 ..= 18, its rule at 19. The content area and the hint bar are the
-/// glass's ([`Glass::CONTENT`], [`Glass::HINT`]).
+/// glass's ([`Glass::content`], [`Glass::hint`]).
 pub const BAR_H: i32 = 19;
 /// Side margin.
 pub const M: i32 = 6;
@@ -60,8 +60,8 @@ pub enum Hint<'a> {
 }
 
 /// White page.
-pub fn clear<G: Glass>(c: &mut Canvas<'_>) {
-    c.fill(Rect::new(0, 0, G::W, G::H), PAPER);
+pub fn clear(g: Glass, c: &mut Canvas<'_>) {
+    c.fill(Rect::new(0, 0, g.w, g.h), PAPER);
 }
 
 /// A line of text in `r`, cut with "…".
@@ -91,8 +91,8 @@ pub fn para_h(s: &str, font: &'static Font, w: i32, lines: u16) -> i32 {
 }
 
 /// Hairline.
-pub fn hrule<G: Glass>(c: &mut Canvas<'_>, y: i32) {
-    c.fill(Rect::new(0, y, G::W, 1), INK);
+pub fn hrule(g: Glass, c: &mut Canvas<'_>, y: i32) {
+    c.fill(Rect::new(0, y, g.w, 1), INK);
 }
 
 /// A filled triangle pointing up or down, `w` wide (odd), centred on `cx`, top at `y`.
@@ -143,9 +143,9 @@ fn bars(c: &mut Canvas<'_>, x: i32, y: i32, level: u8) {
 
 /// The status bar: title (or the bot's activity on the station), then right to left the
 /// battery, the Wi-Fi bars, the cloud's offline mark, the "Hey Grok" ear and the time / page.
-pub fn status_bar<G: Glass>(c: &mut Canvas<'_>, d: &Data, title: &str, right: Right<'_>) {
+pub fn status_bar(g: Glass, c: &mut Canvas<'_>, d: &Data, title: &str, right: Right<'_>) {
     let st = &d.status;
-    let mut x = G::W - 3;
+    let mut x = g.w - 3;
     if let Some(pct) = st.battery {
         x -= BATTERY_W;
         battery(c, x, 5, pct);
@@ -243,23 +243,23 @@ pub fn status_bar<G: Glass>(c: &mut Canvas<'_>, d: &Data, title: &str, right: Ri
             Align::Left,
         );
     }
-    hrule::<G>(c, BAR_H);
+    hrule(g, c, BAR_H);
 }
 
 /// The hint bar: the upper key's cell on the left, the lower key's on the right. A toast
 /// takes its place.
-pub fn hint_bar<G: Glass>(c: &mut Canvas<'_>, d: &Data, upper: Hint<'_>, lower: Hint<'_>) {
-    hrule::<G>(c, G::HINT.y - 1);
+pub fn hint_bar(g: Glass, c: &mut Canvas<'_>, d: &Data, upper: Hint<'_>, lower: Hint<'_>) {
+    hrule(g, c, g.hint().y - 1);
     if let Some((kind, msg)) = &d.toast {
-        toast::<G>(c, *kind, msg);
+        toast(g, c, *kind, msg);
         return;
     }
-    hint::<G>(c, G::HINT.x + 4, upper, true, false);
-    hint::<G>(c, G::HINT.right() - 4, lower, false, true);
+    hint(g, c, g.hint().x + 4, upper, true, false);
+    hint(g, c, g.hint().right() - 4, lower, false, true);
 }
 
 /// One hint cell; `right` aligns it to the right edge at `x`.
-fn hint<G: Glass>(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
+fn hint(g: Glass, c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool) {
     let font = &LABEL;
     let (glyph_w, label): (i32, &str) = match h {
         Hint::None => return,
@@ -280,14 +280,14 @@ fn hint<G: Glass>(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool
     };
     let total = glyph_w + tw + cap_w + tail_w;
     let mut px = if right { x - total } else { x };
-    let y = G::HINT.y;
+    let y = g.hint().y;
     if glyph_w > 0 {
         arrow(c, px + 4, y + 7, 9, up);
         px += glyph_w;
     }
     line(
         c,
-        Rect::new(px, y, tw + 1, G::HINT.h),
+        Rect::new(px, y, tw + 1, g.hint().h),
         buf.as_str(),
         font,
         Align::Left,
@@ -298,7 +298,7 @@ fn hint<G: Glass>(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool
         px += cap_w;
         line(
             c,
-            Rect::new(px, y, tail_w + 1, G::HINT.h),
+            Rect::new(px, y, tail_w + 1, g.hint().h),
             label,
             font,
             Align::Left,
@@ -307,20 +307,20 @@ fn hint<G: Glass>(c: &mut Canvas<'_>, x: i32, h: Hint<'_>, up: bool, right: bool
 }
 
 /// A toast in the hint bar: an icon and one line.
-fn toast<G: Glass>(c: &mut Canvas<'_>, kind: ToastKind, msg: &str) {
+fn toast(g: Glass, c: &mut Canvas<'_>, kind: ToastKind, msg: &str) {
     let ic = match kind {
         ToastKind::Info => Icon::Info,
         ToastKind::Ok => Icon::Check,
         ToastKind::Error => Icon::Error,
     };
     // A second rule makes the toast stand apart from the hints it covers.
-    c.fill(Rect::new(0, G::HINT.y, G::W, 1), INK);
-    let tw = text::measure(&LABEL, msg).min(G::W - 2 * M - 20);
-    let x = (G::W - tw - 20) / 2;
-    icons::icon(c, x, G::HINT.y + 2, 16, ic, INK, PAPER);
+    c.fill(Rect::new(0, g.hint().y, g.w, 1), INK);
+    let tw = text::measure(&LABEL, msg).min(g.w - 2 * M - 20);
+    let x = (g.w - tw - 20) / 2;
+    icons::icon(c, x, g.hint().y + 2, 16, ic, INK, PAPER);
     line(
         c,
-        Rect::new(x + 20, G::HINT.y + 1, tw, G::HINT.h - 1),
+        Rect::new(x + 20, g.hint().y + 1, tw, g.hint().h - 1),
         msg,
         &LABEL,
         Align::Left,
@@ -338,8 +338,8 @@ pub fn row_inner(r: Rect) -> Rect {
 }
 
 /// The rectangle of row `i` of a list that starts at the content top.
-pub fn row_rect<G: Glass>(i: usize, h: i32) -> Rect {
-    Rect::new(2, G::CONTENT.y + 1 + i as i32 * h, G::W - 4, h)
+pub fn row_rect(g: Glass, i: usize, h: i32) -> Rect {
+    Rect::new(2, g.content().y + 1 + i as i32 * h, g.w - 4, h)
 }
 
 /// Pages of a list: (page of the focus, number of pages, first index on that page).
@@ -404,8 +404,8 @@ pub fn row1(
 }
 
 /// A centred state picture: a big icon, a title and a short text, in `r`.
-pub fn state<G: Glass>(c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body: &str) {
-    if G::BAR {
+pub fn state(g: Glass, c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body: &str) {
+    if g.bar() {
         return state_beside(c, r, ic, title, body);
     }
     let iw = if ic.is_some() { 48 + 8 } else { 0 };
@@ -454,12 +454,12 @@ fn state_beside(c: &mut Canvas<'_>, r: Rect, ic: Option<Icon>, title: &str, body
 
 /// Option rows of a dialog, stacked at the bottom of the content area (on a bar side by side
 /// in one row); the focused one is framed. Returns the top of the first option.
-pub fn options<G: Glass>(c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i32 {
+pub fn options(g: Glass, c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i32 {
     let h = ROW1;
-    if G::BAR {
-        let top = G::CONTENT.bottom() - 2 - h;
+    if g.bar() {
+        let top = g.content().bottom() - 2 - h;
         let n = opts.len().max(1) as i32;
-        let w = (G::W - 4) / n;
+        let w = (g.w - 4) / n;
         for (i, o) in opts.iter().enumerate() {
             let r = Rect::new(2 + i as i32 * w, top, w, h);
             if i == focused {
@@ -470,9 +470,9 @@ pub fn options<G: Glass>(c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i
         }
         return top;
     }
-    let top = G::CONTENT.bottom() - 2 - opts.len() as i32 * h;
+    let top = g.content().bottom() - 2 - opts.len() as i32 * h;
     for (i, o) in opts.iter().enumerate() {
-        let r = Rect::new(2, top + i as i32 * h, G::W - 4, h);
+        let r = Rect::new(2, top + i as i32 * h, g.w - 4, h);
         if i == focused {
             focus(c, r.inset_xy(0, 1));
         }
@@ -484,7 +484,8 @@ pub fn options<G: Glass>(c: &mut Canvas<'_>, opts: &[&str], focused: usize) -> i
 
 /// A dialog in the content area: a question (bold, ≤ 2 lines), a text (≤ 4 lines, in
 /// `text_font`) and the options. The status bar carries the dialog's subject.
-pub fn dialog<G: Glass>(
+pub fn dialog(
+    g: Glass,
     c: &mut Canvas<'_>,
     question: &str,
     text_s: &str,
@@ -492,17 +493,17 @@ pub fn dialog<G: Glass>(
     opts: &[&str],
     focused: usize,
 ) {
-    let top = options::<G>(c, opts, focused);
-    let w = G::W - 2 * M;
+    let top = options(g, c, opts, focused);
+    let w = g.w - 2 * M;
     let qh = if question.is_empty() {
         0
     } else {
         para_h(question, &BOLD, w, 2)
     };
     let gap = if qh > 0 && !text_s.is_empty() { 4 } else { 0 };
-    let room = top - G::CONTENT.y;
+    let room = top - g.content().y;
     // (on a bar, the lines of text that fit under the question)
-    let lines = if G::BAR {
+    let lines = if g.bar() {
         ((room - 4 - qh - gap) / text_font.line_height()).clamp(1, 4) as u16
     } else {
         4
@@ -512,7 +513,7 @@ pub fn dialog<G: Glass>(
     } else {
         para_h(text_s, text_font, w, lines)
     };
-    let mut y = G::CONTENT.y + ((room - qh - gap - th) / 2).max(2);
+    let mut y = g.content().y + ((room - qh - gap - th) / 2).max(2);
     if qh > 0 {
         para(c, Rect::new(M, y, w, qh), question, &BOLD, 2, Align::Center);
         y += qh + gap;

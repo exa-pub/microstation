@@ -9,7 +9,7 @@ use ssd16xx::convert::{Mono, Rotation};
 use ssd16xx::epd::{Error, Stage};
 use ssd16xx::panel::{OldRam, Panel, PanelConfig, PanelError, PartialPower};
 use ssd16xx::policy::{IdleAction, PolicyConfig, RefreshKind};
-use ssd16xx::{BeBytes, FlushReport};
+use ssd16xx::{BeWords, FlushReport};
 
 type P = Panel<common::SimSpi, common::SimDc, common::SimRst, common::SimBusy, common::SimDelay>;
 
@@ -647,12 +647,12 @@ fn rotated_dirty_rectangles_update_the_right_place() {
 
 #[test]
 fn the_firmware_framebuffer_layout_gives_the_same_picture() {
-    // firmware/src/fb/mod.rs keeps RGB565 as big-endian byte pairs
+    // firmware/src/fb/mod.rs keeps RGB565 as big-endian words
     let mut f = Frame::filled(WHITE);
     f.fill_rect(13, 17, 90, 60, 0x39E7);
     f.fill_rect(50, 90, 100, 80, 0xF800);
-    let be: Vec<u8> = f.0.iter().flat_map(|p| p.to_be_bytes()).collect();
-    let view = BeBytes::new(&be, 200, 200).unwrap();
+    let be: Vec<u16> = f.0.iter().map(|p| p.to_be()).collect();
+    let view = BeWords::new(&be, 200, 200).unwrap();
     let sim = Sim::new();
     let mut p = panel(&sim, common::CFG);
     block_on(p.flush(&view, [(0, 0, 200, 200)], 0)).unwrap();

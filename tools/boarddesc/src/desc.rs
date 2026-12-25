@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::{
-    chip_kind, dcs_table, dsi_chip, i2c_amp, line_host, qspi_chip, rail, rgb_chip, touch_driver, Battery, Bus, Key, Line, Part, PowerStep, Board,
+    chip_kind, dcs_table, dsi_chip, epd_spec, i2c_amp, line_host, qspi_chip, rail, rgb_chip, touch_driver, Battery, Bus, Key, Line, LineRef, Part, PowerStep, Board,
     SetupLine,
 };
 
@@ -257,12 +257,33 @@ impl Board {
                 s.offset[0], s.mirror_x, s.mirror_y, s.swap_xy, s.contrast, s.invert
             ));
         }
+        if let Some(ctor) = epd_spec(&part.chip) {
+            let hz = bus.and_then(|b| b.mhz).ok_or("screen: its bus needs mhz (station.bus)")? * 1_000_000;
+            let [gw, gh] = s.pixels.map(|v| v * s.scale);
+            let rotation = format!("ssd16xx::Rotation::R{}", s.rotation);
+            let glass = format!("ssd16xx::Glass::of_logical({gw}, {gh}, {rotation})");
+            let chip = if ctor == "ssd2683" {
+                format!("Ssd2683(ssd16xx::ssd2683::Config {{ rotation: {rotation}, ..ssd16xx::ssd2683::Config::new({glass}) }})")
+            } else {
+                format!("Ssd16xx(ssd16xx::PanelConfig {{ rotation: {rotation}, ..ssd16xx::PanelConfig::new(&const {{ ssd16xx::Spec::{ctor}({glass}) }}) }})")
+            };
+            let pull_up = matches!(&part.busy, Some(LineRef::Pin(p)) if p.pull_up);
+            return Ok(format!(
+                "Screen::Epd(Epd {{ hz: {hz}, scale: {}, busy_pull_up: {pull_up}, chip: EpdChip::{chip} }})",
+                s.scale
+            ));
+        }
+        if part.chip == "st7305" {
+            let hz = bus.and_then(|b| b.mhz).ok_or("screen: its bus needs mhz (station.bus)")? * 1_000_000;
+            return Ok(format!(
+                "{{ const PANEL: st7305::Panel = st7305::Panel {{ width: {}, height: {}, col_offset: {}, row_offset: {}, swap_xy: {}, mirror_x: {}, mirror_y: {}, invert: {} }}; Screen::Rlcd(Rlcd {{ hz: {hz}, panel: PANEL, setup: &const {{ st7305::sequence(&PANEL) }} }}) }}",
+                s.pixels[0], s.pixels[1], s.offset[0], s.offset[1], s.swap_xy, s.mirror_x, s.mirror_y, s.invert
+            ));
+        }
         if kind == "dsi" {
             return self.dsi_desc();
         }
-        let Some((ctl, default)) = rgb_chip(&part.chip) else {
-            return Ok("Screen::Other".into());
-        };
+        let (ctl, default) = rgb_chip(&part.chip).ok_or_else(|| format!("screen: no driver for a {:?}", part.chip))?;
         let timing = s.timing.as_deref().ok_or("station.screen.timing: an RGB panel's stream (rgb_panel::timing)")?;
         let table = match s.table.as_deref().or(default) {
             Some(t) => format!("rgb_panel::init::{t}"),
@@ -553,9 +574,7 @@ impl Board {
             .collect();
         let mut roles = String::new();
         for (role, name) in self.role_lines()? {
-            if role != "screen_supply" {
-                let _ = write!(roles, "{role}: {}, ", self.line_desc(name)?);
-            }
+            let _ = write!(roles, "{role}: {}, ", self.line_desc(name)?);
         }
         let i2c = |b: Option<&String>| self.i2c_wires(b);
         let i2s = |b: Option<&String>| {
@@ -652,6 +671,19 @@ impl Board {
                 pin(bus, "sclk"),
                 pin(bus, "mosi")
             ),
+            "spi" if epd_spec(&part.chip).is_some() || part.chip == "st7305" => {
+                let line = |r: Option<&LineRef>, what: &str| {
+                    r.and_then(|r| self.soc_pin(r)).ok_or(format!("screen: its {what} on a SoC pin"))
+                };
+                let mut pins = vec![pin(bus, "sclk"), pin(bus, "mosi"), cs, dc, line(part.reset.as_ref(), "reset")?];
+                let kind = if part.chip == "st7305" {
+                    "Rlcd"
+                } else {
+                    pins.push(line(part.busy.as_ref(), "BUSY")?);
+                    "Epd"
+                };
+                format!("ScreenWires::{kind} {{ port: {}, pins: {pins:?} }}", bus.port.unwrap_or(0))
+            }
             _ if qspi_chip(&part.chip).is_some() => format!(
                 "ScreenWires::Qspi {{ port: {}, sclk: {}, data: [{}], cs: {cs} }}",
                 bus.port.unwrap_or(0),

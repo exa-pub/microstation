@@ -107,18 +107,12 @@ pub enum Screen {
     Qspi(Qspi),
     #[cfg(board_display = "ssd1306")]
     Oled(Oled),
+    #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+    Epd(Epd),
+    #[cfg(board_display = "st7305")]
+    Rlcd(Rlcd),
     #[cfg(board_display = "dsi")]
     Dsi(Dsi),
-    /// (the panels whose modules read constants: `desc::PANEL`, `desc::EPD_*`, ...)
-    #[cfg(not(any(
-        board_display = "dcs-spi",
-        board_display = "dcs-i80",
-        board_display = "dcs-qspi",
-        board_display = "rgb",
-        board_display = "ssd1306",
-        board_display = "dsi"
-    )))]
-    Other,
 }
 
 /// A MIPI-DCS panel on SPI or on an 8-bit i80 bus.
@@ -151,6 +145,33 @@ pub struct Qspi {
 pub struct Oled {
     pub addr: u8,
     pub panel: ssd1306::Panel,
+}
+
+/// An e-paper on SPI.
+#[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+pub struct Epd {
+    pub hz: u32,
+    /// The glass's pixels to one of the picture, each way: 1 or 2.
+    pub scale: u8,
+    pub busy_pull_up: bool,
+    pub chip: EpdChip,
+}
+
+/// Its controller, with the glass and how the picture sits on it.
+#[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+pub enum EpdChip {
+    #[cfg(board_display = "ssd16xx")]
+    Ssd16xx(ssd16xx::PanelConfig),
+    #[cfg(board_display = "ssd2683")]
+    Ssd2683(ssd16xx::ssd2683::Config),
+}
+
+/// A reflective LCD (ST7305) on SPI.
+#[cfg(board_display = "st7305")]
+pub struct Rlcd {
+    pub hz: u32,
+    pub panel: st7305::Panel,
+    pub setup: &'static [st7305::Cmd],
 }
 
 /// An RGB panel.
@@ -391,6 +412,7 @@ pub struct Wires {
     pub vibration: LineAt,
     pub led: LineAt,
     pub latch: LineAt,
+    pub screen_supply: LineAt,
     pub i2c: I2cWires,
     pub i2caux: I2cWires,
     /// The backlight's PWM pin.
@@ -463,6 +485,12 @@ pub enum ScreenWires {
     /// An OLED's I2C bus: its own, or the board's.
     #[cfg(board_display = "ssd1306")]
     I2c { own: bool, bus: I2cWires },
+    /// SCLK, MOSI, CS, D/C, reset, BUSY.
+    #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
+    Epd { port: u8, pins: [u8; 6] },
+    /// SCLK, MOSI, CS, D/C, reset.
+    #[cfg(board_display = "st7305")]
+    Rlcd { port: u8, pins: [u8; 5] },
     #[cfg(board_display = "rgb")]
     Rgb {
         pclk: u8,

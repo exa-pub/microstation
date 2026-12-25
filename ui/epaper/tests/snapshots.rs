@@ -42,21 +42,41 @@ fn only_black_and_white_and_every_pixel_painted() {
 /// The other boards' glasses (`cargo run --example snap -- glass` draws their contact sheets).
 #[test]
 fn every_scene_paints_every_pixel_on_the_other_glasses() {
-    fn on<G: ui_epaper::Glass>() {
+    for glass in [(400, 300), (400, 240), (296, 128)].map(|(w, h)| ui_epaper::Glass::new(w, h)) {
         for scene in SCENES {
-            let fb = render_on::<G>(scene);
+            let fb = render_on(scene, glass);
             assert!(
                 fb.px.iter().all(|&p| p == 0 || p == 0xFFFF),
                 "{} on {}x{}: grey, colour or unpainted pixel",
                 scene.name,
-                G::W,
-                G::H
+                glass.w,
+                glass.h
             );
         }
     }
-    on::<ui_epaper::Size<400, 300>>();
-    on::<ui_epaper::Size<400, 240>>();
-    on::<ui_epaper::Size<296, 128>>();
+}
+
+/// What reaches the board's framebuffer (`Paper::frame`, in runs of one colour) is the picture
+/// drawn directly, around an app's area; and so it is after a change from another picture.
+#[test]
+fn a_frame_is_the_picture() {
+    for glass in [(200, 200), (400, 240), (296, 128)].map(|(w, h)| ui_epaper::Glass::new(w, h)) {
+        for (scene, next) in SCENES.iter().zip(SCENES.iter().skip(1)) {
+            let mut fb = Fb::new(glass.w as usize, glass.h as usize);
+            let mut p = (scene.build)().into_glass(glass);
+            p.frame(&mut fb);
+            p.screen = (next.build)().screen;
+            p.frame(&mut fb);
+            let mut want = Fb::new(glass.w as usize, glass.h as usize);
+            p.render(&mut want).unwrap();
+            let app = p.app_area();
+            for (i, (a, b)) in fb.px.iter().zip(&want.px).enumerate() {
+                let (x, y) = (i as i32 % glass.w, i as i32 / glass.w);
+                let apps = app.is_some_and(|r| r.contains(x, y));
+                assert!(apps || a == b, "{}: {x},{y}", scene.name);
+            }
+        }
+    }
 }
 
 #[test]

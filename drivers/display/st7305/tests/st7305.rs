@@ -1,6 +1,6 @@
 //! The bytes on the bus: the vendor's set-up, command framing, windows in units and the
 //! packing of 4 × 2 blocks, checked against the vendor's landscape table.
-use st7305::{cmd, sequence, Cmd, Error, Panel, St7305, INIT, SEQUENCE_LEN};
+use st7305::{cmd, pack_row, sequence, white, Cmd, Error, Panel, St7305, INIT, SEQUENCE_LEN};
 use testkit::{block_on, CountDelay, SpiEv, SpiRec};
 
 /// Waveshare ESP32-S3-RLCD-4.2: 400 × 300 landscape on a 300 × 400 glass at column unit 12h.
@@ -173,4 +173,60 @@ fn units_past_the_glass_and_errors() {
         Some(&SpiEv::Cs(true)),
         "CS is raised after an error"
     );
+}
+
+#[test]
+fn a_row_of_pixels_packs_to_bits() {
+    let px: Vec<u16> = (0..40u32).map(|i| [0, 0xFFFF, (i * 1657) as u16][i as usize % 3]).collect();
+    let stored: Vec<u16> = px.iter().map(|p| p.to_be()).collect();
+    for (x, n) in (0..9).flat_map(|x| [(x, 40), (x, 3)]) {
+        for old in [0x00, 0xFF] {
+            let mut bits = [old; 7];
+            pack_row(&stored[..n], &mut bits, x);
+            for i in 0..56 {
+                let want = if (x..x + n).contains(&i) { white(px[i - x]) } else { old != 0 };
+                assert_eq!(bits[i / 8] & (0x80 >> (i % 8)) != 0, want, "pixel {i} from {x}");
+            }
+        }
+    }
+}
+
+/// Every way a glass can be mounted, whole and in parts: each RAM bit is its picture's pixel.
+#[test]
+fn blocks_hold_the_pixels_however_the_glass_is_mounted() {
+    let fb: Vec<u8> = (0..5 * 30u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    for turn in 0..8 {
+        let p = Panel {
+            width: 40,
+            height: 30,
+            col_offset: 0,
+            row_offset: 0,
+            swap_xy: turn & 1 != 0,
+            mirror_x: turn & 2 != 0,
+            mirror_y: turn & 4 != 0,
+            invert: true,
+        };
+        let (gates, sources) = if p.swap_xy { (40, 30) } else { (30, 40) };
+        for (x, y, w, h) in [(0, 0, 40, 30), (7, 13, 9, 6), (39, 29, 1, 1)] {
+            let rec = SpiRec::default();
+            block_on(lcd(&rec, &p).flush(&fb, x, y, w, h)).unwrap();
+            let c = commands(&rec.log());
+            let (cols, rows) = (&c[0].1, &c[1].1);
+            let n = 3 * (cols[1] - cols[0] + 1) as usize;
+            for (i, byte) in c[2].1.iter().enumerate() {
+                for bit in 0..8 {
+                    let source = cols[0] as usize * 12 + i % n * 4 + bit / 2;
+                    let gate = (rows[0] as usize + i / n) * 2 + bit % 2;
+                    let on_glass = gate < gates && source < sources;
+                    let (x, y) = if p.swap_xy { (gate, source) } else { (source, gate) };
+                    let want = !on_glass || {
+                        let x = if p.mirror_x { 39 - x } else { x };
+                        let y = if p.mirror_y { 29 - y } else { y };
+                        fb[y * 5 + x / 8] & (0x80 >> (x % 8)) != 0
+                    };
+                    assert_eq!(byte & (0x80 >> bit) != 0, want, "turn {turn}, gate {gate}, source {source}");
+                }
+            }
+        }
+    }
 }

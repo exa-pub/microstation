@@ -108,6 +108,7 @@ name = "Waveshare ESP32-S3-ePaper-1.54 V2"
 mic_rates = [16000]
 speaker_rates = [16000, 24000]
 console = "usb-serial-jtag"
+without_id = true               # released before the shared images
 
 [station.bus]
 spi = { port = 2, mhz = 10 }  # the SSD1681 writes at up to 20 MHz

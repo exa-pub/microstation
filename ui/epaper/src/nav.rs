@@ -16,7 +16,7 @@ use uimodel::{
 use crate::gesture::{Bind, Gesture, BOOT, LONG_MS};
 use crate::screens::settings::{self, Row};
 use crate::screens::{chat, lists, setup, UTC_OFFSETS};
-use crate::{Ask, Call, Glass, Paper, Screen};
+use crate::{Ask, Call, Paper, Screen};
 
 /// A toast stays this long.
 pub const TOAST_MS: u32 = 4_000;
@@ -72,7 +72,7 @@ fn take_due(slot: &mut Option<u32>, now: u32) -> Option<u32> {
     Some(at)
 }
 
-impl<G: Glass> Paper<G> {
+impl Paper {
     // ------------------------------------------------------------------ the station's side
 
     /// Feed one event stamped with the time it happened; at most one action back.
