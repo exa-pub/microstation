@@ -1,0 +1,139 @@
+diff --git a/crates/soc/esp32p4/src/bus.rs b/crates/soc/esp32p4/src/bus.rs
+index 34de883..14c8a49 100644
+--- a/crates/soc/esp32p4/src/bus.rs
++++ b/crates/soc/esp32p4/src/bus.rs
+@@ -83,6 +83,9 @@ pub struct SocBus {
+     pub(crate) i2s_loop: esp_soc::audio::I2sLoop,
+     /// when the board's parts last caught up
+     board_at: u64,
++    /// the output enables the board was last told: a pad that starts driving low changes no level
++    /// but holds a strap (a GT911's INT against the board's pull-up)
++    reported_enable: u64,
+     /// the software TLB and write versions of the memories (`emu_core::pagemap`): whatever changes
+     /// an MMU or a buffer's size must call `mmu_changed` or `memory_resized`
+     pages: PageMap,
+@@ -136,7 +139,7 @@ impl SocBus {
+             flash: vec![0xff; flash_size], psram: vec![0; psram_size],
+             flash_mmu: vec![0; MMU_ENTRIES], psram_mmu: vec![0; MMU_ENTRIES], flash_mmu_index: 0, psram_mmu_index: 0,
+             periph: Peripherals::new(mac, rev), board: Box::new(esp_soc::NoBoard), core: 0,
+-            cycles: 0, last_fault: None, irq_dirty: true, lines_stale: true, gpio_events: None, debug: Default::default(), pc_hist: None, rev, coproc: None, coproc_next_ns: 0, coproc_board_enable: true, board_edges: false, pwm: esp_soc::board::PwmPins::new(crate::periph::P4Gpio::PINS, crate::periph::CPU_HZ), board_at: 0,
++            cycles: 0, last_fault: None, irq_dirty: true, lines_stale: true, gpio_events: None, debug: Default::default(), pc_hist: None, rev, coproc: None, coproc_next_ns: 0, coproc_board_enable: true, board_edges: false, pwm: esp_soc::board::PwmPins::new(crate::periph::P4Gpio::PINS, crate::periph::CPU_HZ), board_at: 0, reported_enable: 0,
+             pages: PageMap::new(&[0; 7]), dtime: Default::default(), cpu_clock: esp_soc::cpu_clock::CpuClock::new(crate::periph::CPU_HZ), i2s_loop: Default::default(),
+         }.with_pages()
+     }
+@@ -399,7 +402,7 @@ impl SocBus {
+                 if self.periph.aes.dma_pending { self.aes_dma_step(); }
+                 if self.periph.dsi.out.is_some() { self.send_dsi(); }
+                 if self.periph.dma2d.pending() || self.periph.ppa.pending() { self.run_dma2d(); }
+-                if !self.periph.gpio.changes.is_empty() { self.deliver_gpio_output(); }
++                if !self.periph.gpio.changes.is_empty() || self.reported_enable != self.periph.gpio.enable { self.deliver_gpio_output(); }
+                 self.spi2_step();
+             }
+         }
+@@ -423,6 +426,7 @@ impl SocBus {
+ 
+     fn deliver_gpio_output(&mut self) {
+         let g = &mut self.periph.gpio;
++        self.reported_enable = g.enable;
+         if let Some(ev) = &mut self.gpio_events { for &(pin, level) in &g.changes { ev.push((self.cycles, pin, level)); } }
+         self.pwm.speaker.gpio(self.cycles, &g.changes);
+         self.board.gpio_output_at(self.cycles, &g.changes, g.enable, g.out);
+@@ -622,7 +626,7 @@ impl SocBus {
+             self.irq_dirty |= esp_soc::gpio::deliver_board_inputs(&mut *self.board, &mut self.periph.gpio, &mut self.gpio_events, self.cycles);
+             self.follow_board_enable();
+         }
+-        if !self.periph.gpio.changes.is_empty() { self.deliver_gpio_output(); }
++        if !self.periph.gpio.changes.is_empty() || self.reported_enable != self.periph.gpio.enable { self.deliver_gpio_output(); }
+         self.spi2_step();
+     }
+ 
+@@ -631,7 +635,7 @@ impl SocBus {
+     fn spi2_step(&mut self) {
+         if self.periph.spi2.dma_tx_pending.is_some() { self.spi2_dma_tx(); }
+         if !self.periph.spi2.has_pending_transfer() { return; }
+-        if !self.periph.gpio.changes.is_empty() { self.deliver_gpio_output(); }
++        if !self.periph.gpio.changes.is_empty() || self.reported_enable != self.periph.gpio.enable { self.deliver_gpio_output(); }
+         let Some(transfer) = self.periph.spi2.take_transfer() else { return };
+         let rx = if self.board.uses_spi_pins() {
+             let pins = self.spi2_pins();
+diff --git a/crates/soc/esp32p4/src/periph.rs b/crates/soc/esp32p4/src/periph.rs
+index f887227..5cd86a0 100644
+--- a/crates/soc/esp32p4/src/periph.rs
++++ b/crates/soc/esp32p4/src/periph.rs
+@@ -335,14 +335,20 @@ impl Device for LpAdc {
+ /// 57 pin registers from 0x74, the input selections from 0x158 and the output selections from
+ /// 0x558 (the S3 has 49 pins, its selections from 0x154 and 0x554). 55 pads (GPIO 0-54) on the
+ /// shared model; the second interrupt-status word of core 0 is at 0x60 (the S3's at 0x68).
++/// GPIO_PINn's INT_ENA (bits 17:13) has a bit for each of the block's interrupts; the first two
++/// are modelled: GPIO_INT0 (source 74, status at 0x5C and 0x60) and GPIO_INT1 (source 75, status at
++/// 0x64 and 0x68), which esp-hal gives to core 1.
+ #[derive(emu_snap::Snap)]
+-pub struct P4Gpio { pub g: Gpio, ram: esp_periph::RegRam }
++pub struct P4Gpio { pub g: Gpio, ram: esp_periph::RegRam, int1: u64 }
+ impl P4Gpio {
+     pub const PINS: u8 = 55;
+-    pub fn new() -> Self { let mut g = Gpio::with_pins(Self::PINS).with_quiet_signals(58, 61); g.constant_one = 0x3f; P4Gpio { g, ram: esp_periph::RegRam::new() } }
++    pub fn new() -> Self { let mut g = Gpio::with_pins(Self::PINS).with_quiet_signals(58, 61); g.constant_one = 0x3f; P4Gpio { g, ram: esp_periph::RegRam::new(), int1: 0 } }
++    /// The pins that ask for GPIO_INT1.
++    fn int1(&self) -> u64 { self.g.status_now() & self.int1 }
+     pub fn read(&mut self, off: u32) -> u32 {
+         match off {
+             0x60 => self.g.read(0x68),
++            0x64 => self.int1() as u32, 0x68 => (self.int1() >> 32) as u32,
+             0x00..=0x70 => self.g.read(off),
+             0x74..=0x154 => self.g.pin_config(((off - 0x74) / 4) as u8),
+             0x158..=0x554 => self.g.read(off - 4),
+@@ -352,9 +358,16 @@ impl P4Gpio {
+     }
+     pub fn write(&mut self, off: u32, v: u32) {
+         match off {
+-            0x60 => {}
++            0x60 | 0x64 | 0x68 => {}
+             0x00..=0x70 => self.g.write(off, v),
+-            0x74..=0x154 => self.g.set_pin_config(((off - 0x74) / 4) as u8, v),
++            0x74..=0x154 => {
++                let pin = ((off - 0x74) / 4) as u8;
++                self.g.set_pin_config(pin, v);
++                if pin < Self::PINS {
++                    self.int1 = self.int1 & !(1 << pin) | u64::from(v >> 14 & 1) << pin;
++                    if v & 1 << 14 != 0 && matches!(v >> 7 & 7, 1..=5) { self.g.int_ena_pins |= 1 << pin; }
++                }
++            }
+             0x158..=0x554 => self.g.write(off - 4, v),
+             0x558..=0x638 => self.g.set_out_sel(((off - 0x558) / 4) as u8, v),
+             _ => self.ram.fallback_write(off, v),
+@@ -367,7 +380,24 @@ impl std::ops::DerefMut for P4Gpio { fn deref_mut(&mut self) -> &mut Gpio { &mut
+ impl Device for P4Gpio {
+     fn read(&mut self, off: u32) -> u32 { P4Gpio::read(self, off) }
+     fn write(&mut self, off: u32, v: u32) -> WriteEffect { P4Gpio::write(self, off, v); WriteEffect::NONE }
+-    fn irq_sources(&self) -> u64 { self.g.irq() as u64 }
++    fn irq_sources(&self) -> u64 { self.g.irq() as u64 | u64::from(self.int1() != 0) << 1 }
++}
++
++#[cfg(test)]
++mod gpio_tests {
++    use super::*;
++    /// esp-hal's `gpio_intr_enable` on core 1: INT_ENA's second bit, GPIO_INT1 (source 75).
++    #[test]
++    fn a_pins_second_enable_raises_the_second_interrupt() {
++        let mut g = P4Gpio::new();
++        g.set_input(23, true);
++        g.write(0x74 + 4 * 23, 1 << 14 | 4 << 7);              // low level
++        assert_eq!(g.irq_sources(), 0);
++        g.set_input(23, false);
++        assert_eq!((g.irq_sources(), g.read(0x64), g.read(0x5c)), (0b10, 1 << 23, 0));
++        g.write(0x74 + 4 * 23, 1 << 13 | 4 << 7);
++        assert_eq!((g.irq_sources(), g.read(0x64), g.read(0x5c)), (0b01, 0, 1 << 23));
++    }
+ }
+ 
+ /// RMT (0x500A_2000): the S3's register map (`register/soc/rmt_reg.h`, IDF v5.5: CHnDATA at 0,
+@@ -533,7 +563,7 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
+     0xc1 "MCPWM1" (mcpwm[1]) => [src::PWM0 + 1];
+     0xd6 "INTMTX" (intmtx) => [];
+     0xde "ADC" (adc) => [];
+-    0xe0 "GPIO" (gpio) => [src::GPIO];
++    0xe0 "GPIO" (gpio) => [src::GPIO, src::GPIO + 1];
+     0xe1 "IO_MUX" (io_mux) => [];
+     0xe2 "SYSTIMER" (systimer) => [src::SYSTIMER_T0, src::SYSTIMER_T1, src::SYSTIMER_T2];
+     0xe5 "HP_SYS" (hp_sys) => [src::FROM_CPU0, src::FROM_CPU0 + 1, src::FROM_CPU0 + 2, src::FROM_CPU0 + 3];

@@ -197,7 +197,8 @@ pub struct Screen {
     pub lane_mbps: Option<u16>,
     /// An OLED's contrast.
     pub contrast: u8,
-    /// An e-paper's picture on the glass (degrees), and glass pixels per picture pixel.
+    /// An e-paper's picture on the glass (degrees; a MIPI-DSI panel's too, 180 only), and glass
+    /// pixels per picture pixel.
     pub rotation: u16,
     pub scale: u16,
 }
@@ -822,8 +823,9 @@ impl Board {
             return Err("screen: an OLED on an I2C bus".into());
         }
         let epd = epd_spec(&part.chip).is_some();
-        if (s.rotation != 0 || s.scale != 1) && !epd {
-            return Err("station.screen: rotation and scale are an e-paper's".into());
+        let turned = s.rotation == 180 && dsi_chip(&part.chip).is_some();
+        if ((s.rotation != 0 && !turned) || s.scale != 1) && !epd {
+            return Err("station.screen: rotation and scale are an e-paper's (180 also a DSI panel's)".into());
         }
         if !matches!(s.rotation, 0 | 90 | 180 | 270) || !matches!(s.scale, 1 | 2) {
             return Err("station.screen: rotation 0, 90, 180 or 270; scale 1 or 2".into());
@@ -1786,7 +1788,9 @@ impl Board {
             }
             let _ = writeln!(w, "/// The MIPI-DSI panel: its controller, lanes, set-up table and stream.
 pub const PANEL: dsi_panel::Panel = dsi_panel::Panel {{ controller: dsi_panel::Controller::{ctl}, lanes: 2, lane_mbps: {mbps}, madctl: 0, timing: dsi_panel::timing::{timing} }};
-pub const PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::{table};");
+pub const PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::{table};
+/// The glass is mounted upside down: the stream carries the picture turned by 180 degrees.
+pub const PANEL_TURNED: bool = {};", s.rotation == 180);
         } else if s.lane_mbps.is_some() {
             return Err("station.screen.lane_mbps: a DSI panel's".into());
         } else if let Some((ctl, default)) = qspi_chip(&part.chip) {

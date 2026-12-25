@@ -256,6 +256,9 @@ impl Touch {
                 let report = self.read().await;
                 match (report, held) {
                     (Some((n, x, y)), Held::None) if n > 0 && x < W as u16 && y < TOUCH_H => {
+                        // (tests/boards.py: the panel's axes are the screen's)
+                        #[cfg(feature = "bringup")]
+                        log::info!("touch: down at {x} {y}");
                         if y < H as u16 {
                             held = Held::Screen(x as i16, y as i16);
                             emit(

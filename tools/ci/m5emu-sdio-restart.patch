@@ -1,9 +1,9 @@
 diff --git a/crates/core/esp-periph/src/sdio_slave.rs b/crates/core/esp-periph/src/sdio_slave.rs
-index 6b82994..3164962 100644
+index f68a849..4b0d155 100644
 --- a/crates/core/esp-periph/src/sdio_slave.rs
 +++ b/crates/core/esp-periph/src/sdio_slave.rs
-@@ -363,8 +363,12 @@ impl SdioSlave {
-         self.sent_total = 0;
+@@ -377,8 +377,12 @@ impl SdioSlave {
+         self.loaded = false;
      }
  
 -    /// Whether `service` has work: a send link was started, or `pump` has data to move.

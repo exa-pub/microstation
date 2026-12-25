@@ -36,6 +36,7 @@ key = [
 [wiring.lines]
 backlight = 45
 amp_enable = { from = "gpio1", active = "low" }  # the SC8002B's SHUTDOWN
+touch_reset = { from = "gpio18", active = "low" }
 
 # no reset line
 [[wiring.part]]
@@ -46,15 +47,16 @@ cs = 10
 dc = 46
 backlight = "backlight"
 
-# polled: no interrupt or reset line
-# the chip's axes are the glass's portrait ones (what xiaozhi's swap implies)
+# the chip's axes are the glass's portrait ones, X mirrored (Tactility's device tree)
 [[wiring.part]]
 id = "touch"
 chip = "ft6336u"
 bus = "i2c"
 address = 0x38
 size = [240, 320]
-mount = { swap_xy = true }
+int = 17
+reset = "touch_reset"
+mount = { swap_xy = true, mirror_x = true }
 
 [[wiring.part]]
 id = "codec"
@@ -88,6 +90,10 @@ i2c = { khz = 400 }
 [station.power]
 up = [
   { line = "amp_enable", on = false },
+  { line = "touch_reset", on = true },
+  { delay_ms = 20 },
+  { line = "touch_reset", on = false },
+  { delay_ms = 120 },
 ]
 
 [station.screen]

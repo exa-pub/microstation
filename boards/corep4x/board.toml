@@ -71,9 +71,10 @@ echo_inputs = [3]
 id = "touch"
 chip = "cst3530"
 bus = "i2c"
-address = 0x1a
+address = 0x58
 int = 1
 reset = "tp_reset"
+mount = { mirror_x = true, mirror_y = true }
 
 [[wiring.part]]
 id = "ioe"
@@ -154,6 +155,9 @@ pixels = [480, 480]
 color = "rgb565"
 refresh = "fast"
 lane_mbps = 600
+# the glass is mounted upside down, touch panel and all: with this table (its MADCTL 03h) xiaozhi
+# turns the picture and the touch by 180 degrees, and M5GFX too (`rotation_offset: 2`)
+rotation = 180
 
 [station.input]
 touch = "touch"

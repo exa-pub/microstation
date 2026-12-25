@@ -28,7 +28,7 @@ bus = [
   { id = "i2c_touch", kind = "i2c", sda = 17, scl = 18 },
   # quad SPI: SIO0..3 (m5emu names SIO0 `mosi` and leaves out the others)
   { id = "qspi", kind = "spi", sclk = 10, data = [11, 12, 13, 14] },
-  { id = "sd_spi", kind = "spi", sclk = 41, mosi = 39, miso = 40 },
+  { id = "sd", kind = "sdmmc", clk = 41, cmd = 39, data = [40, 255, 255, 255] },
   # data out to the ES8311, in from the ES7210's SDOUT1 (TDM)
   { id = "i2s", kind = "i2s", mclk = 7, bclk = 15, ws = 46, dout = 45, din = 6 },
 ]
@@ -109,8 +109,7 @@ backlight = "backlight"
 [[wiring.part]]
 id = "sd"
 chip = "sdcard"
-bus = "sd_spi"
-cs = 38
+bus = "sd"
 
 # ============================================================================================
 # MicroStation: its choices for this board
@@ -126,7 +125,6 @@ console = "usb-serial-jtag"
 qspi = { port = 2, mhz = 40 }
 i2c = { khz = 400 }
 i2c_touch = { port = 1, khz = 400 }
-sd_spi = { port = 3 }
 
 # the backlight's enable on; the panel's reset ends its touch side's too (200 ms until it answers)
 [station.power]

@@ -101,6 +101,7 @@ part = "lcd"
 pixels = [284, 240]
 color = "rgb565"
 refresh = "fast"
+offset = [36, 0]                            # from the RAM's other end, as MY turns it (the fork's too)
 swap_xy = true
 mirror_y = true
 invert = true

@@ -1,22 +1,22 @@
 diff --git a/crates/soc/esp32p4/src/periph.rs b/crates/soc/esp32p4/src/periph.rs
-index 577eb33..ca8830a 100644
+index 302e36d..f887227 100644
 --- a/crates/soc/esp32p4/src/periph.rs
 +++ b/crates/soc/esp32p4/src/periph.rs
-@@ -475,6 +475,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
+@@ -515,6 +515,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
      0xc4 "I2C0" (i2c) => [src::I2C0];
      0xc5 "I2C1" (i2c1) => [src::I2C0 + 1];
      0x122 "LP_I2C" (lp_i2c) => [src::LP_I2C];
-+    // (v3 silicon's TRNG block, `DR_REG_LP_TRNG_BASE`: its data register reads as v1's `LP_SYS_RNG_DATA_REG` below)
++    // (v3 silicon's TRNG block, `DR_REG_LP_TRNG_BASE`: its data register gives v1's numbers)
 +    0x126 "LP_TRNG" (rng) => [];
      0x127 "LP_ADC" (lp_adc) => [];
      0x12a "LP_GPIO" (lp_gpio) => [];
      0x12b "LP_IOMUX" (lp_iomux) => [];
-@@ -496,6 +498,8 @@ device_set! { Peripherals; inline always; clock: (clock) CPU_HZ, [(ClockDomain::
-     0xe2 "SYSTIMER" (systimer) => [src::SYSTIMER_T0, src::SYSTIMER_T1, src::SYSTIMER_T2];
-     0xe5 "HP_SYS" (hp_sys) => [src::FROM_CPU0, src::FROM_CPU0 + 1, src::FROM_CPU0 + 2, src::FROM_CPU0 + 3];
-     0xe6 "HP_SYS_CLKRST" (clkrst) => [];
-+    // (the true random number generator's register of v1 silicon, `LP_SYS_RNG_DATA_REG`)
-+    0x110 "LP_SYS_RNG" (rng) @ 0x1a4..=0x1a7 => [];
-     0x110 "LP_SYS" (lp) => [];
-     0x111 "LP_CLKRST" alias (lp) delta 0x1000 => [];
-     0x112 "LP_TIMER" alias (lp) delta 0x2000 => [];
+@@ -565,7 +567,7 @@ impl DeviceSet for Peripherals {
+     fn misc_mut(&mut self) -> &mut Misc { &mut self.misc }
+     fn pre_access(&mut self, block: u32, off: u32, write: bool) {
+         if block == 0xe0 && !write && matches!(off, 0x3c | 0x40) { self.show_signals(); }                   // GPIO_IN, IN1
+-        if block == 0x110 && off == 0x1a4 { self.rng.now = self.clock.cycles() as u32; }
++        if matches!((block, off), (0x110, 0x1a4) | (0x126, _)) { self.rng.now = self.clock.cycles() as u32; }
+         if block == 0x127 { self.show_signals(); self.lp_adc.analog.pads = { let (high, half, _) = self.gpio.analog_levels(); (high, half) }; }
+     }
+ }

@@ -52,6 +52,7 @@ def build():
     """The cloud configuration of tests/run.sh (backend, login page and time from fakegrok),
     with the console's probes and WiFi credentials."""
     state = os.environ["FAKEGROK_STATE_DIR"]
+    os.makedirs(OUT, exist_ok=True)
     if not os.path.exists(os.path.join(state, "ca.pem")):
         subprocess.run([os.environ["FAKEGROK"], "ca", "--state-dir", state], check=True, stdout=subprocess.DEVNULL)
     env = dict(os.environ, OUT=IMAGE,

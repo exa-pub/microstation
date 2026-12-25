@@ -48,6 +48,11 @@
   SoC adds its pilot.
 - **The P4's smoke test** runs its C6 with the ESP-Hosted 2.12.3 slave LILYGO publishes.
 
+- **The smoke test checks the glass and the touch**, not only that something is drawn: the bars
+  of a colour test picture, a tap's place. It is only as good as m5emu's description of the
+  board: where the two disagree, the maker's code or schematic decides
+  ([board-descriptor.md](board-descriptor.md)).
+
 ## Cached dependency build
 
 - The crates an image links do not depend on the board: its feature changes only
