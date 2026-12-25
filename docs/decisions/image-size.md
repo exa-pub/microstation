@@ -18,7 +18,7 @@
 ## Rules for hot code
 
 1. Look for small calls in the loop first (`copy_from_slice` of a few bytes is a `memcpy`
-   at `"z"`).
+   at `"z"`, an iterator adapter such as `chunks_exact_mut` a call per element).
 2. If a loop needs inlining, put it in a small crate with its own level (as `netrun`), or use
    `#[optimize(speed)]`.
 3. Measure instructions in the emulator; board timings vary several percent with code layout.

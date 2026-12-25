@@ -23,6 +23,7 @@ when it changes, the record is rewritten.
 | [shared-images.md](shared-images.md) | one image for all boards of a chip and a UI; the board's id on the flash picks its description |
 | [rgb-panels.md](rgb-panels.md) | an RGB panel streams from bounce buffers in internal RAM, refilled from PSRAM by a second DMA channel |
 | [dsi-panels.md](dsi-panels.md) | a DSI panel streams the PSRAM framebuffer itself, one DMA transfer per frame; panels as data |
+| [ui-frames.md](ui-frames.md) | a UI frame is one step, then the audio runs; the limit every board is tested for |
 | [audio-engine.md](audio-engine.md) | one I2S engine for every S3 and P4 audio wiring: codecs, ADCs, I2S and PDM microphones, I2S amplifiers |
 | [ui-profiles.md](ui-profiles.md) | four UI profiles by screen and input; compact and round share one focus state machine |
 | [ci-boards.md](ci-boards.md) | CI builds boards in shards on a cached dependency build; release files only for boards verified on hardware |

@@ -115,12 +115,19 @@ fn write_back(fb: *const u8, y0: usize, y1: usize) {
 
 /// The rows `y0..y1` of the picture into the turned one, and back to PSRAM.
 fn turn(fb: &FrameBuf, glass: *mut u8, y0: usize, y1: usize) {
-    let rows = fb.rows(y0, y1);
-    let n = rows.len();
-    // SAFETY: the glass's buffer is as large as the picture's, and only this task writes it
-    let to = unsafe { core::slice::from_raw_parts_mut(glass.add((H - y1) * W * 2), n) };
-    for (d, s) in to.chunks_exact_mut(2).rev().zip(rows.chunks_exact(2)) {
-        d.copy_from_slice(s);
+    const { assert!(W % 2 == 0) };
+    let n = (y1 - y0) * W / 2;
+    // SAFETY: both buffers are whole pictures of aligned words (two pixels each), and only this
+    // task writes the glass's
+    let (from, to) = unsafe {
+        (
+            core::slice::from_raw_parts(fb.rows(y0, y1).as_ptr().cast::<u32>(), n),
+            core::slice::from_raw_parts_mut(glass.add((H - y1) * W * 2).cast::<u32>(), n),
+        )
+    };
+    // (a loop without calls: docs/decisions/image-size.md)
+    for (i, two) in from.iter().enumerate() {
+        to[n - 1 - i] = two.rotate_left(16);
     }
     write_back(glass, H - y1, H - y0);
 }

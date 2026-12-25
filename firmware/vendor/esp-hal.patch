@@ -123,11 +123,11 @@
      /// Returns whether [`Self::wait`] will not block.
      pub fn is_done(&self) -> bool {
 -        self.completed || self.i2s_rx.i2s.info().is_rx_done()
-+        // (on the P4 also when the DMA ran out of descriptors: a stream's ring ran full and
-+        // stopped, and its I2S does not say so)
++        // (also when the DMA ran out of descriptors: a stream's ring ran full and stopped, and
++        // the I2S of the chips with a GDMA does not say so)
 +        self.completed
 +            || self.i2s_rx.i2s.info().is_rx_done()
-+            || cfg!(esp32p4) && self.i2s_rx.rx_channel.has_dscr_empty_error()
++            || cfg!(any(esp32s3, esp32p4)) && self.i2s_rx.rx_channel.has_dscr_empty_error()
      }
  
      /// Waits for the transfer to finish and returns the peripheral and buffer.

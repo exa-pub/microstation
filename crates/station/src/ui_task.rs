@@ -71,6 +71,28 @@ fn is_news(msg: &UiMsg) -> bool {
     }
 }
 
+/// Let every task that became ready meanwhile run before this one goes on. The executor takes
+/// the ready tasks in batches, the last one woken first: after a single yield this task is the
+/// first of the batch the others wait in, and would draw its next frame before them.
+async fn let_others_run() {
+    embassy_futures::yield_now().await;
+    embassy_futures::yield_now().await;
+}
+
+/// Bring-up (`redraw` on the console): whole screens for as long as this runs, each asked for
+/// while the one before is drawn, as a call's events come.
+#[cfg(feature = "bringup")]
+pub async fn bringup_redraw(shared: &Shared) -> ! {
+    use uimodel::Route::*;
+    for route in [SignIn, Home, Chat, Call, Settings, Skill].into_iter().cycle() {
+        while !shared.to_ui.is_empty() {
+            Timer::after(Duration::from_millis(1)).await;
+        }
+        shared.send_ui(UiMsg::Go(route)).await;
+    }
+    unreachable!()
+}
+
 /// Run the UI forever, with the board's frontend `F`.
 pub async fn ui_task<F: Frontend, D: Display, I: Input>(
     shared: &Shared,
@@ -111,9 +133,8 @@ pub async fn ui_task<F: Frontend, D: Display, I: Input>(
             let t1 = Instant::now();
             display.flush(dirty.rects()).await;
             // the audio engine, the microphone and a call's reader share this core: a frame is
-            // the longest the UI holds it (a large screen's frames, one after another, kept the
-            // engine from its ring past its end)
-            embassy_futures::yield_now().await;
+            // the longest the UI holds it
+            let_others_run().await;
             frames += 1;
             if frames == 1 {
                 shared

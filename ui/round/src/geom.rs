@@ -37,33 +37,35 @@ pub fn at(cx: i32, cy: i32, r: i32, deg: i32) -> (i32, i32) {
     )
 }
 
-/// Integer square root.
-pub fn isqrt(v: i64) -> i64 {
-    if v <= 0 {
+/// Integer square root, rounded down. (In 32 bits: a circle's pixels ask for thousands a frame,
+/// and the chips divide 64 bits in software.)
+pub fn isqrt(v: u32) -> u32 {
+    if v == 0 {
         return 0;
     }
-    // Newton from above
-    let mut x = v;
-    let mut y = (x + 1) / 2;
-    while y < x {
+    // Newton from above: from the power of two over the root
+    let mut x = 1 << (32 - v.leading_zeros()).div_ceil(2);
+    loop {
+        let y = (x + v / x) / 2;
+        if y >= x {
+            return x;
+        }
         x = y;
-        y = (x + v / x) / 2;
     }
-    x
 }
 
 /// Half the width of a circle of radius `r` at `dy` from its centre.
 pub fn chord(r: i32, dy: i32) -> i32 {
-    isqrt(i64::from(r) * i64::from(r) - i64::from(dy) * i64::from(dy)) as i32
+    isqrt((r * r - dy * dy).max(0) as u32) as i32
 }
 
 /// The angle of a point seen from the centre, 0..360 (0° at the top, clockwise), to a degree.
 fn angle(dx: i32, dy: i32) -> i32 {
     // the sine table backwards: the angle whose (sin, cos) points the same way
-    let (x, y) = (dx as i64, -dy as i64);
-    let len = isqrt(x * x + y * y).max(1);
-    let s = (x * 1024 / len) as i32;
-    let c = (y * 1024 / len) as i32;
+    let (x, y) = (dx, -dy);
+    let len = isqrt((x * x + y * y) as u32).max(1) as i32;
+    let s = x * 1024 / len;
+    let c = y * 1024 / len;
     let a = SIN.partition_point(|&v| (v as i32) < s.abs()) as i32;
     match (s >= 0, c >= 0) {
         (true, true) => a,
@@ -96,21 +98,30 @@ pub fn arc(
     let from = from.rem_euclid(360);
     // in 1/16 px: the outer and inner edges
     let (ro, ri) = (r * 16, (r - width) * 16);
+    // the squares of the distances that touch the ring: a root for its pixels only
+    let touching = (ri - 7).max(0).pow(2)..(ro + 8).pow(2);
     for y in clip.y..clip.bottom() {
         let dy = y - cy;
         // the row's span inside the outer circle
         let half = chord(r + 1, dy);
         let (x0, x1) = ((cx - half).max(clip.x), (cx + half + 1).min(clip.right()));
+        // ... and, passed over at once, its middle inside the ring (a pixel less on each side)
+        let inside = touching.start - (dy * 16 + 8).pow(2);
+        let hole = isqrt(inside.max(0) as u32) as i32 / 16 - 1;
         let mut run: Option<(i32, Color)> = None;
         let mut x = x0;
         while x < x1 {
             let dx = x - cx;
             // the distance of the pixel's centre, in 1/16 px
-            let (fx, fy) = (i64::from(dx) * 16 + 8, i64::from(dy) * 16 + 8);
-            let d = isqrt(fx * fx + fy * fy) as i32;
-            let cov_out = (ro + 8 - d).clamp(0, 16);
-            let cov_in = (d - ri + 8).clamp(0, 16);
-            let mut cov = cov_out.min(cov_in);
+            let (fx, fy) = (dx * 16 + 8, dy * 16 + 8);
+            let d2 = fx * fx + fy * fy;
+            let mut cov = 0;
+            if touching.contains(&d2) {
+                let d = isqrt(d2 as u32) as i32;
+                let cov_out = (ro + 8 - d).clamp(0, 16);
+                let cov_in = (d - ri + 8).clamp(0, 16);
+                cov = cov_out.min(cov_in);
+            }
             if cov > 0 && !full {
                 let a = (angle(dx, dy) - from).rem_euclid(360);
                 if a >= sweep {
@@ -131,7 +142,12 @@ pub fn arc(
                 (None, Some(p)) => run = Some((x, p)),
                 (None, None) => {}
             }
-            x += 1;
+            // (a pixel of the middle has just ended the run)
+            x = if (-hole..hole).contains(&dx) {
+                cx + hole
+            } else {
+                x + 1
+            };
         }
         if let Some((sx, rc)) = run {
             c.fill(Rect::new(sx, y, x1 - sx, 1), rc);
@@ -191,6 +207,65 @@ pub fn radial_meter(
 mod tests {
     use super::*;
 
+    /// Every pixel of a frame, filled by [`arc`].
+    struct Paint(alloc::vec::Vec<Color>, i32);
+    impl uikit::canvas::Surface for Paint {
+        fn fill(&mut self, r: Rect, c: Color) {
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    self.0[(y * self.1 + x) as usize] = c;
+                }
+            }
+        }
+        fn run(&mut self, _: i32, _: i32, _: &[Color]) {}
+    }
+
+    #[test]
+    fn an_arc_colours_the_pixels_at_its_radius_wherever_the_clip_cuts_it() {
+        let (n, th) = (130, &uikit::color::DARK);
+        let (col, bg, none) = (Color(0xFFFF), Color(0), Color(0x1234));
+        for (r, width, sweep) in [
+            (60, 3, 360),
+            (60, 3, 60),
+            (40, 12, 200),
+            (9, 9, 360),
+            (5, 8, 360),
+        ] {
+            for clip in [Rect::new(0, 0, n, n), Rect::new(50, 61, 40, 9)] {
+                let mut p = Paint(alloc::vec![none; (n * n) as usize], n);
+                arc(
+                    &mut Canvas::new(&mut p, clip, th),
+                    65,
+                    65,
+                    r,
+                    width,
+                    30,
+                    sweep,
+                    col,
+                    bg,
+                );
+                for (i, &px) in p.0.iter().enumerate() {
+                    let (x, y) = (i as i32 % n, i as i32 / n);
+                    let (fx, fy) = ((x - 65) * 16 + 8, (y - 65) * 16 + 8);
+                    let d = isqrt((fx * fx + fy * fy) as u32) as i32;
+                    let cov = (r * 16 + 8 - d)
+                        .clamp(0, 16)
+                        .min((d - (r - width) * 16 + 8).clamp(0, 16));
+                    let there = clip.contains(x, y)
+                        && cov > 0
+                        && (x - 65).abs() <= chord(r + 1, y - 65)
+                        && (sweep >= 360 || (angle(x - 65, y - 65) - 30).rem_euclid(360) < sweep);
+                    let want = if there {
+                        bg.mix(col, cov as u32 * 2)
+                    } else {
+                        none
+                    };
+                    assert_eq!(px, want, "r {r} width {width} sweep {sweep}: {x} {y}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn sines_and_angles_agree() {
         assert_eq!(sin_cos(0), (0, 1024));
@@ -202,6 +277,12 @@ mod tests {
             let (x, y) = at(0, 0, 400, deg);
             assert!((angle(x, y) - deg).abs() <= 1, "{deg}: {}", angle(x, y));
         }
+        for r in (0..5000).chain([65_534, 65_535]) {
+            let v: u32 = r * r;
+            assert_eq!(isqrt(v), r);
+            assert_eq!(isqrt(v + 2 * r), r);
+        }
+        assert_eq!(isqrt(u32::MAX), 65_535);
         assert_eq!(chord(120, 0), 120);
         assert_eq!(chord(120, 120), 0);
     }
