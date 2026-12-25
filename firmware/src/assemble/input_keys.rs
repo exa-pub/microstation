@@ -43,20 +43,9 @@ use super::{
     lines::Switch,
 };
 
-/// The keys the UI reads, and those of them on SoC pins (a shared image: the most a board has;
-/// a key a board has not is never pressed).
-#[cfg(not(shared))]
-const KEYS: usize = desc::BOARD.keys.count as usize;
-#[cfg(not(shared))]
-const SOC_KEYS: usize = desc::BOARD.keys.soc as usize;
-#[cfg(shared)]
+/// The keys the UI reads: the most a board has, on SoC pins or polled (a key a board has not is
+/// never pressed).
 const KEYS: usize = 3;
-#[cfg(shared)]
-const SOC_KEYS: usize = 3;
-
-/// The most keys read by polling.
-#[allow(dead_code)]
-const POLLED: usize = if cfg!(shared) { KEYS } else { KEYS - SOC_KEYS };
 
 /// How often the keys on an expander, a ladder or the PMIC are read.
 #[cfg(any(
@@ -78,52 +67,23 @@ const STILL_ON_MS: u64 = 1_000;
 /// The LED's blink at a key-down.
 const KEY_BLINK_MS: u32 = 60;
 /// ... and for `Power::nudge` (the wake word was heard).
-#[allow(dead_code)] // (boards with a battery ADC: `power_adc`)
+#[allow(dead_code)] // (boards with a battery on an ADC)
 pub const NUDGE_MS: u32 = 150;
 
 /// A blink of the LED for this many milliseconds (any core).
 static BLINK: Signal<CriticalSectionRawMutex, u32> = Signal::new();
 
 /// Blink the LED for `ms` milliseconds.
-#[allow(dead_code)] // (boards with a battery ADC: `power_adc`)
+#[allow(dead_code)] // (boards with a battery on an ADC)
 pub fn blink(ms: u32) {
     BLINK.signal(ms);
 }
 
-/// The resistor ladder's pad on the ADC, at 11 dB, calibrated to millivolts.
-#[cfg(all(board_keys = "gpio-ladder", not(shared)))]
-pub(super) struct Ladder {
-    adc: esp_hal::analog::adc::Adc<'static, desc::AdcPeriph, esp_hal::Blocking>,
-    pad: esp_hal::analog::adc::AdcPin<
-        desc::LadderPin,
-        desc::AdcPeriph,
-        esp_hal::analog::adc::AdcCalCurve<desc::AdcPeriph>,
-    >,
-}
-
-#[cfg(all(board_keys = "gpio-ladder", not(shared)))]
-impl Ladder {
-    pub(super) fn new(adc: desc::AdcPeriph, pin: desc::LadderPin) -> Self {
-        use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
-        let mut cfg = AdcConfig::new();
-        let pad = cfg.enable_pin_with_cal::<_, AdcCalCurve<desc::AdcPeriph>>(pin, Attenuation::_11dB);
-        Self {
-            adc: Adc::new(adc, cfg),
-            pad,
-        }
-    }
-
-    /// The pad's voltage, mV.
-    fn read_mv(&mut self) -> Option<u16> {
-        nb::block!(self.adc.read_oneshot(&mut self.pad)).ok()
-    }
-}
-
 /// ... of the board's pad, whichever it is.
-#[cfg(all(board_keys = "gpio-ladder", shared))]
+#[cfg(board_keys = "gpio-ladder")]
 pub(super) struct Ladder(super::shared::AdcRead);
 
-#[cfg(all(board_keys = "gpio-ladder", shared))]
+#[cfg(board_keys = "gpio-ladder")]
 impl Ladder {
     pub(super) fn new(pad: u8) -> Option<Self> {
         super::shared::adc_pad(pad).map(Self)
@@ -151,29 +111,17 @@ async fn keypad_read(addr: u8, raw: &mut bool) -> Option<[u8; 5]> {
     Some(cols)
 }
 
-/// A key's pin (a shared image: a board may have fewer).
-#[cfg(not(shared))]
-type KeyPin<'d> = Input<'d>;
-#[cfg(shared)]
+/// A key's pin (a board may have fewer).
 type KeyPin<'d> = Option<Input<'d>>;
 
 /// The pin reads high.
 #[inline(always)]
 fn high(pin: &KeyPin<'_>, #[allow(unused)] pressed_high: bool) -> bool {
-    #[cfg(not(shared))]
-    return pin.is_high();
     // (a key that is not there: released)
-    #[cfg(shared)]
-    return pin.as_ref().map_or(!pressed_high, |p| p.is_high());
+    pin.as_ref().map_or(!pressed_high, |p| p.is_high())
 }
 
 /// The pin's next edge.
-#[cfg(not(shared))]
-#[inline(always)]
-fn edge<'a>(pin: &'a mut KeyPin<'_>) -> impl Future<Output = ()> + 'a {
-    pin.wait_for_any_edge()
-}
-#[cfg(shared)]
 async fn edge(pin: &mut KeyPin<'_>) {
     match pin {
         Some(p) => p.wait_for_any_edge().await,
@@ -181,10 +129,8 @@ async fn edge(pin: &mut KeyPin<'_>) {
     }
 }
 
-/// The encoder's contacts (a shared image: of a board with a knob).
-#[cfg(all(board_knob = "gpio", not(shared)))]
-type Knob = [Input<'static>; 2];
-#[cfg(all(board_knob = "gpio", shared))]
+/// The encoder's contacts (of a board with a knob).
+#[cfg(board_knob = "gpio")]
 type Knob = Option<[Input<'static>; 2]>;
 
 #[cfg(board_knob = "gpio")]
@@ -194,7 +140,6 @@ fn knob_input(p: AnyPin<'static>) -> Input<'static> {
 
 #[cfg(board_knob = "gpio")]
 async fn knob_edge(knob: &mut Knob) {
-    #[cfg(shared)]
     let Some(knob) = knob else {
         return core::future::pending().await;
     };
@@ -203,10 +148,8 @@ async fn knob_edge(knob: &mut Knob) {
 }
 
 pub struct Keys {
-    pins: [KeyPin<'static>; SOC_KEYS],
-    #[cfg(all(board_keys = "gpio-ladder", not(shared)))]
-    ladder: Ladder,
-    #[cfg(all(board_keys = "gpio-ladder", shared))]
+    pins: [KeyPin<'static>; KEYS],
+    #[cfg(board_keys = "gpio-ladder")]
     ladder: Option<Ladder>,
     /// The encoder's contacts A and B.
     #[cfg(board_knob = "gpio")]
@@ -223,32 +166,7 @@ fn key_input(pin: AnyPin<'static>, high: bool) -> Input<'static> {
 }
 
 impl Keys {
-    #[cfg(not(shared))]
-    pub(super) fn new(
-        pins: [AnyPin<'static>; SOC_KEYS],
-        #[cfg(board_knob = "gpio")] knob: [AnyPin<'static>; 2],
-        #[cfg(board_keys = "gpio-ladder")] ladder: Ladder,
-        led: desc::LedLine,
-        latch: desc::LatchLine,
-    ) -> Self {
-        let mut i = 0;
-        let pins = pins.map(|p| {
-            i += 1;
-            key_input(p, board().keys.high[i - 1])
-        });
-        Self {
-            pins,
-            #[cfg(board_keys = "gpio-ladder")]
-            ladder,
-            #[cfg(board_knob = "gpio")]
-            knob: knob.map(knob_input),
-            led,
-            latch,
-        }
-    }
-
     /// The board's keys, from its description.
-    #[cfg(shared)]
     pub(super) fn new(led: desc::LedLine, latch: desc::LatchLine) -> Self {
         let (keys, w) = (&board().keys, &board().wires);
         Self {
@@ -275,9 +193,7 @@ impl Keys {
             power: board().keys.power,
             ..ButtonConfig::DEFAULT
         });
-        #[cfg(all(board_knob = "gpio", not(shared)))]
-        let mut knob = buttons::Encoder::new(self.knob[0].is_high(), self.knob[1].is_high());
-        #[cfg(all(board_knob = "gpio", shared))]
+        #[cfg(board_knob = "gpio")]
         let mut knob = match &self.knob {
             Some([a, b]) => buttons::Encoder::new(a.is_high(), b.is_high()),
             None => buttons::Encoder::new(true, true),
@@ -292,7 +208,7 @@ impl Keys {
             board_keys = "gpio-ladder",
             board_keys = "gpio-keypad"
         ))]
-        let (mut held, mut poll) = ([false; POLLED], 0u64);
+        let (mut held, mut poll) = ([false; KEYS], 0u64);
         #[cfg(board_keys = "gpio-keypad")]
         let mut raw = false;
         // the PMIC's power key: held until this time after a click, the next read
@@ -342,9 +258,6 @@ impl Keys {
                     }
                     #[cfg(board_keys = "gpio-ladder")]
                     Polled::Ladder(windows) => {
-                        #[cfg(not(shared))]
-                        let mv = self.ladder.read_mv();
-                        #[cfg(shared)]
                         let mv = self.ladder.as_mut().and_then(Ladder::read_mv);
                         if let Some(mv) = mv {
                             for (h, (lo, hi)) in held.iter_mut().zip(windows) {
@@ -373,7 +286,7 @@ impl Keys {
                 board_keys = "gpio-keypad"
             )))]
             let pressed = core::array::from_fn(|i| {
-                i < SOC_KEYS && high(&self.pins[i], board().keys.high[i]) == board().keys.high[i]
+                high(&self.pins[i], board().keys.high[i]) == board().keys.high[i]
             });
             #[cfg(any(
                 board_keys = "gpio-expander",
@@ -425,9 +338,6 @@ impl Keys {
             }
             #[cfg(board_knob = "gpio")]
             {
-                #[cfg(not(shared))]
-                let step = knob.update(self.knob[0].is_high(), self.knob[1].is_high());
-                #[cfg(shared)]
                 let step = match &self.knob {
                     Some([a, b]) => knob.update(a.is_high(), b.is_high()),
                     None => 0,

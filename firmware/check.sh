@@ -20,7 +20,7 @@ for image in ${*:-$(cat images.txt)}; do
     for extra in "" ",bringup"; do
         echo "== check: $image${extra:+, bring-up}"
         STATION_IMAGE=$image CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-$soc} cargo check --release \
-            --no-default-features --features "image-$soc$extra" --target "$target"
+            --features "chip-$soc$extra" --target "$target"
     done
 done
 echo "== check: every image builds"

@@ -1,17 +1,15 @@
-//! A shared image: one firmware image for all boards of a chip and one or more UIs. It carries the
-//! descriptions of all of them and finds its board at boot by the id on the flash
-//! (docs/decisions/shared-images.md).
+//! A firmware image: one for all boards of a chip and a UI. It carries the descriptions of all of
+//! them and finds its board at boot by the id on the flash (docs/decisions/shared-images.md).
 use std::fmt::Write as _;
 
 use crate::Board;
 
-/// Which boards share an image: `s3-compact`, the chip and the UI profile; several UIs in one
-/// image with `+` (`s3-compact+round`), all of the chip's with its name alone (`p4`). The name is the
-/// image's id in update packages.
+/// Which boards share an image: `s3-compact`, the chip and the UI profile; all of the chip's with
+/// its name alone (`p4`). The name is the image's id in update packages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     pub soc: &'static str,
-    pub uis: Vec<String>,
+    pub ui: Option<String>,
 }
 
 const SOCS: [(&str, &str); 3] = [("esp32", "esp32"), ("s3", "esp32s3"), ("p4", "esp32p4")];
@@ -22,17 +20,16 @@ const MAX_LINES: usize = 8;
 
 impl Image {
     pub fn parse(name: &str) -> Result<Image, String> {
-        let bad = || format!("image {name:?}: <esp32|s3|p4>[-<ui>[+<ui>]], a ui of {UIS:?}");
-        let (soc, uis) = match name.split_once('-') {
-            Some((soc, uis)) => (soc, uis.split('+').map(String::from).collect()),
-            None => (name, UIS.map(String::from).to_vec()),
+        let bad = || format!("image {name:?}: <esp32|s3|p4>[-<ui>], a ui of {UIS:?}");
+        let (soc, ui) = match name.split_once('-') {
+            Some((soc, ui)) => (soc, Some(ui)),
+            None => (name, None),
         };
         let soc = SOCS.iter().find(|(s, _)| *s == soc).ok_or_else(bad)?.1;
-        let uis: Vec<String> = uis;
-        if uis.iter().any(|u| !UIS.contains(&u.as_str())) {
+        if ui.is_some_and(|u| !UIS.contains(&u)) {
             return Err(bad());
         }
-        Ok(Image { soc, uis })
+        Ok(Image { soc, ui: ui.map(String::from) })
     }
 
     /// The image a board belongs to: the P4's boards share one, elsewhere each UI has its own.
@@ -49,7 +46,7 @@ impl Image {
     pub fn table(&self, flash_mb: u32) -> &'static str {
         match (self.soc, flash_mb) {
             ("esp32p4", _) => "partitions-p4.csv",
-            (_, 8) if self.uis == ["epaper"] => "partitions-8mb.csv",
+            (_, 8) if self.ui.as_deref() == Some("epaper") => "partitions-8mb.csv",
             (_, 8) => "partitions-8mb-v2.csv",
             _ => "partitions.csv",
         }
@@ -59,7 +56,7 @@ impl Image {
     pub fn boards<'a>(&self, all: &'a [(String, Board)]) -> Vec<&'a Board> {
         all.iter()
             .map(|(_, b)| b)
-            .filter(|b| b.chip.soc == self.soc && b.ui_profile().is_ok_and(|u| self.uis.iter().any(|x| x == u)))
+            .filter(|b| b.chip.soc == self.soc && b.ui_profile().is_ok_and(|u| self.ui.as_deref().is_none_or(|x| x == u)))
             .collect()
     }
 }
@@ -85,7 +82,7 @@ pub fn cfgs(boards: &[&Board]) -> Result<Vec<(&'static str, String)>, String> {
     Ok(out)
 }
 
-/// The module the firmware includes (`assemble::desc`) in a shared image.
+/// The module the firmware includes (`assemble::desc`).
 pub fn firmware(boards: &[&Board]) -> Result<String, String> {
     let first = boards.first().ok_or("an image without boards")?;
     let mut o = String::from(
@@ -107,7 +104,7 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
         // (the ESP32's DMA channels belong to a port; the I2S ports are the PDM pair's)
         let screen = b.part[&b.screen.part].bus.as_ref().and_then(|bus| b.bus[bus].port);
         if b.chip.soc == "esp32" && screen != Some(3) {
-            return Err(format!("{}: a shared ESP32 image has its screen on SPI3", b.station.id));
+            return Err(format!("{}: an ESP32 image has its screen on SPI3", b.station.id));
         }
         if b.soc_lines().len() > MAX_LINES {
             return Err(format!("{}: more than {MAX_LINES} lines on SoC pins", b.station.id));
@@ -150,7 +147,7 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
     let _ = writeln!(o, "/// The board (of `BOARDS`) whose stations have no id on the flash, and the flash's bytes where\n/// other boards of the image have another size.\npub const WITHOUT_ID: Option<(usize, Option<usize>)> = {old:?};");
     let _ = writeln!(o, "\n/// The image's boards.\npub static BOARDS: [Desc; {}] = [", boards.len());
     for b in boards {
-        let _ = writeln!(o, "{},", b.desc(true)?);
+        let _ = writeln!(o, "{},", b.desc()?);
     }
     o.push_str("];\n");
     Ok(o)

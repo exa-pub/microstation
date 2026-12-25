@@ -1,4 +1,4 @@
-//! The panels of a shared image behind one: which it is, is asked once a flush.
+//! The panels of the image's boards behind one: which it is, is asked once a flush.
 use core::sync::atomic::AtomicU32;
 
 use station::platform::{Display, Rect};

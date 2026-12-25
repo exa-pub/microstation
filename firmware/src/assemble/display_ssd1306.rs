@@ -19,14 +19,10 @@ use super::{
 };
 use crate::fb::FrameBuf;
 
-#[cfg(not(shared))]
-pub type Panel = Oled;
-
 /// The board's OLED: its address and glass.
 fn oled() -> &'static table::Oled {
     match &board().screen {
         Screen::Oled(o) => o,
-        #[cfg(shared)]
         #[allow(unreachable_patterns)] // (an image of OLEDs only)
         _ => panic!("no OLED"),
     }
@@ -44,19 +40,7 @@ async fn set_up<I: embedded_hal_async::i2c::I2c>(
     }
 }
 
-/// (the Core2's count of SPI transfers whose completion was lost; none here)
-#[cfg(not(shared))]
-pub static LCD_LOST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-/// (the panel transfer counters; an I2C OLED has none)
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_XFERS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_FB_BYTES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
-/// Bytes of the 1-bit picture (a shared image: of the largest).
-#[cfg(not(shared))]
-const BITS: usize = super::W.div_ceil(8) * super::H;
-#[cfg(shared)]
+/// Bytes of the 1-bit picture (of the image's largest).
 const BITS: usize = desc::OLED_BITS;
 
 pub struct Oled {
@@ -195,16 +179,6 @@ impl embedded_graphics_core::draw_target::DrawTarget for Bits {
 /// peripherals (whatever state the async one was in). Never allocates.
 pub fn crash_screen(title: &str, text: &str) {
     use esp_hal::i2c::master::{Config, I2c};
-    #[cfg(not(shared))]
-    let i2c = {
-        let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
-        let Ok(i2c) = I2c::new(desc::periph!(p, screen), Config::default()) else {
-            return;
-        };
-        i2c.with_sda(desc::pin!(p, screen_sda))
-            .with_scl(desc::pin!(p, screen_scl))
-    };
-    #[cfg(shared)]
     let i2c = {
         #[allow(irrefutable_let_patterns)] // (an image of OLEDs only)
         let table::ScreenWires::I2c { bus, .. } = *desc::screen_wires() else {

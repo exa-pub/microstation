@@ -13,7 +13,7 @@ const HOLD_MS: u32 = 8000;
 /// addresses fault, and a fault in the panic handler is a silent reset loop.
 #[cfg(feature = "chip-esp32")]
 const RWDT: [usize; 4] = [0x3FF4_808C, 0x3FF4_8090, 0x3FF4_80A0, 0x3FF4_80A4];
-#[cfg(feature = "soc-esp32s3")]
+#[cfg(feature = "chip-esp32s3")]
 const RWDT: [usize; 4] = [0x6000_8098, 0x6000_809C, 0x6000_80AC, 0x6000_80B0];
 #[cfg(feature = "chip-esp32p4")]
 const RWDT: [usize; 4] = [0x5011_6000, 0x5011_6004, 0x5011_6014, 0x5011_6018];

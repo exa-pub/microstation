@@ -44,8 +44,8 @@
 
 ## esp-println 0.18.0
 
-On the ESP32-S3 `auto` prints to the port the firmware names at start-up instead of guessing: a
-shared image has boards with the log on USB and on UART0 ([shared-images.md](shared-images.md)).
+On the ESP32-S3 `auto` prints to the port the firmware names at start-up instead of guessing: an
+image has boards with the log on USB and on UART0 ([shared-images.md](shared-images.md)).
 
 ## mbedtls-rs 0.4.0
 

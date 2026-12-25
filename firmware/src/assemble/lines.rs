@@ -168,17 +168,8 @@ pub trait Switch {
     async fn set(&mut self, on: bool);
 }
 
-/// The board has no such line.
-#[cfg(not(shared))]
-pub struct NoLine;
-
-#[cfg(not(shared))]
-impl Switch for NoLine {
-    async fn set(&mut self, _on: bool) {}
-}
-
 /// A GPIO of the SoC, and whether "on" is high.
-#[allow(dead_code)] // (a board whose lines are all on parts, a shared image)
+#[allow(dead_code)] // (`shared::AnyLine` has its own)
 pub struct SocLine(pub Output<'static>, pub bool);
 
 impl Switch for SocLine {

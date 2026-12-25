@@ -105,9 +105,6 @@ fn sound() -> &'static Audio {
 /// The I2S and codec rate, fixed.
 pub const I2S_RATE: u32 = desc::CODEC_RATE;
 /// What the microphone delivers (the echo canceller's rate).
-#[cfg(not(shared))]
-pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
-#[cfg(shared)]
 pub const MIC_RATE: u32 = desc::MIC_RATE;
 /// Frames in a DMA descriptor of either ring: 10.7 ms.
 const FRAMES: usize = 256;
@@ -143,9 +140,6 @@ fn tx_bps() -> usize {
     tx_bps_of(sound().mic_port)
 }
 /// The largest frame of the image's boards.
-#[cfg(not(shared))]
-const FRAME_MAX: usize = frame_of(&desc::BOARD.audio.mic);
-#[cfg(shared)]
 const FRAME_MAX: usize = 4;
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
 /// front of it. Read when the codec is set up (the bring-up console can change it).
@@ -169,10 +163,7 @@ pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(LEVELS.3);
 const fn levels(a: &Audio) -> (u8, u8, u8, u8) {
     (a.dac_att_half_db, a.mic_pga_db, a.mic_db, a.mic_loud_db)
 }
-#[cfg(not(shared))]
-const LEVELS: (u8, u8, u8, u8) = levels(&desc::BOARD.audio);
 /// (set by `init`)
-#[cfg(shared)]
 const LEVELS: (u8, u8, u8, u8) = (0, 0, 0, 0);
 /// The open microphone stream is for a loud source.
 static MIC_LOUD: AtomicBool = AtomicBool::new(false);
@@ -321,11 +312,8 @@ pub struct Parts {
     pub bclk: AnyPin<'static>,
     pub ws: AnyPin<'static>,
     pub dout: AnyPin<'static>,
-    #[cfg(not(all(board_mic_port = "own", not(shared))))]
     pub din: Option<AnyPin<'static>>,
-    #[cfg(all(board_mic_port = "own", not(shared)))]
-    pub mic: MicPort,
-    #[cfg(all(board_mic_port = "own", shared))]
+    #[cfg(board_mic_port = "own")]
     pub mic: Option<MicPort>,
     /// The codec's and the amplifier's supply, the amplifier's enable.
     pub supply: desc::AudioSupplyLine,
@@ -368,7 +356,6 @@ pub fn spawn_app_core(spawner: embassy_executor::Spawner, parts: AppCore) {
 /// Build the I2S (PRO core, at start-up); the engine runs on the APP core. One lock for both
 /// directions.
 pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Speaker, AppCore) {
-    #[cfg(shared)]
     {
         let (dac, pga, db, loud) = levels(sound());
         DAC_ATT_HALF_DB.store(dac, Relaxed);
@@ -428,23 +415,11 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
         .build();
     #[cfg(not(board_mic_port = "own"))]
     let rx = i2s.i2s_rx.with_din(p.din.unwrap()).build();
-    #[cfg(all(board_mic_port = "own", not(shared)))]
-    let rx = mic_rx(p.mic, unit.with_channels(rx_ch));
-    #[cfg(all(board_mic_port = "own", shared))]
+    #[cfg(board_mic_port = "own")]
     let rx = match p.mic {
         Some(mic) => mic_rx(mic, unit.with_channels(rx_ch)),
         None => i2s.i2s_rx.with_din(p.din.unwrap()).build(),
     };
-    #[cfg(not(shared))]
-    let (tbuf, rbuf) = {
-        const TX: usize = FRAMES * tx_bps_of(desc::BOARD.audio.mic_port);
-        const RX: usize = FRAMES * FRAME_MAX;
-        (
-            esp_hal::dma_tx_stream_buffer!(DESCS * TX, TX),
-            esp_hal::dma_rx_stream_buffer!(DESCS * RX, RX),
-        )
-    };
-    #[cfg(shared)]
     let (tbuf, rbuf) = {
         let rx = FRAMES * frame();
         let (td, tb) = crate::mem::dma_buffer(tx_ring(), tx_ring() / DESCS);
@@ -475,10 +450,7 @@ fn mic_rx(m: MicPort, #[allow(unused)] unit: TdmUnitConfig) -> I2sRx<'static, As
         // (always I2S0, the port with the PDM filter: esp-hal wants it by its type)
         #[cfg(board_mic = "pdm")]
         Hears::Pdm => I2s::new_pdm(
-            #[cfg(not(shared))]
-            m.i2s,
             // SAFETY: `m.i2s` is this port, and is not used
-            #[cfg(shared)]
             unsafe {
                 esp_hal::peripherals::I2S0::steal()
             },

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The board's id on the flash, by which a shared image finds its board
+"""The board's id on the flash, by which an image finds its board
 (crates/fwupdate/src/board.rs, docs/decisions/shared-images.md).
 
     python3 tools/boarddesc/board_id.py ID IMAGE    # into a merged image, in place

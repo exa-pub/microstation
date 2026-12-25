@@ -1,4 +1,4 @@
-//! The screens of a shared image with boards of two UI profiles (the ESP32-P4's: rectangular and
+//! The screens of an image with boards of two UI profiles (the ESP32-P4's: rectangular and
 //! round touch screens): the board's, asked once per event and frame.
 use core::convert::Infallible;
 

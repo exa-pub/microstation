@@ -1,4 +1,4 @@
-//! A shared image that finds no board to be (no id on the flash, one it does not know, a chip that
+//! An image that finds no board to be (no id on the flash, one it does not know, a chip that
 //! is not that board's): it drives no pin, says so on the console and waits for the installer,
 //! which resets the chip. As an update on trial it goes back to the previous image at once.
 use esp_println::println;

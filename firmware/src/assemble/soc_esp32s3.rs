@@ -20,17 +20,14 @@ pub fn image_page() -> u32 {
 }
 
 /// The debug console's receiver.
-#[cfg(shared)]
 pub enum ConsoleRx {
     Usb(esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>),
     #[cfg(board_console = "uart")]
     Uart(esp_hal::uart::UartRx<'static, esp_hal::Async>),
 }
-#[cfg(shared)]
 impl embedded_io_async::ErrorType for ConsoleRx {
     type Error = embedded_io_async::ErrorKind;
 }
-#[cfg(shared)]
 impl embedded_io_async::Read for ConsoleRx {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
         use embedded_io_async::Error;
@@ -43,43 +40,13 @@ impl embedded_io_async::Read for ConsoleRx {
         }
     }
 }
-#[cfg(all(board_console = "usb-serial-jtag", not(shared)))]
-pub type ConsoleRx = esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>;
-#[cfg(all(board_console = "uart", not(shared)))]
-pub type ConsoleRx = esp_hal::uart::UartRx<'static, esp_hal::Async>;
 
-/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. An LCD's DMA
-/// buffer (8 KiB, `display_dcs`, `display_qspi`) comes out of the heap's share, not the main
-/// stack's; an RGB stream's bounce buffers are allocated from it (`display_rgb`).
-#[cfg(all(
-    not(shared),
-    not(any(
-        board_display = "dcs-spi",
-        board_display = "dcs-qspi",
-        board_display = "dcs-i80"
-    ))
-))]
-const HEAP_STATIC: usize = 112 * 1024;
-#[cfg(all(
-    not(shared),
-    any(
-        board_display = "dcs-spi",
-        board_display = "dcs-qspi",
-        board_display = "dcs-i80"
-    )
-))]
-const HEAP_STATIC: usize = 104 * 1024;
-/// A shared image takes these buffers, and the audio rings' 24 KiB, out of the heap: a board
-/// has as much left as in an image of its own. (With the microphone on the
-/// speaker's port the rings are 32 KiB: that board has 8 KiB less heap.)
-#[cfg(shared)]
+/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. It holds the panel's DMA
+/// buffers and the audio rings: 24 KiB, 32 KiB with the microphone on the speaker's port.
 const HEAP_STATIC: usize = (112 + 24) * 1024;
 /// What a bring-up image leaves of it to the main stack, where the microphone on the speaker's
 /// port makes the audio rings' slots 32 bits: with the bench's own statics a call would not fit.
-const HEAP_BENCH: usize = if cfg!(all(
-    feature = "bringup",
-    any(board_mic_port = "speaker", shared)
-)) {
+const HEAP_BENCH: usize = if cfg!(feature = "bringup") {
     8 * 1024
 } else {
     0
@@ -98,7 +65,6 @@ pub fn early_init() {}
 /// (Nothing to wait for where the log is on a UART.)
 #[cfg(board_console = "usb-serial-jtag")]
 pub(super) fn before_heaps() {
-    #[cfg(shared)]
     if super::uart_console() {
         return;
     }
@@ -134,9 +100,6 @@ pub(super) fn spi_from_fifo() {
 pub(super) fn heaps(psram: PSRAM<'static>) -> usize {
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_RECLAIMED);
     esp_alloc::heap_allocator!(size: HEAP_STATIC - HEAP_BENCH);
-    #[cfg(not(shared))]
-    let octal = super::desc::PSRAM_OCTAL;
-    #[cfg(shared)]
     let octal = super::desc::board().wires.psram_octal;
     let psram = Psram::new(
         psram,

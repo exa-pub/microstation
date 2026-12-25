@@ -1,5 +1,5 @@
 //! Chip facts: code that is about the chip, not the board (`chip-esp32` / `chip-esp32s3`,
-//! implied by the board feature). Elsewhere: the linker script (`build.rs`: `iram.x` on the
+//! picked by build.sh). Elsewhere: the linker script (`build.rs`: `iram.x` on the
 //! ESP32), the panic handler's watchdog registers (`panic.rs`), the HAL crates' chip and the
 //! console's output (`Cargo.toml`), the radio's receive path (`blob-rx` on the S3).
 //!

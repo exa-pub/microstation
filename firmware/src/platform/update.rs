@@ -96,7 +96,6 @@ impl Boot {
 
     /// This image does not hold the board: if it is on trial, the next reset starts the previous one
     /// (false: it is not on trial).
-    #[cfg(shared)]
     pub fn reject(&self) -> bool {
         // SAFETY: as in `boot_check`
         let mut flash = SafeFlash::new(unsafe { esp_hal::peripherals::FLASH::steal() });
@@ -121,7 +120,7 @@ impl Boot {
             layout: self.layout,
             slot: self.slot,
             report: self.report,
-            image: image(),
+            image: env!("STATION_IMAGE"),
             board: assemble::caps().id,
             chip_id: assemble::CHIP_ID,
             version: FW_VERSION,
@@ -129,16 +128,6 @@ impl Boot {
             device_id,
         }
     }
-}
-
-/// The name of this image, for the log.
-#[cfg(shared)]
-fn image() -> &'static str {
-    env!("STATION_IMAGE")
-}
-#[cfg(not(shared))]
-fn image() -> &'static str {
-    assemble::caps().id
 }
 
 fn seconds(text: &str) -> Option<u32> {

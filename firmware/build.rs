@@ -1,7 +1,4 @@
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-};
+use std::{env, fs, path::PathBuf};
 
 fn main() {
     // ---- when this image was built (the lower bound of every clock source; a fixed value can
@@ -97,32 +94,29 @@ fn main() {
     )
     .unwrap();
 
-    // ---- the board: its descriptor as constants and cfg flags (src/assemble). The board is
-    // the one cargo feature `board-<id>`; a shared image is `image-<soc>` and $STATION_IMAGE.
-    let ids: Vec<String> = env::vars()
-        .filter_map(|(k, _)| k.strip_prefix("CARGO_FEATURE_BOARD_").map(|id| id.to_lowercase().replace('_', "-")))
-        .collect();
-    let image = env::vars().find_map(|(k, _)| k.strip_prefix("CARGO_FEATURE_IMAGE_").map(str::to_lowercase));
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
-    println!("cargo::rustc-check-cfg=cfg(shared)");
+    // ---- the image ($STATION_IMAGE, `s3-compact`): the descriptors of its boards as a table and
+    // cfg flags (src/assemble)
+    println!("cargo:rerun-if-env-changed=STATION_IMAGE");
+    let name = env::var("STATION_IMAGE").unwrap_or_default();
+    let image = boarddesc::image::Image::parse(&name)
+        .unwrap_or_else(|e| panic!("STATION_IMAGE: {e} (./build.sh BOARD sets it)"));
+    println!("cargo:rustc-env=STATION_IMAGE={name}");
+    assert!(
+        env::var(format!("CARGO_FEATURE_CHIP_{}", image.soc.to_uppercase())).is_ok(),
+        "image {name} needs the feature chip-{}",
+        image.soc
+    );
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../boards");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let all = boarddesc::all(&dir).unwrap_or_else(|e| panic!("{e}"));
+    let boards = image.boards(&all);
+    let code = boarddesc::image::firmware(&boards).unwrap_or_else(|e| panic!("{name}: {e}"));
+    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("boards.rs"), code).unwrap();
     for (name, values) in boarddesc::CFG_VALUES {
         let values: Vec<String> = values.iter().map(|v| format!("{v:?}")).collect();
         println!("cargo::rustc-check-cfg=cfg({name}, values({}))", values.join(", "));
     }
-    let (code, cfgs) = match (ids.as_slice(), &image) {
-        ([id], None) => one_board(&root, id),
-        ([], Some(soc)) => shared_image(&root, soc),
-        _ => panic!("select one board feature (board-<id>) or one shared image's (image-<soc>), not {ids:?} {image:?}"),
-    };
-    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("board.rs"), code).unwrap();
-    // STATION_UI: another UI profile on this board's hardware (check.sh builds every profile)
-    println!("cargo:rerun-if-env-changed=STATION_UI");
-    let ui = env::var("STATION_UI").ok().filter(|v| !v.is_empty());
-    for (name, value) in cfgs {
-        let value = match (&ui, name) {
-            (Some(ui), "ui_profile") => ui.clone(),
-            _ => value,
-        };
+    for (name, value) in boarddesc::image::cfgs(&boards).unwrap() {
         println!("cargo::rustc-cfg={name}={value:?}");
     }
 
@@ -158,52 +152,9 @@ fn main() {
     // Nothing reads those flags: the section holds no bytes, the image espflash makes from the
     // sections has no permissions, and the bootloader maps code through the MMU read-only. Only
     // this warning is turned off, and only for the S3 (the ESP32's script has no such section).
-    if env::var("CARGO_FEATURE_SOC_ESP32S3").is_ok() {
+    if env::var("CARGO_FEATURE_CHIP_ESP32S3").is_ok() {
         println!("cargo:rustc-link-arg=-Wl,--no-warn-rwx-segments");
     }
     // must be the last linker script
     println!("cargo:rustc-link-arg=-T{script}");
-}
-
-/// The generated module and the cfg flags of an image for one board.
-fn one_board(root: &Path, id: &str) -> (String, Vec<(&'static str, String)>) {
-    let dir = root.join("boards").join(id);
-    let toml = dir.join("board.toml");
-    println!("cargo:rerun-if-changed={}", toml.display());
-    let board = boarddesc::Board::load(&toml).unwrap_or_else(|e| panic!("{e}"));
-    // (the S3's chip feature also picks the log's port: `chip-esp32s3-uart` for a UART console)
-    let uart_s3 = board.chip.soc == "esp32s3" && board.console.uart.is_some();
-    let chip = format!("{}{}", board.chip.soc, if uart_s3 { "-uart" } else { "" });
-    assert!(
-        env::var(format!("CARGO_FEATURE_CHIP_{}", chip.to_uppercase().replace('-', "_"))).is_ok(),
-        "{}: chip.soc {} with its console is not the chip feature board-{id} selects (chip-{chip})",
-        toml.display(),
-        board.chip.soc
-    );
-    let mut code = board.firmware().unwrap_or_else(|e| panic!("{}: {e}", toml.display()));
-    let quirks = dir.join("quirks.rs");
-    println!("cargo:rerun-if-changed={}", quirks.display());
-    if quirks.is_file() {
-        code.push_str(&format!(
-            "\n/// What the descriptor cannot say: boards/{id}/quirks.rs.\n#[path = {:?}]\npub mod quirks;\n",
-            quirks.canonicalize().unwrap()
-        ));
-    }
-    (code, board.cfgs().unwrap())
-}
-
-/// ... of a shared image: $STATION_IMAGE (`s3-compact`) says which boards it is for.
-fn shared_image(root: &Path, soc: &str) -> (String, Vec<(&'static str, String)>) {
-    println!("cargo:rerun-if-env-changed=STATION_IMAGE");
-    let name = env::var("STATION_IMAGE").unwrap_or_default();
-    let image = boarddesc::image::Image::parse(&name).unwrap_or_else(|e| panic!("STATION_IMAGE: {e}"));
-    assert_eq!(image.soc, soc, "STATION_IMAGE {name:?} is not for the feature image-{soc}");
-    let dir = root.join("boards");
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let all = boarddesc::all(&dir).unwrap_or_else(|e| panic!("{e}"));
-    let boards = image.boards(&all);
-    println!("cargo::rustc-cfg=shared");
-    println!("cargo:rustc-env=STATION_IMAGE={name}");
-    let code = boarddesc::image::firmware(&boards).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (code, boarddesc::image::cfgs(&boards).unwrap())
 }

@@ -12,8 +12,6 @@
 //! The stream starts when the APP core takes the framebuffer ([`Lcd::renew_frame`]): its
 //! interrupts (the VDMA's block-done, which re-arms the descriptor ring) run there, beside the
 //! UI. Until then the panel is set up and waits for video.
-#[cfg(not(shared))]
-use core::sync::atomic::AtomicU32;
 use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
 use esp_hal::mipi_dsi::{
@@ -32,7 +30,7 @@ use super::{
     w,
 };
 
-#[allow(dead_code)] // (a shared image: `display_any`'s)
+#[allow(dead_code)] // (`display_any`'s)
 pub type Panel = Lcd;
 
 /// The DSI host and its DMA.
@@ -52,16 +50,8 @@ fn dsi() -> &'static Dsi {
 /// The framebuffer the stream reads (null: not started yet).
 static FB: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
 
-/// Bring-up: frames streamed are the host's; flushes write back rows.
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
-#[cfg(all(feature = "bringup", shared))]
+#[cfg(feature = "bringup")]
 use super::display::{LCD_FB_BYTES, LCD_XFERS};
-/// Frames the stream lost (none known: the host has no underrun count read here).
-#[cfg(not(shared))]
-pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
 
 /// The DSI host's command mode as `dsi_panel`'s link.
 struct Dbi<'a, 'd>(esp_hal::mipi_dsi::dbi::DsiDbi<'a, 'd>);
