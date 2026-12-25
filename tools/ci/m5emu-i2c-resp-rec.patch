@@ -1,16 +1,67 @@
 diff --git a/crates/core/esp-periph/src/i2c.rs b/crates/core/esp-periph/src/i2c.rs
-index e50d5fa..a72cc60 100644
+index e50d5fa..5487812 100644
 --- a/crates/core/esp-periph/src/i2c.rs
 +++ b/crates/core/esp-periph/src/i2c.rs
-@@ -112,7 +112,10 @@ impl I2c {
+@@ -35,7 +35,10 @@ pub struct I2c {
+     cur: Option<usize>,
+     pins: Option<(u8, u8)>,
+     expect_addr: bool,
+-    nack: bool,
++    /// the last command list met a NACK (the classic ESP32's SR.ACK_REC, the bit as received)
++    pub nack: bool,
++    /// ... or was acknowledged (the later chips' SR.RESP_REC); neither after a reset
++    acked: bool,
+     pub log: bool,
+     pub transactions: u64,
+     /// Bus time (`with_bus_time`): the source clock of SCL in Hz, or 0 for a controller whose
+@@ -54,7 +57,7 @@ const TIME_BASE_HZ: u64 = 16_000_000;
+ 
+ impl I2c {
+     pub fn new() -> Self {
+-        I2c { regs: RegRam::new(), tx: VecDeque::new(), rx: VecDeque::new(), int_raw: 0, int_ena: 0, cmd: [0; 8], devices: Vec::new(), cur: None, pins: None, expect_addr: false, nack: false,
++        I2c { regs: RegRam::new(), tx: VecDeque::new(), rx: VecDeque::new(), int_raw: 0, int_ena: 0, cmd: [0; 8], devices: Vec::new(), cur: None, pins: None, expect_addr: false, nack: false, acked: false,
+               log: false, transactions: 0, sclk_hz: 0, periods: 0, busy: None }
+     }
+     /// A controller whose command list takes the time it takes on the wire: its SCL clock is
+@@ -112,7 +115,9 @@ impl I2c {
  
      pub fn read(&mut self, off: u32) -> u32 {
          match off {
 -            0x08 => (self.nack as u32) | (self.busy.is_some() as u32) << 4 | ((self.rx.len() as u32 & 0x3f) << 8) | ((self.tx.len() as u32 & 0x3f) << 18),   // SR: resp_rec, bus_busy, rxfifo_cnt, txfifo_cnt
-+            // (MicroStation local patch: esp-hal on the S3 takes RESP_REC = 0 after a completed
-+            // transaction for a NACK of a data byte (`check_errors`), and works on the silicon:
-+            // there it reads 1 after an acknowledged transfer. Proposed upstream.)
-+            0x08 => (!self.nack as u32) | (self.busy.is_some() as u32) << 4 | ((self.rx.len() as u32 & 0x3f) << 8) | ((self.tx.len() as u32 & 0x3f) << 18),   // SR: resp_rec, bus_busy, rxfifo_cnt, txfifo_cnt
++            // RESP_REC reads 1 after an acknowledged transfer: esp-hal on the S3 takes 0 after a
++            // completed one for a NACK of a data byte (`check_errors`), and works on the silicon
++            0x08 => (self.acked as u32) | (self.busy.is_some() as u32) << 4 | ((self.rx.len() as u32 & 0x3f) << 8) | ((self.tx.len() as u32 & 0x3f) << 18),   // SR: resp_rec, bus_busy, rxfifo_cnt, txfifo_cnt
              0x14 => ((self.rx.len() as u32 & 0x1f) << 5) | ((self.tx.len() as u32 & 0x1f) << 15),                        // FIFO_ST: waddr = count, raddr = 0
              0x1c => self.rx.pop_front().unwrap_or(0) as u32,
              0x20 => self.int_raw,
+@@ -152,7 +157,7 @@ impl I2c {
+     }
+ 
+     fn run(&mut self) {
+-        self.nack = false;
++        (self.nack, self.acked) = (false, true);
+         self.transactions += 1;
+         for i in 0..8 {
+             let c = self.cmd[i];
+@@ -183,7 +188,7 @@ impl I2c {
+                             // `ack_check_en`, p. 994; 27.7 interrupts, p. 1015). IDF's i2c_master
+                             // relies on that second interrupt to finish a read transaction a NACK
+                             // cut short (`i2c_isr_receive_handler`, which clears `contains_read`).
+-                            self.nack = true; self.int_raw |= INT_NACK | INT_TRANS_COMPLETE; self.cmd[i] |= 1 << 31;
++                            (self.nack, self.acked) = (true, false); self.int_raw |= INT_NACK | INT_TRANS_COMPLETE; self.cmd[i] |= 1 << 31;
+                             self.periods += 1;
+                             if let Some(k) = self.cur.take() { self.devices[k].1.stop(); }
+                             return;
+diff --git a/crates/soc/esp32/src/i2c.rs b/crates/soc/esp32/src/i2c.rs
+index a3fcc2f..44a9201 100644
+--- a/crates/soc/esp32/src/i2c.rs
++++ b/crates/soc/esp32/src/i2c.rs
+@@ -95,7 +95,7 @@ impl std::ops::DerefMut for I2c32 { fn deref_mut(&mut self) -> &mut I2c { &mut s
+ impl Device for I2c32 {
+     fn read(&mut self, off: u32) -> u32 {
+         match off {
+-            SR => self.c.read(off) | if self.detached { SR_BUS_BUSY } else { 0 },
++            SR => self.c.read(off) & !1 | self.c.nack as u32 | if self.detached { SR_BUS_BUSY } else { 0 },
+             _ if is_command(off) => with_opcode(self.c.read(off), to_classic),
+             _ => self.c.read(off),
+         }
