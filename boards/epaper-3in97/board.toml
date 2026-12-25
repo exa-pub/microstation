@@ -42,6 +42,9 @@ input = [
 [wiring.lines]
 powered = "pmic.on"
 speaker = 39
+amp_ctrl_supply = "pmic.aldo1"
+audio_supply = "pmic.aldo2"
+epd_supply = "pmic.aldo3"
 
 [[wiring.part]]
 id = "pmic"
@@ -114,6 +117,14 @@ up = [
   { part = "pmic", reg = 0x30, clear = 0x00, set = 0x01 },     # ADC: battery voltage
   { part = "pmic", reg = 0x18, clear = 0x00, set = 0x08 },     # fuel gauge
   { part = "pmic", reg = 0x68, clear = 0x00, set = 0x01 },     # battery detection
+  # The rails by Waveshare's schematic, at xiaozhi's 3.3 V; not tried on hardware. The chip's
+  # other LDOs are not connected.
+  { part = "pmic", reg = 0x92, write = 28 },                   # ALDO1 = 3.3 V
+  { part = "pmic", reg = 0x93, write = 28 },                   # ALDO2 = 3.3 V
+  { part = "pmic", reg = 0x94, write = 28 },                   # ALDO3 = 3.3 V
+  { line = "amp_ctrl_supply", on = true },                     # only the amplifier's CTRL, by a resistor not fitted
+  { line = "audio_supply", on = true },                        # the ES8311's AVDD and the microphone
+  { line = "epd_supply", on = true },                          # the transistor that switches the panel's 3.3 V
   { line = "speaker", on = false },
 ]
 
