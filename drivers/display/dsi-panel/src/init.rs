@@ -27,6 +27,20 @@ pub const EK79007: &[Cmd] = &[
     w(0x11, &[], 120),
 ];
 
+/// [`EK79007`] on the ESP32-P4X-Function-EV-Board, whose glass is mounted half a turn: esp-bsp
+/// 850ee485 mirrors both axes, which `esp_lcd_ek79007.c` sends as 36h = 03h (SHLR, UPDN).
+pub const EK79007_FUNCTION_EV: &[Cmd] = &[
+    c(0x80, &[0x8B]),
+    c(0x81, &[0x78]),
+    c(0x82, &[0x84]),
+    c(0x83, &[0x88]),
+    c(0x84, &[0xA8]),
+    c(0x85, &[0xE3]),
+    c(0x86, &[0x88]),
+    w(0x11, &[], 120),
+    c(0x36, &[0x03]),
+];
+
 /// Ilitek ILI9881C, 720 x 1280, M5Stack Tab5: esp-bsp 850ee48
 /// `bsp/m5stack_tab5/priv_include/disp_init_data.h` `disp_init_data_ili9881c`.
 pub const ILI9881C_TAB5: &[Cmd] = &[

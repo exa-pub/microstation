@@ -248,7 +248,7 @@ fn a_dsi_panel_is_data_and_the_p4_its_dma() {
         "wifi: WifiWires { clk: 18, cmd: 19, data: [14, 15, 16, 17], enable: 54 }",
         "controller: dsi_panel::Controller::Ek79007, lanes: 2, lane_mbps: 1000",
         "timing: dsi_panel::timing::EK79007_1024X600",
-        "TABLE: &[dsi_panel::Cmd] = dsi_panel::init::EK79007;",
+        "TABLE: &[dsi_panel::Cmd] = dsi_panel::init::EK79007_FUNCTION_EV;",
         "Screen::Dsi(Dsi { panel: &PANEL, setup: &SETUP, turned: false })",
     ] {
         assert!(fw.contains(want), "p4: {want}");
