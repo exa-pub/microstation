@@ -3,15 +3,14 @@
 //
 //   GET /api/releases        the releases with their images: `releases.json` of the rolling
 //                            release `rc`, which the CI writes (tools/ci/publish.py index)
-//   GET /fw/<tag>/<asset>    one release asset, streamed: only checksums.txt and the boards'
-//                            full images of that tag (releases.js allowedAsset); nothing else
+//   GET /fw/<tag>/<asset>    one release asset, streamed: only checksums.txt and what an install
+//                            writes, of that tag (releases.js allowedAsset); nothing else
 import { CHECKSUMS, REPO, TAG_RE, allowedAsset } from '../public/js/releases.js';
 
 const DOWNLOAD = `https://github.com/${REPO}/releases/download`;
 const RELEASES_TTL = 300; // s: a new release shows within five minutes
 const LAST_GOOD_TTL = 7 * 86400; // s: served when GitHub fails
-const IMAGE_TTL = 3600; // s: the images of a version tag do not change
-const CHECKSUMS_TTL = 60; // s: a candidate's list grows when it gets more boards
+const FILE_TTL = 3600; // s: the files of a version tag do not change
 const UA = 'microstation-flash';
 
 export default {
@@ -87,7 +86,7 @@ async function asset(url, ctx) {
   const checksums = upstreamUrl.endsWith(CHECKSUMS);
   const headers = {
     'content-type': checksums ? 'text/plain; charset=utf-8' : 'application/octet-stream',
-    'cache-control': `public, max-age=${checksums ? CHECKSUMS_TTL : IMAGE_TTL}`,
+    'cache-control': `public, max-age=${FILE_TTL}`,
     'x-content-type-options': 'nosniff',
   };
   const length = upstream.headers.get('content-length');

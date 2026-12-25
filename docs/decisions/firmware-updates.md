@@ -7,17 +7,34 @@ Status: accepted, 2026-12.
 Stations fetch updates from the project's GitHub Releases, with no host of our own:
 
 ```
-https://github.com/exa-pub/microstation/releases/latest/download/manifest-<board>.json
+https://github.com/exa-pub/microstation/releases/latest/download/manifest.json
 ```
 
 With "Release candidates" on, `download/rc` replaces `latest/download`
-([channels](release-channels.md)).
+([channels](release-channels.md)). The manifest lists its release's images, each with its boards,
+by the versioned URL (`.../releases/download/vX.Y.Z/<image>-X.Y.Z.gbfw`): a download begun before a
+newer release still finds its file. The owner's choice: nothing to run beside the releases.
 
-`<board>` is the board's id (`BoardCaps.id`): `core2-v13` or `epaper-1in54-v2`. Each release has one manifest per board
-(`firmware/release.sh`), listing that release alone by its versioned URL
-(`.../releases/download/vX.Y.Z/<board>-X.Y.Z.gbfw`): a download begun before a newer release
-still finds its file. The owner's choice: nothing to run beside the releases. While the
-repository is private the URL answers 404 and stations find nothing.
+## By the board, not the image
+
+- **A station looks for its board's id** and takes the package listed for it. A board's id never
+  changes; which boards share an [image](shared-images.md), and what it is called, may change with any
+  release. The running image plays no part, so a station of any age finds its firmware after any
+  regrouping, without a word about the old images.
+- **A board on no list is offered nothing.**
+- **One file for all boards** (about 6 kB), so a release cannot disagree with itself. The station
+  reads it piece by piece: its length is not bounded by memory.
+- **It can grow, but not change:** stations ignore keys they do not know, releases for other
+  boards whatever their shape, and those for their own beside one they understand. A higher `format` stops every station in the field: what they could
+  not read gets another file name beside this one.
+- **What still protects a station** from an image without its board: the manifest's word, the
+  package's own list of boards, the chip, size and SHA-256; then the image itself, which looks for
+  the board before it drives a pin, goes back at once, and is not tried again.
+- **A package from a file** (`fwupdate FILE`) has no manifest: it must list the board, or be of
+  the board's own image, as those before v0.6.0 are.
+- **Stations before v0.6.0** read `manifest-<board>.json` and take only a package under their
+  board's id. Every release has both for the Core2 v1.3 and the ePaper-1.54 V2. The other boards'
+  are gone: the installer moves them to the shared images.
 
 ## Redirects
 

@@ -2,6 +2,11 @@
 // descriptor, read from a few hundred bytes. Also the checks of a downloaded image.
 
 export const PARTITION_TABLE = 0x8000;
+// (the same in every partition table of MicroStation: firmware/partitions*.csv)
+const BOARD_AT = 0x12000; // the board's id, by which a shared image finds its board
+export const APP_AT = 0x20000; // ota_0
+const PACKAGE_HEADER = 128; // an update package's; then its trailer, then the application
+const BOOT_BYTES = 0x9000; // the bootloader and the partition table
 const APP_DESC_MAGIC = 0xabcd5432;
 const IMAGE_MAGIC = 0xe9;
 
@@ -83,6 +88,32 @@ export function bootLayout(parts) {
   if (ota0 && ota1 && otadata) return { slots: [ota0, ota1], otadata: otadata.offset };
   if (ota0) return { slots: [ota0], otadata: null };
   return null;
+}
+
+/** The board's id as the firmware reads it (crates/fwupdate/src/board.rs). */
+export function boardRecord(id) {
+  const out = new Uint8Array(28);
+  out.set(new TextEncoder().encode('MSBOARD1' + id));
+  new DataView(out.buffer).setUint32(24, crc32le(0, out.subarray(0, 24)), true);
+  return out;
+}
+
+/**
+ * The start of a board's flash from a release's shared image: bootloader, partition table, the
+ * board's id, application. All between them is erased (0xFF): what an earlier firmware left where
+ * the id is, and the choice of the slot. Null if the files are not what they should be.
+ */
+export function mergedImage(boot, pkg, boardId) {
+  if (boot.length !== BOOT_BYTES || new TextDecoder().decode(pkg.subarray(0, 4)) !== 'GBFW') return null;
+  // (crates/fwupdate/src/package.rs: the trailer's length, the application's)
+  const at = PACKAGE_HEADER + u32(pkg, 12);
+  const app = pkg.subarray(at, at + u32(pkg, 40));
+  if (app[0] !== IMAGE_MAGIC || app.length !== u32(pkg, 40)) return null;
+  const out = new Uint8Array(APP_AT + app.length).fill(0xff);
+  out.set(boot);
+  out.set(boardRecord(boardId), BOARD_AT);
+  out.set(app, APP_AT);
+  return out;
 }
 
 /**

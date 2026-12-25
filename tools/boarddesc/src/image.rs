@@ -44,6 +44,17 @@ impl Image {
         })
     }
 
+    /// The partition table (`firmware/`) of its boards with `flash_mb` of flash. The released
+    /// e-paper's stays what it is: an update over the air cannot change it.
+    pub fn table(&self, flash_mb: u32) -> &'static str {
+        match (self.soc, flash_mb) {
+            ("esp32p4", _) => "partitions-p4.csv",
+            (_, 8) if self.uis == ["epaper"] => "partitions-8mb.csv",
+            (_, 8) => "partitions-8mb-v2.csv",
+            _ => "partitions.csv",
+        }
+    }
+
     /// Its boards, of all of them.
     pub fn boards<'a>(&self, all: &'a [(String, Board)]) -> Vec<&'a Board> {
         all.iter()

@@ -40,7 +40,6 @@ pub fn v(major: u8, minor: u8, patch: u16) -> Version {
 
 pub fn identity(running: Version) -> Identity {
     Identity {
-        image: BoardId::new(BOARD).unwrap(),
         board: BoardId::new(BOARD).unwrap(),
         chip_id: CHIP,
         running,
@@ -109,7 +108,7 @@ impl Site {
             let name = format!("{BOARD}-{version}.gbfw");
             let header = fwupdate::Header::parse(&pkg).unwrap();
             entries.push(format!(
-                r#"{{"version":"{version}","url":"{name}","size":{},"sha256":"{}"{}}}"#,
+                r#"{{"image":"{BOARD}","boards":["other","{BOARD}"],"version":"{version}","url":"{name}","size":{},"sha256":"{}"{}}}"#,
                 pkg.len(),
                 hex(&header.sha256),
                 extra(*version)
@@ -119,10 +118,7 @@ impl Site {
                 pkg,
             );
         }
-        let manifest = format!(
-            r#"{{"format":1,"board":"{BOARD}","releases":[{}]}}"#,
-            entries.join(",")
-        );
+        let manifest = format!(r#"{{"format":1,"releases":[{}]}}"#, entries.join(","));
         self.files
             .insert(MANIFEST_URL.to_string(), manifest.into_bytes());
     }
@@ -217,6 +213,9 @@ pub enum Behaviour {
     Crashes,
     /// Comes up but never gets a network: rejects itself at the deadline.
     NoNetwork,
+    /// Does not hold this board: gives itself up right after the boot check
+    /// (firmware/src/noboard.rs).
+    NoBoard,
 }
 
 /// What one power-on of the station led to.
@@ -346,6 +345,11 @@ impl Station {
             return Outcome::Reset;
         }
         if matches!(report, BootReport::Trial { .. }) && behaviour == Behaviour::Crashes {
+            return Outcome::Reset;
+        }
+        if matches!(report, BootReport::Trial { .. }) && behaviour == Behaviour::NoBoard {
+            let reason = RejectReason::WrongBoard;
+            assert!(fwupdate::otadata::reject(&mut self.flash, &LAYOUT, slot, reason).unwrap());
             return Outcome::Reset;
         }
         // --- the station comes up

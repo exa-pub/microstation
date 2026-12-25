@@ -16,14 +16,13 @@ From the bottom up; a crate depends only on crates in rows above its own.
 | UI profiles | `ui/touch-rect`, `ui/epaper`, `ui/compact`, `ui/round`, `ui/oled`: screens for a class of screen and input |
 | Features | `convo` (bots, chats, dictation, calls), `appsvc` (apps) |
 | Product core | `station`: the tasks, the flows, the `platform` traits, the `BoardCaps` type; wires the rows above but the UI profiles |
-| Boards | `boards/<id>/board.toml` (data), `quirks.rs` where data cannot say it |
-| Board runtime | `firmware` (`src/assemble`: the board built from its descriptor; the binary) |
+| Boards | `boards/<id>/board.toml` (data) |
+| Board runtime | `firmware` (`src/assemble`: the board built from its description; the binary) |
 | Host only | `stationsim` (the station with a mock platform, every board's caps and every UI profile, in virtual time), `tools/boarddesc` (reads descriptors) |
 
 The contract and the toolkit are shared; a UI profile assembles screens from them for one
-class of screen and input. The firmware picks the profile from the board's screen and input
-class at compile time (`Platform::Frontend`), or the board names it
-([profiles](decisions/ui-profiles.md)). `station` speaks only the contract.
+class of screen and input. The board's screen and input class pick the profile, or the board
+names it ([profiles](decisions/ui-profiles.md)). `station` speaks only the contract.
 
 `firmware` sits at both ends: it implements `station::platform` on the hardware and starts
 `station`'s tasks. Host tools (`tools/`) and the SDK (`sdk/`) are outside the image.
@@ -33,14 +32,13 @@ class at compile time (`Platform::Frontend`), or the board names it
 Each board has one id, `BoardCaps.id`: the model and its hardware revision, `core2-v13`
 (M5Stack Core2 v1.3) and `epaper-1in54-v2` (Waveshare ESP32-S3-ePaper-1.54 V2);
 the others are in [catalog.md](catalog.md). A later revision that needs other code gets its own
-id. The id names everything of the board: the cargo feature `board-<id>`, the directory
-`boards/<id>/`, the build argument, the update packages and release files, and what apps see.
-People read the board's name (`BoardCaps.name`).
+id. The id names the directory `boards/<id>/`, the board on the flash and in the build scripts,
+and what apps see. People read the board's name (`BoardCaps.name`).
 
-A board is data: its descriptor ([format](decisions/board-descriptor.md)) becomes Rust
-constants and cfg flags at build time, and `firmware/src/assemble` builds buses, drivers and
-the power-up from them with static dispatch. One image per board; one for all boards of a chip
-and a UI is in the works ([shared-images.md](decisions/shared-images.md)).
+A board is data: its descriptor ([format](decisions/board-descriptor.md)) becomes a Rust constant
+at build time, and `firmware/src/assemble` builds buses, drivers and the power-up from it. The
+boards of a chip and a UI share one image, which carries all their descriptions and picks one by
+the id on the flash ([images](decisions/shared-images.md)).
 
 ## Principles
 
@@ -64,7 +62,7 @@ and a UI is in the works ([shared-images.md](decisions/shared-images.md)).
 - **Host tests first.** Every crate has host tests; `tools/hostsim` runs the whole station in
   virtual time; the emulator and boards come last.
 - **No Cargo workspace.** Each crate and tool has its own `Cargo.lock`. The firmware is one
-  crate with one feature per board, because per-package profiles and `[patch]` apply only at
+  crate with one feature per chip, because per-package profiles and `[patch]` apply only at
   a workspace root.
 
 Why the network, TLS, update and runtime look the way they do: [decisions/](decisions/README.md).

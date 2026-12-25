@@ -6,8 +6,9 @@ TLS, and starts the station's tasks on two cores.
 **Not here:** product logic (`crates/station` and below), chip drivers (`drivers/`), what a
 board is (`boards/<id>/board.toml`).
 
-**Layer:** board runtime and the binary. One crate, one feature per board: `build.rs` turns the
-board's descriptor into constants and cfg flags, `src/assemble` builds the board from them.
+**Layer:** board runtime and the binary. One crate, one feature per chip: `build.rs` turns the
+descriptors of an [image](../docs/decisions/shared-images.md)'s boards into a table and cfg flags,
+`src/assemble` picks the board by its id on the flash and builds it.
 Uses `netrun`, `esphost` (the P4's WiFi), the vendored crates, the drivers and the portable
 crates.
 

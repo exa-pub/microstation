@@ -19,9 +19,9 @@ pub const FW_VERSION_TEXT: &str = env!("STATION_FW_VERSION");
 pub const FW_VERSION: Version = Version::parse_or_panic(FW_VERSION_TEXT);
 
 /// Where updates come from: the project's GitHub Releases (docs/decisions/firmware-updates.md),
-/// the latest one or the rolling `rc` by channel (`fwupdate::Channel`). Each image's manifest is
-/// the release asset `manifest-<image>.json`; it names its package by the release's
-/// versioned download URL (firmware/release.sh).
+/// the latest one or the rolling `rc` by channel (`fwupdate::Channel`). The station looks for its
+/// board in the release asset `manifest.json`, which names the packages by the release's versioned
+/// download URL (firmware/release.sh).
 pub const RELEASES: &str = "https://github.com/exa-pub/microstation/releases";
 
 /// A test image that panics when it is started on trial (`STATION_TEST_CRASH_ON_TRIAL=1`):
@@ -94,13 +94,13 @@ impl Boot {
         }
     }
 
-    /// This image cannot run here: if it is on trial, the next reset starts the previous one
+    /// This image does not hold the board: if it is on trial, the next reset starts the previous one
     /// (false: it is not on trial).
     #[cfg(shared)]
     pub fn reject(&self) -> bool {
         // SAFETY: as in `boot_check`
         let mut flash = SafeFlash::new(unsafe { esp_hal::peripherals::FLASH::steal() });
-        let reason = fwupdate::RejectReason::Unhealthy;
+        let reason = fwupdate::RejectReason::WrongBoard;
         fwupdate::otadata::reject(&mut flash, &self.layout, self.slot, reason).unwrap_or(false)
     }
 
@@ -131,7 +131,7 @@ impl Boot {
     }
 }
 
-/// The id of this image, by which it finds its updates: the shared image's name, or the board's id.
+/// The name of this image, for the log.
 #[cfg(shared)]
 fn image() -> &'static str {
     env!("STATION_IMAGE")
@@ -155,10 +155,10 @@ pub fn config() -> station::UpdateConfig {
         url => Some(url),
     };
     if let Some(releases) = releases {
-        // this image's manifest per channel (made once, for the life of the station)
+        // the manifest per channel (made once, for the life of the station)
         let manifest = |channel: Channel| -> &'static str {
             let mut url = alloc::string::String::new();
-            let _ = channel.manifest_url(releases, image(), &mut url);
+            let _ = channel.manifest_url(releases, &mut url);
             alloc::boxed::Box::leak(url.into_boxed_str())
         };
         cfg.url = manifest(Channel::Stable);

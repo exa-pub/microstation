@@ -507,9 +507,18 @@ fn build_image(chip_id: u16, seed: u64, payload: usize, version: Option<&str>) -
     img
 }
 
-/// Wrap an application image into a package (no trailer).
+/// Wrap an application image into a package without a trailer, as they were when each board had its
+/// own image (`id`).
 pub fn package(id: &str, version: Version, min_from: Version, image: &[u8]) -> Vec<u8> {
     package_with_trailer(id, version, min_from, image, &[])
+}
+
+/// The trailer that says which boards the image holds (ids with a space between).
+pub fn boards_trailer(boards: &str) -> Vec<u8> {
+    let mut out = crate::package::RECORD_BOARDS.to_le_bytes().to_vec();
+    out.extend_from_slice(&(boards.len() as u16).to_le_bytes());
+    out.extend_from_slice(boards.as_bytes());
+    out
 }
 
 /// Wrap an application image into a package with `trailer` between header and image.

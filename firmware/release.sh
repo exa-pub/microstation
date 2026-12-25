@@ -1,72 +1,79 @@
 #!/bin/sh
-# The release files of one board; the CI publishes all but the application image, with the
-# ELFs of the released boards in one zip (.github/workflows/ci.yml, docs/development.md):
+# The release files of one image (images.txt); tools/ci/publish.py puts those of all of them into a
+# release (docs/decisions/release-channels.md):
 #
-#   ./release.sh BOARD VERSION OUTDIR
+#   ./release.sh IMAGE VERSION OUTDIR
 #
-#   BOARD     the board's id (`BoardCaps.id`, its directory under boards/)
 #   VERSION   0.3.1 (a release), 0.3.1-rc.2 (a candidate) or 0.3.1-g1a2b3c4 (a pull request: a
 #             development build); a leading v is dropped
-#   OUTDIR    receives, with ID the board id and V the version:
-#     ID-V-full.bin   merged image (bootloader, partition table, application): first install,
-#                     written at 0x0 (espflash write-bin 0x0 FILE)
-#     ID-V-app.bin    the application image alone (an OTA slot's contents)
-#     ID-V.gbfw       the update package (tools/fwpack)
-#     ID-V.elf        the program with its symbols, for crash backtraces (addr2line)
-#     manifest-ID.json  the update manifest: what stations find in the latest release or in
-#                     the rolling `rc` (.../releases/latest/download/manifest-ID.json); it names
-#                     the package by this release's own URL, valid when a newer one is out
+#   OUTDIR    receives, with V the version:
+#     IMAGE-V.gbfw         the update package (tools/fwpack), which lists the image's boards; the
+#                          installer takes the application from it
+#     IMAGE-V.manifest.json  the image's part of the release's manifest.json, in which every station
+#                          looks for its board: the package by this release's own URL, valid when a
+#                          newer one is out, and the boards (docs/decisions/firmware-updates.md)
+#     IMAGE-V-boot-Nmb.bin for the installer: the bootloader and the partition table for N MB of
+#                          flash, written at 0x0 (0x9000 bytes)
+#     IMAGE-V.elf          the symbols, for crash backtraces: function names (line numbers would be
+#                          13 MB; the code depends on the debug setting, so it is one for all)
+#   and for a board whose stations have no id on the flash (docs/decisions/shared-images.md):
+#     BOARD-V.gbfw, manifest-BOARD.json   the same image under the board's name: stations before
+#                                         v0.6.0 ask for it and take no other
+#     BOARD-V-full.bin     a merged image for an installation by hand, written at 0x0
 #
-# The build is the production one: this board's default update address (platform/update.rs),
-# nothing from the build machine's environment that tests use.
+# The build is the production one: the default update address (platform/update.rs), nothing from the
+# build machine's environment that tests use. TEST_RELEASES=URL: a test release instead, with the
+# environment as it is, its packages at that address and $TEST_FEATURES (tests/update_board.py).
 set -eu
-[ $# -eq 3 ] || { sed -n '2,21p' "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n '2,25p' "$0" >&2; exit 2; }
 RELEASES=https://github.com/exa-pub/microstation/releases
-ID=$1 VERSION=${2#v}
+IMAGE=$1 VERSION=${2#v}
 OUT=$(mkdir -p "$3" && cd "$3" && pwd)
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
-DESC=../boards/$ID/board.toml
-[ -f "$DESC" ] || { echo "release.sh: no board $ID (boards/<id>/board.toml)" >&2; exit 2; }
-SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
-case $SOC/$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC") in
-    esp32p4/*) TABLE=partitions-p4.csv ;;
-    */8) TABLE=partitions-8mb.csv ;;
-    *) TABLE=partitions.csv ;;
-esac
-case $SOC in
-    esp32p4) TARGET=riscv32imafc-unknown-none-elf ;;
-    *) TARGET=xtensa-$SOC-none-elf ;;
-esac
-if [ "$ID" = core2-v13 ]; then
-    ELF=${CARGO_TARGET_DIR:-target}/$TARGET/release/station-fw
+[ -n "${TEST_RELEASES:-}" ] || grep -qx -- "$IMAGE" images.txt || { echo "release.sh: no image $IMAGE (images.txt)" >&2; exit 2; }
+boards() { (cd ../tools/boarddesc && CARGO_TARGET_DIR=../../.target/boarddesc cargo run -q --example image -- "$IMAGE" "$@"); }
+BOARDS=$(boards) OLD=$(boards without-id)
+SOC=$(boards build | awk 'NR == 1 { print $2 }')
+if [ -n "${TEST_RELEASES:-}" ]; then
+    RELEASES=$TEST_RELEASES
 else
-    ELF=${CARGO_TARGET_DIR:-target/$ID}/$TARGET/release/station-fw
+    for var in $(env | sed -n 's/^\(STATION_[A-Z0-9_]*\)=.*/\1/p'); do
+        [ "$var" = STATION_BUILD_UNIX ] || unset "$var"
+    done
 fi
-for var in $(env | sed -n 's/^\(STATION_[A-Z0-9_]*\)=.*/\1/p'); do
-    [ "$var" = STATION_BUILD_UNIX ] || unset "$var"
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target/$IMAGE} CARGO_PROFILE_RELEASE_DEBUG=0
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+# (it refuses an image without 32 KiB to spare in a slot)
+STATION_FW_VERSION=$VERSION PADDING=no OUT="$WORK/m.bin" ./build.sh "$IMAGE" ${TEST_FEATURES:+--features "$TEST_FEATURES"}
+. "$HOME/export-esp.sh"
+case $SOC in
+    esp32p4) TARGET=riscv32imafc-unknown-none-elf OBJCOPY=riscv32-esp-elf-objcopy ;;
+    *) TARGET=xtensa-$SOC-none-elf OBJCOPY=xtensa-$SOC-elf-objcopy ;;
+esac
+$OBJCOPY --only-keep-debug "$CARGO_TARGET_DIR/$TARGET/release/station-fw" "$OUT/$IMAGE-$VERSION.elf"
+for merged in "$WORK"/m-*mb.bin; do
+    mb=${merged##*m-}
+    head -c 36864 "$merged" >"$OUT/$IMAGE-$VERSION-boot-$mb"
 done
-BASE="$OUT/$ID-$VERSION"
-STATION_FW_VERSION=$VERSION PADDING=no OUT="$BASE-full.bin" APP="$BASE-app.bin" ./build.sh "$ID"
-rm -f "$BASE-full.bin.table"
-cp "$ELF" "$BASE.elf"
 
-# the image must fit the OTA slot of the partition table it ships with
-SLOT=$(awk -F, '$1 ~ /^ota_1/ { gsub(/ /, "", $5); print $5 }' "$TABLE")
-SIZE=$(wc -c < "$BASE-app.bin" | tr -d ' ')
-if [ -z "$SLOT" ] || [ "$SIZE" -gt $((SLOT)) ]; then
-    echo "release.sh: the $ID image is $SIZE bytes, its slot ${SLOT:-unknown}" >&2
-    exit 1
-fi
-echo "$ID $VERSION: image $SIZE of $((SLOT)) bytes ($(( (SLOT - SIZE) / 1024 )) KiB free in the slot)"
-
-# the update package (the version comes from the image's own application descriptor)
 FWPACK=${FWPACK:-}
 if [ -z "$FWPACK" ]; then
     # (from its own directory: this one's cargo configuration is the firmware's)
-    (cd ../tools/fwpack && cargo build -q --release --locked --target-dir ../../.target/fwpack)
+    (cd ../tools/fwpack && env -u CARGO_PROFILE_RELEASE_DEBUG cargo build -q --release --locked --target-dir ../../.target/fwpack)
     FWPACK=../.target/fwpack/release/fwpack
 fi
-"$FWPACK" pack --image "$BASE-app.bin" --chip "$SOC" --for "$ID" --build "$VERSION" -o "$BASE.gbfw"
-"$FWPACK" verify --for "$ID" --chip "$SOC" "$BASE.gbfw" >/dev/null
-"$FWPACK" manifest --base-url "$RELEASES/download/v$VERSION" -o "$OUT/manifest-$ID.json" "$BASE.gbfw"
+# (the version comes from the image's own application descriptor)
+package() {
+    id=$1 manifest=$2; shift 2
+    "$FWPACK" pack --image "$WORK/m.app.bin" --chip "$SOC" --for "$id" --build "$VERSION" -o "$OUT/$id-$VERSION.gbfw" "$@"
+    "$FWPACK" verify --for "$id" --chip "$SOC" "$OUT/$id-$VERSION.gbfw" >/dev/null
+    "$FWPACK" manifest --base-url "$RELEASES/download/v$VERSION" -o "$OUT/$manifest" "$OUT/$id-$VERSION.gbfw"
+}
+package "$IMAGE" "$IMAGE-$VERSION.manifest.json" --boards "$BOARDS"
+for id in $OLD; do
+    package "$id" "manifest-$id.json"
+    mb=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "../boards/$id/board.toml")
+    cp "$WORK/m-${mb}mb.bin" "$OUT/$id-$VERSION-full.bin"
+done

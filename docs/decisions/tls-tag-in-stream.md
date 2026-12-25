@@ -20,8 +20,8 @@ Nothing that ends something is delivered before the tag that covers it:
 - the connection ending inside a record is an error, not an end of stream.
 
 An HTTP response ends with a record (the server has nothing more to send), so a
-`Content-Length`, a last chunk or an end of stream is seen only once authenticated. The
-manifest is parsed, the image hashed and the slot switched only after that.
+`Content-Length`, a last chunk or an end of stream is seen only once authenticated. A
+package is chosen from the manifest, the image hashed and the slot switched only after that.
 
 Consumers that act before the end: a call's audio and events, streamed reply text, spoken
 replies, and the updater's checks of a package's first page (they can only refuse). What a

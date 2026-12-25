@@ -1,4 +1,4 @@
-# 8 MB flash, bring-up builds of the shared images (more than a slot of partitions-8mb-v2.csv):
+# 8 MB flash, bring-up builds (more than a slot of partitions-8mb-v2.csv):
 # one application slot, no self-update; kv, crash and storage where that table has them.
 # Name,    Type, SubType,  Offset,    Size
 nvs,       data, nvs,      0x9000,    0x6000

@@ -1,4 +1,4 @@
-//! Release channels: which manifest a station reads (`docs/decisions/release-channels.md`).
+//! Release channels: whose manifest a station reads (`docs/decisions/release-channels.md`).
 
 use core::fmt;
 
@@ -33,15 +33,10 @@ impl Channel {
         }
     }
 
-    /// The manifest of `image` (or of a board with its own) under `releases` (`https://github.com/OWNER/REPO/releases`).
-    pub fn manifest_url(
-        self,
-        releases: &str,
-        image: &str,
-        out: &mut impl fmt::Write,
-    ) -> fmt::Result {
+    /// The manifest, one for all boards, under `releases` (`https://github.com/OWNER/REPO/releases`).
+    pub fn manifest_url(self, releases: &str, out: &mut impl fmt::Write) -> fmt::Result {
         let releases = releases.strip_suffix('/').unwrap_or(releases);
-        write!(out, "{releases}/{}/manifest-{image}.json", self.path())
+        write!(out, "{releases}/{}/manifest.json", self.path())
     }
 
     /// For `fwupdate status`.
@@ -63,21 +58,21 @@ mod tests {
     fn manifest_urls_by_channel() {
         let url = |c: Channel, releases: &str| {
             let mut s = String::new();
-            c.manifest_url(releases, "core2-v13", &mut s).unwrap();
+            c.manifest_url(releases, &mut s).unwrap();
             s
         };
         const GH: &str = "https://github.com/exa-pub/microstation/releases";
         assert_eq!(
             url(Channel::Stable, GH),
-            "https://github.com/exa-pub/microstation/releases/latest/download/manifest-core2-v13.json"
+            "https://github.com/exa-pub/microstation/releases/latest/download/manifest.json"
         );
         assert_eq!(
             url(Channel::Candidates, GH),
-            "https://github.com/exa-pub/microstation/releases/download/rc/manifest-core2-v13.json"
+            "https://github.com/exa-pub/microstation/releases/download/rc/manifest.json"
         );
         assert_eq!(
             url(Channel::Candidates, "http://10.0.2.2:8080/releases/"),
-            "http://10.0.2.2:8080/releases/download/rc/manifest-core2-v13.json"
+            "http://10.0.2.2:8080/releases/download/rc/manifest.json"
         );
         assert!(Channel::Candidates.path().ends_with(RC_RELEASE));
         assert_eq!(Channel::default(), Channel::Stable);

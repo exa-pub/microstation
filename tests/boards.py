@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A smoke test of a board's image in m5emu: it boots, its I2C chips answer, the first screen is
+"""A smoke test of every board in m5emu, each on the image it shares with others: it boots, its I2C chips answer, the first screen is
 drawn and stays (on a round glass inside its circle), the colour test picture shows its bars
 where and as they are named (the red/blue order, inversion and mounting fit the glass), a tap is
 read where it was, a key press or a knob's turn changes the screen, an AMOLED's own brightness
@@ -9,15 +9,16 @@ amplifier puts out reaches the host), and where the speaker's signal is wired ba
 plays. A WiFi co-processor (the ESP32-P4's C6) comes up when its firmware is there:
 $COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
 
-    python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
-    python3 tests/boards.py --no-build BOARD... # the images built last time
-    python3 tests/boards.py all                 # every board under boards/
-    python3 tests/boards.py --image s3-compact [BOARD...]  # one shared image, once per board of
-                                                # it (or those named): only the id on the flash differs
+    python3 tests/boards.py sticks3 cores3        # build their images, then run each board
+    python3 tests/boards.py s3-compact            # an image (firmware/images.txt): all of its boards
+    python3 tests/boards.py                       # every image
+    python3 tests/boards.py --no-build sticks3    # the images built last time
+    python3 tests/boards.py --jobs 4 s3-compact   # boards at once (default 1)
 
 The image is the bring-up build (`--features bringup`: its console records the microphone);
-it lands in .target/boards/<id>.bin, built in one target directory per chip
-(.target/boards/fw-<chip>, or $CARGO_TARGET_DIR). One emulator run per board: m5emu boots once
+it lands in .target/boards/, built in one target directory per chip (.target/boards/fw-<chip>, or
+$CARGO_TARGET_DIR); the boards of an image differ only in the id on the flash and its size. One
+emulator run per board: m5emu boots once
 and forks a branch per check (`--branches`), headless, `--fast`, without network, with a fixed
 seed and clock. The board's wiring is compared with m5emu's first (`tools/boarddesc/m5emu.py
 verify`): a difference fails the board. Needs m5emu ($M5EMU, default
@@ -25,10 +26,9 @@ verify`): a difference fails the board. Needs m5emu ($M5EMU, default
 must read RESP_REC = 1 after an acknowledged transfer, as the silicon does for esp-hal, and its
 UART must clear UART_ID's REG_UPDATE (a board with its console on UART0) (both proposed
 upstream; `tools/ci/m5emu.sh DIR` builds that m5emu). Evidence:
-tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt), of a shared
-image below <image>/. `--list IMAGE` prints the image's boards.
+tests/evidence/boards/<id>/ (screenshots, console, the emulator's report, result.txt).
 """
-import json, os, re, struct, subprocess, sys, time, tomllib, zlib
+import concurrent.futures, json, os, re, struct, subprocess, sys, time, tomllib, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "boarddesc"))
@@ -54,31 +54,35 @@ def board(id):
         return tomllib.load(f)
 
 
-def build(id, soc):
-    os.makedirs(OUT, exist_ok=True)
-    env = dict(os.environ, OUT=os.path.join(OUT, f"{id}.bin"))
-    env.setdefault("CARGO_TARGET_DIR", os.path.join(OUT, f"fw-{soc}"))
-    t0 = time.time()
-    extra = ["--features", "bringup"]
-    subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id] + extra,
-                   env=env, check=True, stdout=subprocess.DEVNULL)
-    return time.time() - t0
-
-
-# a shared image's chip (`<chip>-<ui>`, tools/boarddesc/src/image.rs)
+# an image's chip (its name begins with it, tools/boarddesc/src/image.rs)
 CHIPS = {"esp32": "esp32", "s3": "esp32s3", "p4": "esp32p4"}
 
 
-def image_boards(image):
-    """The boards of a shared image."""
-    p = subprocess.run(["cargo", "run", "-q", "--example", "image", "--", image], check=True, text=True,
-                       cwd=os.path.join(ROOT, "tools", "boarddesc"), stdout=subprocess.PIPE)
-    return p.stdout.split()
+def build(image):
+    os.makedirs(OUT, exist_ok=True)
+    env = dict(os.environ, OUT=os.path.join(OUT, f"{image}.bin"))
+    env.setdefault("CARGO_TARGET_DIR", os.path.join(OUT, f"fw-{CHIPS[image.split('-')[0]]}"))
+    env.setdefault("CARGO_PROFILE_RELEASE_DEBUG", "0")
+    t0 = time.time()
+    subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), image, "--features", "bringup"],
+                   env=env, check=True, stdout=subprocess.DEVNULL)
+    print(f"== {image}: built in {time.time() - t0:.0f} s", flush=True)
+
+
+def images():
+    """The images and their boards."""
+    with open(os.path.join(ROOT, "firmware", "images.txt")) as f:
+        names = f.read().split()
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, ".target", "boarddesc"))
+    def boards_of(image):
+        return subprocess.run(["cargo", "run", "-q", "--example", "image", "--", image], check=True, text=True, env=env,
+                              cwd=os.path.join(ROOT, "tools", "boarddesc"), stdout=subprocess.PIPE).stdout.split()
+    return {image: boards_of(image) for image in names}
 
 
 def with_id(image, id):
-    """The shared image for a flash of the board's size, with the board's id (without, as in the
-    field, for the board whose stations have none)."""
+    """The image for a flash of the board's size, with the board's id (without, as in the field,
+    for the board whose stations have none)."""
     mb = board(id)["chip"]["flash_mb"]
     with open(os.path.join(OUT, f"{image}-{mb}mb.bin"), "rb") as f:
         data = bytearray(f.read())
@@ -159,13 +163,13 @@ def bars_of(px):
     return cols
 
 
-def run(id, image, evidence=EVIDENCE):
+def run(id, image):
     b = board(id)
     dev, soc = b["board"]["m5emu"], b["chip"]["soc"]
     st = b["station"]
     audio, screen, touch = st.get("audio", {}), st["screen"], st.get("input", {}).get("touch")
     parts = {p["id"]: p for p in b.get("wiring", {}).get("part", [])}
-    d = os.path.join(evidence, id)
+    d = os.path.join(EVIDENCE, id)
     os.makedirs(d, exist_ok=True)
     out, errs = [], []
     # ---- the wiring against m5emu's
@@ -428,39 +432,46 @@ def run(id, image, evidence=EVIDENCE):
     return out, errs, wall
 
 
+def test(id, image):
+    """One board: (its report, its failures)."""
+    flash = with_id(image, id)
+    try:
+        out, errs, wall = run(id, flash)
+    finally:
+        os.remove(flash)
+    lines = [f"== {id} on {image}: {'FAIL' if errs else 'ok'} ({wall:.1f} s)", *(f"   {x}" for x in out), *(f"   FAIL: {e}" for e in errs)]
+    return "\n".join(lines), errs
+
+
 def main():
     args = sys.argv[1:]
     no_build = "--no-build" in args
-    if args[:1] == ["--list"]:
-        return print("\n".join(image_boards(args[1])))
-    shared = None
-    if "--image" in args:
-        i = args.index("--image")
-        shared = args[i + 1]
-        args = args[:i] + args[i + 2:]
-    ids = [a for a in args if not a.startswith("--")]
-    if ids == ["all"] or not ids:
-        ids = image_boards(shared) if shared else sorted(os.listdir(os.path.join(ROOT, "boards")))
-    if shared and not no_build:
-        secs = build(shared, CHIPS[shared.split("-")[0]])
-        print(f"== {shared}: built in {secs:.0f} s")
-    failed = []
-    for id in ids:
-        soc = board(id)["chip"]["soc"]
-        image = with_id(shared, id) if shared else os.path.join(OUT, f"{id}.bin")
-        if not shared and not no_build:
-            secs = build(id, soc)
-            print(f"== {id}: built in {secs:.0f} s")
-        out, errs, wall = run(id, image, os.path.join(EVIDENCE, shared) if shared else EVIDENCE)
-        if shared:
-            os.remove(image)
-        print(f"== {id}: {'FAIL' if errs else 'ok'} ({wall:.1f} s)")
-        for line in out:
-            print(f"   {line}")
-        for e in errs:
-            print(f"   FAIL: {e}")
-        if errs:
-            failed.append(id)
+    jobs = 1
+    if "--jobs" in args:
+        i = args.index("--jobs")
+        jobs = int(args[i + 1])
+        del args[i:i + 2]
+    names = [a for a in args if a != "--no-build"]
+    boards_of = images()
+    image_of = {id: image for image, ids in boards_of.items() for id in ids}
+    if unknown := [n for n in names if n not in image_of and n not in boards_of]:
+        sys.exit(f"boards.py: no board and no image {' '.join(unknown)}")
+    ids = [id for n in names or boards_of for id in boards_of.get(n, [n])]
+    if not no_build:
+        for image in dict.fromkeys(image_of[id] for id in ids):
+            build(image)
+    failed = {}
+    with concurrent.futures.ProcessPoolExecutor(jobs) as pool:
+        for id, (text, errs) in zip(ids, pool.map(test, ids, [image_of[id] for id in ids])):
+            print(text, flush=True)
+            if errs:
+                failed[id] = errs
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a") as f:
+            f.write(f"### {len(ids) - len(failed)} of {len(ids)} boards ok\n\n")
+            f.writelines(f"- {id}: {'; '.join(errs)}\n" for id, errs in failed.items())
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("\n".join(f"::error::{id} smoke test: {e}" for id, errs in failed.items() for e in errs))
     if failed:
         sys.exit(f"failed: {' '.join(failed)}")
 

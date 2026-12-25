@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 use fwupdate::image::{CHIP_ESP32, CHIP_ESP32S3};
 use fwupdate::manifest::{Chooser, choose};
 use fwupdate::sim::{test_image, test_image_versioned};
-use fwupdate::{BoardId, Header, Identity, Origin, Version};
+use fwupdate::{BoardId, Header, Holds, Identity, Origin, Version};
 
 fn fwpack(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fwpack"))
@@ -81,6 +81,8 @@ fn pack_verify_manifest() {
             "esp32",
             "--version",
             "1.4.0",
+            "--boards",
+            "core2-v11 core2-v13",
         ],
     );
     assert!(
@@ -103,6 +105,8 @@ fn pack_verify_manifest() {
             "1.4.0",
             "--build",
             "1.5.0+gabc123 nightly",
+            "--boards",
+            "core2-v11 core2-v13",
             "-o",
             "next.gbfw",
         ],
@@ -114,7 +118,13 @@ fn pack_verify_manifest() {
     assert_eq!(header.version, Version::new(1, 4, 0));
     assert_eq!(header.image.as_str(), "core2-v13");
     assert_eq!(header.image_len as usize, image.len());
-    assert_eq!(&pkg[128..], &image[..]);
+    let start = header.data_offset() as usize;
+    assert_eq!(&pkg[start..], &image[..]);
+    let holds = |id: &str| Holds::of(&pkg[128..start], &BoardId::new(id).unwrap());
+    assert_eq!(
+        (holds("core2-v11"), holds("core2-v10")),
+        (Holds::Yes, Holds::No)
+    );
     assert_eq!(header.build_str(), "1.4.0");
     let next = std::fs::read(dir.join("next.gbfw")).unwrap();
     let h2 = Header::parse(&next).unwrap();
@@ -125,6 +135,7 @@ fn pack_verify_manifest() {
     let out = ok(&dir, &["verify", "next.gbfw"]);
     for line in [
         "for: core2-v13",
+        "boards: core2-v11 core2-v13",
         "version: 1.5.0",
         "min_from: 1.4.0",
         "build: 1.5.0+gabc123 nightly",
@@ -170,7 +181,6 @@ fn pack_verify_manifest() {
     assert!(text.contains("\"rollout\": 25") && text.contains("fixes \\\"quotes\\\""));
     let pick = |running: Version, origin| {
         let me = Identity {
-            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running,
@@ -208,14 +218,14 @@ fn pack_verify_manifest() {
             "abs.json",
             "--base-url",
             "https://microstation.example/fw/core2-v13/",
-            "--boards",
-            "core2-v11 core2-v13",
             "next.gbfw",
         ],
     );
     let abs = std::fs::read_to_string(dir.join("abs.json")).unwrap();
     assert!(
-        abs.contains("\"boards\": [\"core2-v11\", \"core2-v13\"]"),
+        abs.contains("\"boards\": [\"core2-v11\", \"core2-v13\"]")
+            && abs.contains("\"image\": \"core2-v13\"")
+            && !abs.contains("\"board\":"),
         "{abs}"
     );
     assert!(
@@ -450,7 +460,18 @@ fn refusals() {
         ],
     );
     let err = fails(&dir, &["manifest", "-o", "m.json", "good.gbfw", "s3.gbfw"]);
-    assert!(err.contains("one manifest per image"), "{err}");
+    assert!(err.contains("a manifest per board"), "{err}");
+    // (as stations before v0.6.0 read it: one board's)
+    ok(&dir, &["manifest", "-o", "old.json", "good.gbfw"]);
+    let old = std::fs::read_to_string(dir.join("old.json")).unwrap();
+    assert!(
+        old.contains("\"board\": \"core2-v13\"") && !old.contains("\"image\""),
+        "{old}"
+    );
+    for boards in ["", "Core2", &"board ".repeat(700)] {
+        let err = run_fail(pack(&["--boards", boards]));
+        assert!(err.contains("ids") || err.contains("not an id"), "{err}");
+    }
     let err = fails(
         &dir,
         &["manifest", "-o", "m.json", "good.gbfw", "good.gbfw"],

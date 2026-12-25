@@ -8,15 +8,17 @@
 import fs from 'node:fs';
 import { serve } from './server.mjs';
 import { launch } from './cdp.mjs';
-import { ALL, ALL_PLAN, CANDIDATE_PLAN, releaseAssets, releasesIndex } from './fixtures.mjs';
+import { ALL, ALL_PLAN, CANDIDATE_PLAN, OLD_ALL_PLAN, releaseAssets, releasesIndex } from './fixtures.mjs';
 
 const args = process.argv.slice(2);
 const shotsAt = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
 
 // ---- GitHub, as the Worker sees it
-// (two boards in the stable releases, every board in the newest candidate; then in a stable one too)
+// (two boards in the stable releases, every board in the newest candidate; then in a stable one
+// too; and as on the day of the shared images: every board in the stable release has its own image)
 const candidateAssets = await releaseAssets(CANDIDATE_PLAN);
 const allAssets = await releaseAssets(ALL_PLAN);
+const oldAssets = await releaseAssets(OLD_ALL_PLAN);
 const upstream = { assets: candidateAssets, listDown: false, corrupt: false };
 globalThis.fetch = async (url) => {
   url = String(url);
@@ -26,7 +28,7 @@ globalThis.fetch = async (url) => {
   const m = /^https:\/\/github\.com\/exa-pub\/microstation\/releases\/download\/([^/]+)\/([^/]+)$/.exec(url);
   const body = m && upstream.assets[`${m[1]}/${m[2]}`];
   if (!body) return new Response('not found', { status: 404 });
-  const bytes = upstream.corrupt && m[2].endsWith('.bin') ? body.map((b, i) => (i === body.length - 1 ? b ^ 1 : b)) : body;
+  const bytes = upstream.corrupt && /\.(bin|gbfw)$/.test(m[2]) ? body.map((b, i) => (i === body.length - 1 ? b ^ 1 : b)) : body;
   return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
 };
 
@@ -66,7 +68,7 @@ function check(cond, what) {
 }
 
 /** Choosing among all boards: before and after connecting, with two and with all of them released. */
-async function boards({ open, connect, shot, C, text, rowsText, banner, shown, flashEq }) {
+async function boards({ open, connect, shot, C, text, rowsText, banner, shown, flashIs, kvIs }) {
   const ready = (page) => page.waitFor(`document.querySelectorAll('#rows tr:not(.skeleton)').length > 0`);
   const rows = (page) => page.eval(`[...document.querySelectorAll('.picker-row')].map((r) => r.id.slice(5))`);
   const isOpen = (page) => page.eval(`document.getElementById('picker').open`);
@@ -122,7 +124,8 @@ async function boards({ open, connect, shot, C, text, rowsText, banner, shown, f
   C(!(await isOpen(page)), 'picker: Escape closes it');
 
   // a chip that many boards have: the person chooses, among those that fit
-  await connect(page, { board: 'cores3', installed: null });
+  // (where the board's id goes, the maker's firmware left something)
+  await connect(page, { board: 'cores3', installed: null, idSector: Array(4096).fill(0x5a) });
   C(await isOpen(page) && await installDisabled(page) && (await page.eval(`document.getElementById('board').dataset.id`)) === '', 'S3 with 16 MB: no guess, the picker opens');
   const like = await rows(page);
   C(like.includes('cores3') && !like.includes('epaper-1in54-v2') && !like.includes('core2-v13') && !like.includes('tab5-p4x') && (await text(page, 'picker-note')).includes('ESP32-S3 with 16 MB'), `S3 with 16 MB: only the boards that fit (${like.length})`);
@@ -136,10 +139,61 @@ async function boards({ open, connect, shot, C, text, rowsText, banner, shown, f
   C(!(await installDisabled(page)) && (await text(page, 'board-note')).includes('Make sure this is your board') && (await text(page, 'board-test')).includes('emulator'), 'chosen: Install is on; the board must be this one, tested in the emulator');
   await shot(page, '27-connected-chosen');
   await page.click('#install');
-  C(await done(page) && await flashEq(page, 'v0.2.0', 'cores3-0.2.0-full.bin') && await page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(0x820000, 0x820004)) === 'wifi'`), 'CoreS3: installed, kv untouched');
+  C(await done(page) && await flashIs(page, 'v0.2.0', 'cores3', 's3-touch-rect') && await kvIs(page, 0x820000, 'wifi'), 'CoreS3: the shared image and its id installed over leftovers, kv untouched');
   C(await shown(page, '#done-tell'), 'CoreS3: asks how it runs');
   await shot(page, '28-done-emulator-tested');
   await page.close();
+
+  // the wrong board chosen the last time: installing again for the right one corrects it
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'cores3', idSector: [...new TextEncoder().encode('MSBOARD1sensecap-watcher')] });
+  await search(page, 'esp32-s3-box-3');
+  await page.click('#pick-esp32-s3-box-3');
+  await page.click('#install');
+  C(await done(page) && await flashIs(page, 'v0.2.0', 'esp32-s3-box-3', 's3-touch-rect') && await kvIs(page, 0x820000, 'wifi'), 'wrong board before: the right id replaces it, kv untouched');
+  await page.close();
+
+  // an 8 MB board on its old partition table: the shared image has another, so it starts fresh;
+  // on the new one its settings stay
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'sticks3', kvAt: 0x760000 });
+  await page.click('#board');
+  await page.click('#pick-sticks3');
+  C(await page.eval(`document.querySelector('input[name="mode"][value="keep"]').disabled && document.querySelector('input[name="mode"][value="erase"]').checked`) && (await text(page, 'keep-text')).startsWith('Not possible'), '8 MB, the old table: only Erase everything, and why');
+  await shot(page, '30-8mb-starts-fresh');
+  await page.click('#install');
+  C(await done(page) && await flashIs(page, 'v0.2.0', 'sticks3', 's3-compact', 8) && await page.eval(`window.__fake.port.device.flash[0x760000] === 0xff`), '8 MB, the old table: installed fresh');
+  await connect(page, { board: 'sticks3' }, '#again');
+  await page.click('#board');
+  await page.click('#pick-sticks3');
+  C(await page.eval(`!document.querySelector('input[name="mode"][value="keep"]').disabled`), '8 MB, the new table: Keep is there');
+  await page.eval(`document.querySelector('input[name="mode"][value="keep"]').click()`);
+  await page.click('#install');
+  C(await done(page) && await flashIs(page, 'v0.2.0', 'sticks3', 's3-compact', 8) && await kvIs(page, 0x7a0000, 'wifi'), '8 MB, the new table: kv untouched');
+  await page.close();
+
+  // the stable release still has an image per board: installed as before, back and forth
+  upstream.assets = oldAssets;
+  page = await open();
+  await ready(page);
+  await connect(page, { board: 'sticks3', kvAt: 0x760000 });
+  await page.click('#board');
+  await page.click('#pick-sticks3');
+  C((await rowsText(page)) === '0.1.1*' && await page.eval(`!document.querySelector('input[name="mode"][value="keep"]').disabled`) && (await text(page, 'plan')).includes('none over the air'), 'an image per board: 8 MB keeps its settings on its table; says that it gets no updates');
+  await page.click('#install');
+  C(await done(page) && await flashIs(page, 'v0.1.1', 'sticks3') && await kvIs(page, 0x760000, 'wifi'), 'an image per board: installed, kv untouched');
+  await connect(page, { board: 'cores3', idSector: [...new TextEncoder().encode('MSBOARD1cores3')] }, '#again');
+  await page.click('#board');
+  await page.click('#pick-cores3');
+  await page.click('#rc');
+  await page.click('#rows tr[data-tag="v0.2.0-rc.2"]');
+  C(!(await text(page, 'plan')).includes('none over the air') && (await text(page, 'plan')).includes('s3-touch-rect-0.2.0-rc.2.gbfw'), 'its candidate: the shared image, with updates');
+  await page.click('#install');
+  C(await done(page) && await flashIs(page, 'v0.2.0-rc.2', 'cores3', 's3-touch-rect') && await kvIs(page, 0x820000, 'wifi'), '16 MB, from an image of its own to the shared one: kv untouched');
+  await page.close();
+  upstream.assets = allAssets;
 
   // the ESP32-P4: its flash layout, and revision v3 only
   page = await open();
@@ -152,7 +206,7 @@ async function boards({ open, connect, shot, C, text, rowsText, banner, shown, f
   C(p4.includes('corep4x') && p4.every((id) => id.startsWith('p4-') || id === 'corep4x' || id === 'tab5-p4x'), `ESP32-P4 with 16 MB: its boards (${p4.length})`);
   await page.click('#pick-corep4x');
   await page.click('#install');
-  C(await done(page) && await flashEq(page, 'v0.2.0', 'corep4x-0.2.0-full.bin') && await page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(0xc20000, 0xc20004)) === 'wifi' && !window.__fake.port.device.forceDownload`), 'ESP32-P4: installed, kv untouched, booted the firmware');
+  C(await done(page) && await flashIs(page, 'v0.2.0', 'corep4x', 'p4') && await kvIs(page, 0xc20000, 'wifi') && await page.eval(`!window.__fake.port.device.forceDownload`), 'ESP32-P4: installed, kv untouched, booted the firmware');
   await page.close();
 
   // what cannot be, or is not the board chosen before
@@ -200,11 +254,17 @@ async function run({ width, height, dark, tag, checks }) {
     await page.click(button);
     await page.waitFor(`window.__fake.chosen > ${chosen} && document.getElementById('conn').dataset.state !== 'busy' && !document.getElementById('connect').disabled`, 20000);
   };
-  const flashEq = (page, tag2, name, from = 0) => page.eval(`(async () => {
-    const img = new Uint8Array(await (await fetch('/fw/${tag2}/${name}')).arrayBuffer());
+  // the flash holds the release's image, and for a shared one the board's id, alone in its sector
+  const flashIs = (page, tag2, board, image = null, mb = 16) => page.eval(`(async () => {
     const f = window.__fake.port.device.flash;
-    for (let i = 0; i < img.length; i++) if (f[${from} + i] !== img[i]) return false;
-    return true; })()`);
+    const get = async (name) => new Uint8Array(await (await fetch('/fw/${tag2}/' + name)).arrayBuffer());
+    const at = (from, bytes) => bytes.length > 1000 && bytes.every((b, i) => f[from + i] === b);
+    const app = (p) => p.subarray(128 + p[12] + (p[13] << 8));
+    if (${!image}) return at(0, await get('${board}-${tag2.slice(1)}-full.bin'));
+    const id = new TextDecoder().decode(f.subarray(0x12000, 0x12018)).replace(/\\0+$/, '');
+    return at(0, await get('${image}-${tag2.slice(1)}-boot-${mb}mb.bin')) && at(0x20000, app(await get('${image}-${tag2.slice(1)}.gbfw')))
+      && id === 'MSBOARD1${board}' && f.subarray(0x1201c, 0x13000).every((b) => b === 0xff) && f.subarray(0xf000, 0x11000).every((b) => b === 0xff); })()`);
+  const kvIs = (page, at, text) => page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(${at}, ${at} + 4)) === ${JSON.stringify(text)}`);
 
   // 1 empty: releases, no device
   let page = await open();
@@ -259,7 +319,7 @@ async function run({ width, height, dark, tag, checks }) {
   await page.eval(`window.__fake.port.device.paused.resume()`);
   await page.waitFor(`!document.getElementById('done').hidden || !document.getElementById('banner').hidden`, 30000);
   C(!(await page.eval(`document.getElementById('done').hidden`)), 'done: confirmation shown');
-  C(await flashEq(page, 'v0.1.1', 'core2-v13-0.1.1-full.bin'), 'done: the image is on the flash at 0x0');
+  C(await flashIs(page, 'v0.1.1', 'core2-v13'), 'done: the image is on the flash at 0x0');
   C(await page.eval(`String.fromCharCode(...window.__fake.port.device.flash.subarray(0x820000, 0x820004)) === 'wifi'`), 'done (keep): kv untouched');
   C((await page.eval(`window.__fake.port.device.boots.join(',')`)).endsWith('rom,app'), 'done: the board booted into the firmware');
   C(await page.eval(`!window.__fake.port.isOpen`), 'done: the port is closed');
@@ -310,7 +370,7 @@ async function run({ width, height, dark, tag, checks }) {
   C((await page.eval(`document.getElementById('conn').dataset.state`)) === 'on' && (await page.eval(`window.__fake.port.device.boots.length`)) === 0 && (await text(page, 'log')).includes('Attempt 1/2: no reset'), 'connect without reset: no reset, connected');
   await page.close();
 
-  await boards({ open, connect, shot, C, text, rowsText, banner, shown, flashEq });
+  await boards({ open, connect, shot, C, text, rowsText, banner, shown, flashIs, kvIs });
 
   // errors
   page = await open();

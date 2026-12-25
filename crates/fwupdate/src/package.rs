@@ -1,6 +1,5 @@
-//! The firmware package: a 128-byte header, an optional trailer (reserved for extensions such
-//! as a signature; empty today), then the application image exactly as the second-stage
-//! bootloader expects it in an app slot.
+//! The firmware package: a 128-byte header, a trailer of extension records (today the image's boards),
+//! then the application image exactly as the second-stage bootloader expects it in an app slot.
 //!
 //! ```text
 //! offset size  field
@@ -9,8 +8,8 @@
 //!   6     2    header length = 128
 //!   8     1    compression: 0 = stored (the only value accepted today)
 //!   9     3    reserved, 0
-//!  12     4    trailer length T (0 today; at most 65536): T bytes of extension records
-//!              between header and image, skipped by this reader
+//!  12     4    trailer length T (at most 65536): T bytes of extension records between header and
+//!              image, which readers before v0.6.0 skip
 //!  16    16    image id, ASCII, NUL padded ("s3-compact"; the board's, "core2-v13", for the
 //!              stations from when each board had its own image)
 //!  32     4    version (major << 24 | minor << 16 | patch)
@@ -23,7 +22,8 @@
 //!  80    32    build tag, ASCII, NUL padded (shown to the user; not interpreted)
 //! 112    12    reserved, 0
 //! 124     4    CRC-32 (zlib) of bytes 0..124
-//! 128     T    trailer
+//! 128     T    trailer: records of a 2-byte tag, a 2-byte length and the data; 1 = the boards the
+//!              image holds, their ids with a space between. Unknown tags are skipped
 //! 128+T   L    image
 //! ```
 //! All integers little-endian. The header checksum catches a truncated or damaged header and a
@@ -31,7 +31,7 @@
 //! written to the slot before the slot is activated. **Neither is a signature**: anyone can
 //! build a package (`docs/decisions/firmware-updates.md`).
 //!
-//! Extension rule: a reader of format 1 ignores the trailer and requires the reserved header
+//! Extension rule: a reader of format 1 may ignore the trailer and requires the reserved header
 //! bytes to be zero-or-anything (they are covered by the checksum but not interpreted). A
 //! change that old readers must not ignore bumps `format`.
 
@@ -45,6 +45,9 @@ pub const FORMAT: u16 = 1;
 pub const HEADER_LEN: usize = 128;
 /// Upper bound of the trailer a reader skips.
 pub const MAX_TRAILER: u32 = 65536;
+/// The trailer's record with the image's boards. Readers look at the trailer's first
+/// [`crate::install::PAGE`] bytes: this record comes first.
+pub const RECORD_BOARDS: u16 = 1;
 /// File name extension the tools use.
 pub const EXTENSION: &str = "gbfw";
 
@@ -102,7 +105,8 @@ fn tag_str(bytes: &[u8]) -> &str {
 /// The parsed package header.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Header {
-    /// Which image this is (a station takes its own only).
+    /// Which image this is. A station does not compare it with its own: another one may hold its
+    /// board by now ([`Holds`]).
     pub image: BoardId,
     pub version: Version,
     /// The package may only be installed over this version or a newer one (`Version::NONE` =
@@ -263,9 +267,9 @@ impl Header {
 pub enum Origin {
     /// The periodic check: only ever moves forward.
     Auto,
-    /// The owner, at the device ("Check now", a local console): any version of this image.
+    /// The owner, at the device ("Check now", a local console): any version for this board.
     Owner,
-    /// A command the bot ran (`fwupdate FILE`): any version of this image, after the
+    /// A command the bot ran (`fwupdate FILE`): any version for this board, after the
     /// on-device confirmation ([`crate::ConfirmInstall`]).
     Bot,
 }
@@ -291,8 +295,8 @@ impl Relation {
 /// Why a well-formed package is not installed on this station.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refusal {
-    /// Another image.
-    WrongImage(BoardId),
+    /// The image in it (its id) does not hold this board.
+    WrongBoard(BoardId),
     /// The image does not fit the application slot (image length, slot length).
     TooLarge(u32, u32),
     /// The automatic path never installs the running version or an older one.
@@ -309,7 +313,7 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::WrongImage(i) => write!(f, "package is for \"{i}\", not this station"),
+            Refusal::WrongBoard(i) => write!(f, "package \"{i}\" is not for this board"),
             Refusal::TooLarge(len, slot) => {
                 write!(f, "image of {len} bytes does not fit the {slot}-byte slot")
             }
@@ -328,9 +332,6 @@ impl fmt::Display for Refusal {
 /// What a station is, for the purpose of accepting packages.
 #[derive(Clone, Copy, Debug)]
 pub struct Identity {
-    /// The running image: the one it takes packages of.
-    pub image: BoardId,
-    /// Which of the image's boards this is.
     pub board: BoardId,
     /// The chip id in the application image header ([`crate::image::CHIP_ESP32`], ...).
     pub chip_id: u16,
@@ -338,17 +339,63 @@ pub struct Identity {
     pub running: Version,
 }
 
+/// Is the board in a package's image?
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Holds {
+    Yes,
+    No,
+    /// The package does not list its boards.
+    Unsaid,
+}
+
+impl Holds {
+    /// By the package's trailer (its first page).
+    pub fn of(trailer: &[u8], board: &BoardId) -> Holds {
+        let mut rest = trailer;
+        while let [t0, t1, l0, l1, data @ ..] = rest {
+            let len = u16::from_le_bytes([*l0, *l1]) as usize;
+            let Some((data, next)) = data.split_at_checked(len) else {
+                break;
+            };
+            if u16::from_le_bytes([*t0, *t1]) == RECORD_BOARDS {
+                let mine = board.as_str().as_bytes();
+                let listed = data.split(|&c| c == b' ').any(|id| id == mine);
+                return if listed { Holds::Yes } else { Holds::No };
+            }
+            rest = next;
+        }
+        Holds::Unsaid
+    }
+}
+
 impl Header {
-    /// The acceptance rule, applied before the first byte is erased.
+    /// May the board take this image? The image checks that itself when it starts, and goes back
+    /// if not; this spares the station the way there.
     ///
-    /// * the image must match, the image must fit the slot;
+    /// `announced`: the image the manifest names for this board. A package from elsewhere (`None`: a
+    /// file) must list the board, or be of the board's own image, as those before v0.6.0 are.
+    pub fn check_board(
+        &self,
+        holds: Holds,
+        announced: Option<&BoardId>,
+        me: &Identity,
+    ) -> Result<(), Refusal> {
+        let fits = match (holds, announced) {
+            (Holds::Yes, _) => true,
+            (Holds::No, _) => false,
+            (Holds::Unsaid, Some(_)) => true,
+            (Holds::Unsaid, None) => self.image == me.board,
+        };
+        fits.then_some(()).ok_or(Refusal::WrongBoard(self.image))
+    }
+
+    /// The acceptance rule for the rest, applied before the first byte is erased.
+    ///
+    /// * the image must fit the slot;
     /// * `min_from` must not be above the running version;
     /// * [`Origin::Auto`] only moves forward: the version must be greater than the running
     ///   one. [`Origin::Owner`] and [`Origin::Bot`] may install any version.
     pub fn check(&self, me: &Identity, slot_len: u32, origin: Origin) -> Result<(), Refusal> {
-        if self.image != me.image {
-            return Err(Refusal::WrongImage(self.image));
-        }
         if self.image_len > slot_len {
             return Err(Refusal::TooLarge(self.image_len, slot_len));
         }
@@ -364,6 +411,7 @@ impl Header {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
 
     fn header() -> Header {
@@ -457,7 +505,6 @@ mod tests {
     fn acceptance_rule() {
         let h = header();
         let me = |running| Identity {
-            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: 0,
             running,
@@ -475,7 +522,7 @@ mod tests {
         // by hand: the same or an older version is fine
         assert_eq!(h.check(&me(v(1, 4, 0)), 4096, Origin::Owner), Ok(()));
         assert_eq!(h.check(&me(v(1, 5, 0)), 4096, Origin::Bot), Ok(()));
-        // but never across the step, another image or a slot that is too small
+        // but never across the step or into a slot that is too small
         for origin in [Origin::Auto, Origin::Owner, Origin::Bot] {
             assert_eq!(
                 h.check(&me(v(0, 9, 0)), 4096, origin),
@@ -485,15 +532,36 @@ mod tests {
                 h.check(&me(v(1, 3, 0)), 999, origin),
                 Err(Refusal::TooLarge(1000, 999))
             );
-            let other = Identity {
-                image: BoardId::new("epaper-1in54-v2").unwrap(),
-                ..me(v(1, 3, 0))
-            };
-            assert_eq!(
-                h.check(&other, 4096, origin),
-                Err(Refusal::WrongImage(h.image))
-            );
         }
+        // a board: on the package's list, or named by the manifest, or the package's own
+        let list = |text: &[u8]| {
+            let mut t = std::vec![9, 0, 2, 0, 1, 2]; // (a record of the future)
+            t.extend_from_slice(&RECORD_BOARDS.to_le_bytes());
+            t.extend_from_slice(&(text.len() as u16).to_le_bytes());
+            t.extend_from_slice(text);
+            t
+        };
+        let mine = me(v(1, 0, 0)).board;
+        assert_eq!(Holds::of(&list(b"core2-v10 core2-v13"), &mine), Holds::Yes);
+        assert_eq!(Holds::of(&list(b"core2-v130 core2-v1"), &mine), Holds::No);
+        assert_eq!(Holds::of(&list(b""), &mine), Holds::No);
+        assert_eq!(Holds::of(&[], &mine), Holds::Unsaid);
+        let cut = list(b"core2-v13");
+        assert_eq!(Holds::of(&cut[..cut.len() - 1], &mine), Holds::Unsaid);
+        let new = Header {
+            image: BoardId::new("esp32-new").unwrap(),
+            ..h
+        };
+        let refused = |h: &Header| Err(Refusal::WrongBoard(h.image));
+        let id = me(v(1, 0, 0));
+        for announced in [None, Some(&new.image)] {
+            assert_eq!(new.check_board(Holds::Yes, announced, &id), Ok(()));
+            assert_eq!(new.check_board(Holds::No, announced, &id), refused(&new));
+        }
+        let told = Some(&new.image);
+        assert_eq!(new.check_board(Holds::Unsaid, told, &id), Ok(()));
+        assert_eq!(new.check_board(Holds::Unsaid, None, &id), refused(&new));
+        assert_eq!(h.check_board(Holds::Unsaid, None, &id), Ok(()));
         assert!(BoardId::new("").is_none());
         assert!(BoardId::new("seventeen-letters").is_none());
         assert!(BoardId::new("Has Space").is_none());

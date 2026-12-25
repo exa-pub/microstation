@@ -24,10 +24,9 @@ accept it. A screen change comes with its new pictures.
 **Flash the application slot only.** `kv`, `nvs` and `storage` hold the user's networks,
 sign-in and files; a full image or `erase-flash` wipes them.
 
-- **Core2:** `espflash flash --erase-parts otadata --chip esp32 --flash-size 16mb
-  --partition-table partitions.csv target/xtensa-esp32-none-elf/release/station-fw`.
-- **Waveshare:** `./flash-ws.sh MAC` after `./build.sh epaper-1in54-v2`.
-- **Always erase `otadata`.** A board that updated itself may boot `ota_1` and keep running
+- **`firmware/flash.sh BOARD [PORT]`** builds the board's [image](decisions/shared-images.md) and
+  writes it with the board's id; `flash-ws.sh NAME|MAC` finds the port of a Waveshare on the bench.
+- **It erases `otadata`, as any cable flash must.** A board that updated itself may boot `ota_1` and keep running
   the old image after a cable flash ([why](decisions/ota-rollback.md)). Check the boot line:
   `boot: slot ota_0, firmware X.Y.Z`.
 
@@ -41,16 +40,15 @@ sign-in and files; a full image or `erase-flash` wipes them.
 ## Builds that never ship
 
 `bringup` (bench console, trace), `console-probe` (emulator probes) and `prof` (sampling
-profiler: emulator only; it crashes real boards within hours). A Waveshare `bringup` image
-needs `partitions-8mb-dev.csv`. Build-time settings are `STATION_*` environment variables,
+profiler: emulator only; it crashes real boards within hours). A `bringup` image is on a
+development partition table with one slot (`partitions-*-dev.csv`). Build-time settings are `STATION_*` environment variables,
 read in `firmware/build.rs` and the crates (`git grep STATION_`).
 
 ## Crash reports
 
 A panic prints a message and addresses; only the ELF of exactly that build decodes them
-(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has the ELFs
-in `debug-symbols-X.Y.Z.zip` (boards tested on hardware) and `debug-symbols-boards-X.Y.Z.zip`
-(the others: function names, no line numbers).
+(`xtensa-esp32-elf-addr2line -pfiaCe station-fw ADDR…`). Each release has the symbols of its
+images in `debug-symbols-X.Y.Z.zip`: function names, no line numbers.
 
 ## Release cut
 
@@ -67,11 +65,10 @@ Before promoting a candidate:
    an update from the previous release.
 
 To promote: Actions → CI → Run workflow on `main`, with the candidate's tag (empty = the newest),
-or `gh workflow run ci.yml -f rc=vX.Y.Z-rc.N`. It tests and rebuilds that commit as `vX.Y.Z` for
-every usable board, publishes it as the latest release and deploys the WiFi page. It refuses a
-version not above the latest release, a candidate built with other toolchain pins, and a release
-without some board's files. The same on another branch builds that branch and publishes nothing.
+or `gh workflow run ci.yml -f rc=vX.Y.Z-rc.N`. It tests and rebuilds that commit as `vX.Y.Z`,
+publishes it as the latest release and deploys the WiFi page. It refuses a version not above the
+latest release, a candidate built with other toolchain pins or from before the shared images, and
+a release without some image or board. The same on another branch builds that branch and publishes nothing.
 
-To check every board now and give the newest candidate their files: Actions → Daily → Run workflow.
-To check every board for a risky change before it merges: Actions → Boards → Run workflow on its
-branch ([what runs when](decisions/ci-boards.md)).
+To run every board in the emulator now: Actions → Boards → Run workflow, on any branch
+([what runs when](decisions/ci-boards.md)).

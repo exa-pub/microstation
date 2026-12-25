@@ -41,7 +41,7 @@ pub use health::{HealthConfig, HealthMonitor, Level, Verdict};
 pub use install::{FlashOp, NoPacing, Pacer, PageBuf, Step};
 pub use manifest::{ManifestError, Release, Url, rollout_bucket};
 pub use otadata::{BootReport, RejectReason, Rollback, SlotError, boot_check};
-pub use package::{BoardId, Header, HeaderError, Identity, Origin, Refusal, Relation};
+pub use package::{BoardId, Header, HeaderError, Holds, Identity, Origin, Refusal, Relation};
 pub use partition::{Layout, LayoutError, Region, Slot};
 pub use schedule::{ScheduleConfig, Scheduler};
 pub use service::{Event, Now, Restart, Service};

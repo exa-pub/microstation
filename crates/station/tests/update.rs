@@ -901,7 +901,7 @@ fn packages_that_do_not_belong_here_are_refused() {
 
         // ---- refused before the owner is bothered
         for (file, reason) in [
-            ("board.gbfw", "package is for \"epaper-1in54-v2\", not this station"),
+            ("board.gbfw", "package \"epaper-1in54-v2\" is not for this board"),
             ("short.gbfw", "package is incomplete"),
             ("text.gbfw", "too short for a firmware package"),
             ("nothing.gbfw", "nothing.gbfw: "),

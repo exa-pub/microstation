@@ -1,37 +1,26 @@
 #!/usr/bin/env python3
-"""Release files on GitHub (.github/workflows; docs/decisions/release-channels.md says why).
+"""Releases on GitHub (.github/workflows; docs/decisions/release-channels.md says why).
 
-    publish.py stable VERSION DIST --target SHA [--notes-from TAG] [--dry-run]
-        the release VERSION with every usable board's files: refused while one is missing. A draft
-        until every file is up, so nobody sees half of it.
-    publish.py boards VERSION DIST [--dry-run]
-        the emulator-tested boards' files into the candidate VERSION, for the boards that built
-    publish.py rc DIST [--dry-run]
-        DIST's update manifests into the rolling release `rc`, each only if it is newer
-    publish.py index VERSION
-        the installer's list of releases (`releases.json` in `rc`), VERSION among them
-    publish.py prune [--dry-run]
-        the emulator-tested boards' files out of old candidates
-    publish.py pick [TAG]
-        the candidate for the daily run, the newest unless it had one, and the candidate of the
-        run before; nothing if there is nothing new
-    publish.py report RUN true|false TAG SINCE
-        the daily run's result (green?): a red one opens an issue or adds to it, a green one closes it
+    publish.py release VERSION DIST --target SHA [--notes-from TAG] [--dry-run]
+        the release VERSION, a pre-release if it is a candidate, with the files of every image and
+        `manifest.json`, by which stations find theirs: refused while one is missing. A draft until all of them are up, so nobody sees half of it
+    publish.py rc VERSION DIST
+        the update manifests into the rolling release `rc`, each only if it is newer, and the
+        installer's list of releases (`releases.json`), VERSION among them
+    publish.py report RUN true|false SHA SINCE
+        the daily run's result (green?) at a commit: a red one opens an issue or adds to it, a
+        green one closes it
 
-DIST holds what firmware/release.sh and tools/ci/boards.sh make. The boards are the checked-out
-commit's (tools/ci/plan.py). Needs gh with GH_TOKEN and GH_REPO.
+DIST holds what firmware/release.sh makes of every image (firmware/images.txt). Needs gh with
+GH_TOKEN and GH_REPO.
 """
-import concurrent.futures, glob, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
+import hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 
 import plan
 
 REPO = os.environ.get("GH_REPO", "exa-pub/microstation")
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?")
-# candidates that keep the emulator-tested boards' files: the newest, and the one before for
-# stations that are downloading from it
-KEEP = 2
-BATCH = 40
 ISSUE = "The daily run of every board is red"
 DRY = "--dry-run" in sys.argv
 
@@ -48,45 +37,35 @@ def gh(*args):
 
 def change(*args):
     if DRY:
-        print("would run: gh", *args[:4], "..." if len(args) > 4 else "")
+        print("would run: gh", *args)
     else:
         gh(*args)
 
 
 def releases():
-    """Every published version: {tag, prerelease, published_at, assets: {name: (id, size)}}, newest first."""
-    jq = ".[] | select(.draft | not) | {tag_name, prerelease, published_at, assets: [.assets[] | [.name, .id, .size]]}"
-    out = []
-    for line in gh("api", "--paginate", f"repos/{REPO}/releases?per_page=100", "--jq", jq).splitlines():
-        r = json.loads(line)
-        if order(r["tag_name"]):
-            r["assets"] = {name: (id, size) for name, id, size in r["assets"]}
-            out.append(r)
-    return sorted(out, key=lambda r: order(r["tag_name"]), reverse=True)
-
-
-def assets(tag):
-    """A release's (or draft's) files: name → size."""
-    return {a["name"]: a["size"] for a in json.loads(gh("release", "view", tag, "--json", "assets"))["assets"]}
+    """Every published version: {tag, prerelease, published_at, assets: {name: size}}, newest first."""
+    jq = ".[] | select(.draft | not) | {tag_name, prerelease, published_at, assets: [.assets[] | [.name, .size]]}"
+    out = [json.loads(line) for line in gh("api", "--paginate", f"repos/{REPO}/releases?per_page=100", "--jq", jq).splitlines()]
+    for r in out:
+        r["assets"] = dict(r["assets"])
+    return sorted((r for r in out if order(r["tag_name"])), key=lambda r: order(r["tag_name"]), reverse=True)
 
 
 def upload(tag, files):
     """`files` into the release, replacing what has the same name; waits out GitHub's rate limits."""
-    print(f"{tag}: {len(files)} files, {sum(map(os.path.getsize, files)) / 1e6:.0f} MB")
+    print(f"{tag}: {len(files)} files, {sum(map(os.path.getsize, files)) / 1e6:.1f} MB")
     if DRY:
         return
-    for at in range(0, len(files), BATCH):
-        batch = files[at:at + BATCH]
-        for wait in (20, 60, 180, 600, None):
-            try:
-                gh("release", "upload", tag, *batch, "--clobber")
-                break
-            except subprocess.CalledProcessError:
-                if wait is None:
-                    raise
-                print(f"upload failed, again in {wait} s", flush=True)
-                time.sleep(wait)
-    have = assets(tag)
+    for wait in (20, 60, 180, 600, None):
+        try:
+            gh("release", "upload", tag, *files, "--clobber")
+            break
+        except subprocess.CalledProcessError:
+            if wait is None:
+                raise
+            print(f"upload failed, again in {wait} s", flush=True)
+            time.sleep(wait)
+    have = {a["name"]: a["size"] for a in json.loads(gh("release", "view", tag, "--json", "assets"))["assets"]}
     wrong = [f for f in files if have.get(os.path.basename(f)) != os.path.getsize(f)]
     if wrong:
         sys.exit(f"publish.py: not on {tag} as built: {wrong}")
@@ -109,189 +88,134 @@ def fetch(url):
         time.sleep(wait)
 
 
-def offered(ids):
-    """What `rc` offers now: board → tag."""
-    def tag(id):
-        text = fetch(f"{DOWNLOAD}/rc/manifest-{id}.json")
-        return id, text and "v" + json.loads(text)["releases"][0]["version"]
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        return {id: t for id, t in pool.map(tag, ids) if t}
+def version_of(manifest):
+    """The tag of the release that an update manifest offers."""
+    return "v" + json.loads(manifest)["releases"][0]["version"]
 
 
-def board_files(dist, version, id):
+def boards_of(manifest):
+    """What `manifest.json` says: image → its boards."""
+    return {r["image"]: r["boards"] for r in json.loads(manifest)["releases"]}
+
+
+def read(dist, name):
+    with open(os.path.join(dist, name)) as f:
+        return f.read()
+
+
+def old_boards():
+    """Those whose stations from before there were ids ask for a manifest and a package by name."""
+    return [b["id"] for b in plan.usable() if plan.descriptor(b["id"])["station"].get("without_id")]
+
+
+def expected(dist, version):
+    """The names of a release's files but `manifest.json`, and what is missing in DIST."""
     v = version[1:]
-    return [os.path.join(dist, n) for n in (f"{id}-{v}-full.bin", f"{id}-{v}.gbfw", f"manifest-{id}.json")]
+    names = {f"{i}-{v}.gbfw" for i in plan.IMAGES}
+    names |= {f"{b['image']}-{v}-boot-{b['flashMb']}mb.bin" for b in plan.usable()}
+    names |= {n for id in old_boards() for n in (f"{id}-{v}.gbfw", f"manifest-{id}.json", f"{id}-{v}-full.bin")}
+    parts = {f"{i}-{v}.{what}" for i in plan.IMAGES for what in ("elf", "manifest.json")}
+    return names, [n for n in sorted(names | parts) if not os.path.exists(os.path.join(dist, n))]
 
 
-def split(dist, version):
-    """The usable boards whose files are all in DIST, and the others."""
-    ids = plan.usable()
-    whole = [id for id in ids if all(map(os.path.exists, board_files(dist, version, id)))]
-    return whole, [id for id in ids if id not in whole]
+def merge(dist, version):
+    """`manifest.json` in DIST, of the images' parts: every usable board is in it, each once."""
+    parts = [json.loads(read(dist, f"{i}-{version[1:]}.manifest.json")) for i in plan.IMAGES]
+    text = json.dumps({"format": 1, "releases": [r for p in parts for r in p["releases"]]}, indent=1) + "\n"
+    listed = [id for ids in boards_of(text).values() for id in ids]
+    wrong = [b["id"] for b in plan.usable() if listed.count(b["id"]) != 1]
+    if wrong:
+        sys.exit(f"publish.py: no {version}: in no image or in several: {', '.join(wrong)}")
+    with open(os.path.join(dist, "manifest.json"), "w") as f:
+        f.write(text)
 
 
-def symbols(dist, version, name, ids):
-    """The ELFs of `ids` in one archive (they leave DIST)."""
-    path = os.path.join(dist, f"{name}-{version[1:]}.zip")
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for id in ids:
-            elf = os.path.join(dist, f"{id}-{version[1:]}.elf")
-            z.write(elf, os.path.basename(elf))
-            os.remove(elf)
-    return path
-
-
-def sums(files):
-    out = []
-    for f in sorted(files):
-        with open(f, "rb") as h:
-            out.append(f"{hashlib.file_digest(h, 'sha256').hexdigest()}  {os.path.basename(f)}\n")
-    return out
-
-
-def hardware():
-    return [id for id, b in plan.load_boards().items() if b["release"]]
-
-
-def stable(version, dist, target, notes_from):
-    whole, missing = split(dist, version)
+def release(version, dist, target, notes_from):
+    names, missing = expected(dist, version)
     if missing:
-        sys.exit(f"publish.py: no {version} without the files of {', '.join(missing)}")
+        sys.exit(f"publish.py: no {version} without {', '.join(missing)}")
+    merge(dist, version)
+    exists = False
     if not DRY:
         view = subprocess.run(["gh", "release", "view", version, "--json", "isDraft"], capture_output=True, text=True)
         exists = view.returncode == 0
         if exists and not json.loads(view.stdout)["isDraft"]:
             print(f"Release {version} already exists, skipping.")
             return
-    tested = hardware()
-    files = [f for id in whole for f in board_files(dist, version, id)]
-    files.append(symbols(dist, version, "debug-symbols", tested))
-    files.append(symbols(dist, version, "debug-symbols-boards", [id for id in whole if id not in tested]))
-    path = os.path.join(dist, "checksums.txt")
-    with open(path, "w") as f:
-        f.writelines(sums(files))
-    if DRY or not exists:  # (a draft is what an earlier try left)
+    # the symbols of all images in one archive
+    files = [os.path.join(dist, n) for n in ["manifest.json", *sorted(names)]]
+    files.append(os.path.join(dist, f"debug-symbols-{version[1:]}.zip"))
+    with zipfile.ZipFile(files[-1], "w", zipfile.ZIP_DEFLATED) as z:
+        for i in plan.IMAGES:
+            z.write(os.path.join(dist, f"{i}-{version[1:]}.elf"), f"{i}-{version[1:]}.elf")
+    sums = os.path.join(dist, "checksums.txt")
+    with open(sums, "w") as out:
+        for f in files:
+            with open(f, "rb") as h:
+                out.write(f"{hashlib.file_digest(h, 'sha256').hexdigest()}  {os.path.basename(f)}\n")
+    candidate = "-rc." in version
+    if not exists:  # (a draft is what an earlier try left)
         change("release", "create", version, "--draft", "--target", target, "--title", version, "--generate-notes",
-               *(["--notes-start-tag", notes_from] if notes_from else []))
-    upload(version, [*files, path])
-    change("release", "edit", version, "--draft=false", "--latest")
-    print(f"{version}: {len(whole)} boards")
+               *(["--prerelease"] if candidate else []), *(["--notes-start-tag", notes_from] if notes_from else []))
+    upload(version, [*files, sums])
+    change("release", "edit", version, "--draft=false", "--latest=false" if candidate else "--latest")
+    print(f"{version}: {len(plan.IMAGES)} images, {len(plan.usable())} boards")
 
 
-def boards(version, dist):
-    tested = hardware()
-    whole, missing = split(dist, version)
-    whole = [id for id in whole if id not in tested]
-    if not whole:
-        sys.exit("publish.py: no board's files")
-    # (no manifests: stations read those in `rc`)
-    files = [f for id in whole for f in board_files(dist, version, id)[:2]]
-    zipped = symbols(dist, version, "debug-symbols-boards", whole)
-    # The checksums first: an image is on offer as soon as it is there. The symbols last: they
-    # say that the candidate has its boards (`pick`).
-    old = (fetch(f"{DOWNLOAD}/{version}/checksums.txt") or b"").decode().splitlines(keepends=True)
-    new = sums([*files, zipped])
-    names = {line.split()[1] for line in new}
-    path = os.path.join(dist, "checksums.txt")
-    with open(path, "w") as f:
-        f.writelines([line for line in old if line.split()[1] not in names] + new)
-    upload(version, [path])
-    upload(version, files)
-    upload(version, [zipped])
-    rc(dist, whole)
-    if missing := [id for id in missing if id not in tested]:
-        print(f"::warning::{version} has no files of {', '.join(missing)}")
-
-
-def rc(dist, ids=None):
-    found = {os.path.basename(p)[len("manifest-"):-len(".json")]: p for p in glob.glob(os.path.join(dist, "manifest-*.json"))}
-    now = offered(found)
-    newer = []
-    for id, path in sorted(found.items()):
-        with open(path) as f:
-            tag = "v" + json.load(f)["releases"][0]["version"]
-        if (ids is None or id in ids) and (id not in now or order(tag) > order(now[id])):
-            newer.append(path)
+def rc(version, dist):
+    # (the manifests name the packages by their own release's URL)
+    names = ["manifest.json", *(f"manifest-{id}.json" for id in old_boards())]
+    now = {n: fetch(f"{DOWNLOAD}/rc/{n}") for n in names}
+    newer = [n for n in names if not now[n] or order(version_of(read(dist, n))) > order(version_of(now[n]))]
     if newer:
-        upload("rc", newer)
-    print(f"rc: {len(newer)} of {len(found)} manifests are newer")
+        upload("rc", [os.path.join(dist, n) for n in newer])
+    print(f"rc: {len(newer)} of {len(names)} manifests are newer")
+    index(version)
 
 
 def index(version):
-    """The Worker of web/flash reads this file: GitHub's own list is megabytes with every board's
-    assets, and rate limited."""
-    def listed():
-        return [{"tag_name": r["tag_name"], "prerelease": r["prerelease"], "published_at": r["published_at"],
-                 "assets": [{"name": n, "size": size} for n, (_, size) in sorted(r["assets"].items())
-                            if n == "checksums.txt" or n.endswith("-full.bin")]} for r in releases()]
-    now = listed()
-    for _ in range(6):  # (GitHub's list may trail; another run may publish at the same time)
-        have = now
-        if any(r["tag_name"] == version for r in have):
-            with tempfile.TemporaryDirectory() as d:
-                path = os.path.join(d, "releases.json")
-                with open(path, "w") as f:
-                    json.dump(have, f, separators=(",", ":"))
-                upload("rc", [path])
-        time.sleep(5)
-        now = listed()
-        if now == have and any(r["tag_name"] == version for r in now):
-            print(f"index: {len(now)} releases")
-            return
-    sys.exit(f"publish.py: {version} is not in GitHub's list")
-
-
-def of_board(name, tag):
-    """The board whose image or package `name` is, or None."""
-    m = re.fullmatch(rf"([a-z0-9_-]+)-{re.escape(tag[1:])}(?:-full\.bin|\.gbfw)", name)
-    return m and m[1]
-
-
-def extra(r, tested):
-    """The files that `boards` put into a candidate."""
-    return {n: a for n, a in r["assets"].items()
-            if n == f"debug-symbols-boards-{r['tag_name'][1:]}.zip" or of_board(n, r["tag_name"]) not in (None, *tested)}
-
-
-def prune():
-    tested = hardware()
-    candidates = [r for r in releases() if r["prerelease"] and "-rc." in r["tag_name"]]
-    old = [r for r in candidates if extra(r, tested)][KEEP:]
-    ids = {of_board(n, r["tag_name"]) for r in old for n in extra(r, tested)} - {None}
-    use = offered(ids)  # (a board that did not build since: its manifest still names the old package)
-    count = size = 0
-    for r in old:
-        for name, (id, bytes) in extra(r, tested).items():
-            if use.get(of_board(name, r["tag_name"])) != r["tag_name"]:
-                change("api", "-X", "DELETE", f"repos/{REPO}/releases/assets/{id}")
-                count, size = count + 1, size + bytes
-    print(f"prune: {count} files, {size / 1e6:.0f} MB, from {len(old)} candidates")
-
-
-def pick(tag):
-    candidates = [r for r in releases() if r["prerelease"]]
-    done = [r["tag_name"] for r in candidates if f"debug-symbols-boards-{r['tag_name'][1:]}.zip" in r["assets"]]
-    if tag:
-        if not any(r["tag_name"] == tag for r in candidates):
-            sys.exit(f"publish.py: no candidate {tag}")
-    elif not candidates or candidates[0]["tag_name"] in done:
-        return
+    """The Worker of web/flash reads this file: GitHub's own list is megabytes and rate limited. Of
+    a release, what the installer can write: `images` (their boards), or the full images of single
+    boards (v0.5.0 and older, the first candidates of v0.6.0)."""
+    images = {r["tag_name"]: r["images"] for r in json.loads(fetch(f"{DOWNLOAD}/rc/releases.json") or b"[]") if "images" in r}
+    for _ in range(6):  # (GitHub's list may trail)
+        listed = releases()
+        if any(r["tag_name"] == version for r in listed):
+            break
+        time.sleep(10)
     else:
-        tag = candidates[0]["tag_name"]
-    print(tag, next((t for t in done if order(t) < order(tag)), ""))
+        sys.exit(f"publish.py: {version} is not in GitHub's list")
+    out = []
+    for r in listed:
+        tag = r["tag_name"]
+        if tag not in images and "manifest.json" in r["assets"]:
+            images[tag] = boards_of(fetch(f"{DOWNLOAD}/{tag}/manifest.json"))
+        own = images.get(tag)
+        kind = r"-boot-\d+mb\.bin|\.gbfw" if own else r"-full\.bin"
+        ids = own or {b["id"] for b in plan.usable()}
+        wanted = re.compile(rf"checksums\.txt|({'|'.join(map(re.escape, ids))})-{re.escape(tag[1:])}({kind})")
+        out.append({"tag_name": tag, "prerelease": r["prerelease"], "published_at": r["published_at"],
+                    **({"images": own} if own else {}),
+                    "assets": [{"name": n, "size": size} for n, size in sorted(r["assets"].items()) if wanted.fullmatch(n)]})
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "releases.json")
+        with open(path, "w") as f:
+            json.dump(out, f, separators=(",", ":"))
+        upload("rc", [path])
+    print(f"releases.json: {len(out)} releases")
 
 
-def report(run, green, version, since):
+def report(run, green, sha, since):
     url = f"https://github.com/{REPO}/actions/runs/{run}"
     issue = gh("api", f"repos/{REPO}/issues?state=open&creator=github-actions[bot]", "--jq",
                f'[.[] | select(.title == "{ISSUE}") | .number][0] // empty').strip()
     if green:
         if issue:
-            change("issue", "close", issue, "--comment", f"Green for {version}: {url}")
+            change("issue", "close", issue, "--comment", f"Green at {sha}: {url}")
         return
-    text = [f"[The run]({url}) for {version or 'the newest candidate'} failed."]
+    text = [f"[The run]({url}) at {sha} failed."]
     if since:
-        text.append(f"New since the run before: [{since}...{version}](https://github.com/{REPO}/compare/{since}...{version}).")
+        text.append(f"New since the run before: [{since[:7]}...{sha[:7]}](https://github.com/{REPO}/compare/{since}...{sha}).")
     text.append("")
     jobs = gh("api", "--paginate", f"repos/{REPO}/actions/runs/{run}/jobs?per_page=100", "--jq",
               '.jobs[] | select(.conclusion | IN("failure", "cancelled", "timed_out")) | [.id, .name, .html_url]')
@@ -317,20 +241,12 @@ def main():
             options[name] = args[at + 1]
             del args[at:at + 2]
     match args:
-        case ["stable", version, dist] if order(version) or DRY:
-            stable(version, dist, options["--target"], options.get("--notes-from"))
-        case ["boards", version, dist] if order(version) or DRY:
-            boards(version, dist)
-        case ["rc", dist]:
-            rc(dist)
-        case ["index", version]:
-            index(version)
-        case ["prune"]:
-            prune()
-        case ["pick", *tag] if len(tag) < 2:
-            pick(tag[0] if tag else None)
-        case ["report", run, green, version, since]:
-            report(run, green == "true", version, since)
+        case ["release", version, dist] if order(version) or DRY:
+            release(version, dist, options["--target"], options.get("--notes-from"))
+        case ["rc", version, dist] if order(version):
+            rc(version, dist)
+        case ["report", run, green, sha, since]:
+            report(run, green == "true", sha, since)
         case _:
             sys.exit(__doc__)
 

@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use fwupdate::image::{self, ImageError};
 use fwupdate::manifest::MAX_URL;
-use fwupdate::package::{EXTENSION, HEADER_LEN};
+use fwupdate::package::{EXTENSION, HEADER_LEN, RECORD_BOARDS};
 use fwupdate::{BoardId, Header, Version};
 use sha2::{Digest, Sha256};
 
@@ -20,6 +20,8 @@ usage:
                          (espflash save-image --chip esp32 ELF APP.bin; not the merged image)
       --for ID           the image's id (s3-compact); a board's (core2-v13) for the stations from
                          when each board had its own image
+      --boards \"ID ...\"  the boards the image holds: a station on none of them refuses the package.
+                         Without: only for the board named by --for
       --version X.Y.Z    firmware version (major, minor up to 255; patch up to 65535);
                          default: the version in the image's application descriptor, and
                          it must equal that one (the station would refuse the package)
@@ -35,9 +37,10 @@ usage:
       check header, SHA-256 and the image inside; print what the package contains
 
   fwpack manifest [options] -o manifest.json PACKAGE...
-      write the manifest that lists the given packages (upload it next to them)
+      write the manifest that lists the given packages (upload it next to them) with their images and
+      boards: manifest.json, one for all stations. Of packages that do not say their boards: the
+      manifest of the one board they are for, as stations before v0.6.0 read it
       --base-url URL     prefix for the package URLs (default: relative to the manifest)
-      --boards \"ID ...\"  the boards the releases are for (default: not said: any)
       --rollout X.Y.Z=N  offer this version automatically to N percent of the stations
       --notes X.Y.Z=TEXT free text for humans
 
@@ -173,6 +176,7 @@ fn pack(args: &[String]) -> Result<(), Fail> {
         &[
             "--image",
             "--for",
+            "--boards",
             "--version",
             "--min-from",
             "--build",
@@ -185,6 +189,21 @@ fn pack(args: &[String]) -> Result<(), Fail> {
         return fail(format!("unexpected argument {}", a.positional[0]));
     }
     let id = image_id(a.need("--for")?)?;
+    let mut trailer = Vec::new();
+    if let Some(boards) = a.get("--boards") {
+        let mut ids = Vec::new();
+        for board in boards.split_ascii_whitespace() {
+            ids.push(image_id(board)?.to_string());
+        }
+        let ids = ids.join(" ");
+        // (readers look at the first page only)
+        if ids.is_empty() || 4 + ids.len() > fwupdate::install::PAGE {
+            return fail("--boards: between one board and 4 KiB of ids");
+        }
+        trailer.extend_from_slice(&RECORD_BOARDS.to_le_bytes());
+        trailer.extend_from_slice(&(ids.len() as u16).to_le_bytes());
+        trailer.extend_from_slice(ids.as_bytes());
+    }
     let chip = chip_arg(a.need("--chip")?)?;
     let path = a.need("--image")?;
     let mut data = std::fs::read(path).map_err(|e| Fail(format!("{path}: {e}")))?;
@@ -254,13 +273,14 @@ fn pack(args: &[String]) -> Result<(), Fail> {
         image_len: data.len() as u32,
         sha256,
         build: Header::build_tag(&build),
-        trailer_len: 0,
+        trailer_len: trailer.len() as u32,
     };
     let out = a.get("-o").map_or_else(
         || PathBuf::from(format!("{id}-{version}.{EXTENSION}")),
         PathBuf::from,
     );
     let mut bytes = header.encode().to_vec();
+    bytes.extend_from_slice(&trailer);
     bytes.extend_from_slice(&data);
     std::fs::write(&out, &bytes).map_err(|e| Fail(format!("{}: {e}", out.display())))?;
     println!(
@@ -291,6 +311,8 @@ fn version_or_any(text: &str) -> Result<Version, Fail> {
 /// A package file, checked: header, lengths, hash.
 struct Package {
     header: Header,
+    /// The boards it says it is for.
+    boards: Vec<String>,
     image: Vec<u8>,
     file_len: u64,
 }
@@ -318,8 +340,20 @@ fn load_package(path: &str) -> Result<Package, Fail> {
             "{path}: the image does not match the SHA-256 in the header"
         ));
     }
+    let trailer = &bytes[HEADER_LEN..start];
+    let boards = match trailer {
+        [t0, t1, l0, l1, data @ ..] if u16::from_le_bytes([*t0, *t1]) == RECORD_BOARDS => {
+            let len = u16::from_le_bytes([*l0, *l1]) as usize;
+            let Some(ids) = data.get(..len).and_then(|d| std::str::from_utf8(d).ok()) else {
+                return fail(format!("{path}: the list of boards is damaged"));
+            };
+            ids.split(' ').map(String::from).collect()
+        }
+        _ => Vec::new(),
+    };
     Ok(Package {
         header,
+        boards,
         image,
         file_len: bytes.len() as u64,
     })
@@ -335,6 +369,9 @@ fn verify(args: &[String]) -> Result<(), Fail> {
     println!("package: {path}");
     println!("format: {}", fwupdate::package::FORMAT);
     println!("for: {}", h.image);
+    if !pkg.boards.is_empty() {
+        println!("boards: {}", pkg.boards.join(" "));
+    }
     println!("version: {}", h.version);
     if h.min_from.is_none() {
         println!("min_from: any");
@@ -418,11 +455,7 @@ fn per_version<'a>(a: &'a Args, name: &'a str) -> Result<Vec<(Version, &'a str)>
 }
 
 fn manifest(args: &[String]) -> Result<(), Fail> {
-    let a = parse_args(
-        args,
-        &["--base-url", "--boards", "--rollout", "--notes", "-o"],
-        &[],
-    )?;
+    let a = parse_args(args, &["--base-url", "--rollout", "--notes", "-o"], &[])?;
     let out = a.need("-o")?;
     if a.positional.is_empty() {
         return fail("manifest needs at least one package");
@@ -433,28 +466,28 @@ fn manifest(args: &[String]) -> Result<(), Fail> {
     if !base.is_empty() && !(base.starts_with("https://") || base.starts_with("http://")) {
         return fail("--base-url must start with https:// or http://");
     }
-    let mut releases: Vec<(Version, String)> = Vec::new();
-    let mut image: Option<BoardId> = None;
-    let mut boards = String::new();
-    for id in a.get("--boards").unwrap_or("").split_ascii_whitespace() {
-        let sep = if boards.is_empty() { "" } else { ", " };
-        let _ = write!(boards, "{sep}\"{}\"", image_id(id)?);
-    }
+    let mut releases: Vec<(Version, BoardId, String)> = Vec::new();
+    // (the image of every package, and whether they say their boards)
+    let mut kind: Option<(BoardId, bool)> = None;
     for path in &a.positional {
         let pkg = load_package(path)?;
         let h = &pkg.header;
         image::validate(&pkg.image).map_err(|e| Fail(format!("{path}: {e}")))?;
-        match image {
-            None => image = Some(h.image),
-            Some(i) if i != h.image => {
+        let says = !pkg.boards.is_empty();
+        match kind {
+            None => kind = Some((h.image, says)),
+            Some((i, said)) if said != says || (!says && i != h.image) => {
                 return fail(format!(
-                    "{path} is for {}, the others for {i}: one manifest per image",
+                    "{path} is for {}, another for {i}: packages without a list of boards need a manifest per board",
                     h.image
                 ));
             }
             Some(_) => {}
         }
-        if releases.iter().any(|(ver, _)| *ver == h.version) {
+        if releases
+            .iter()
+            .any(|(ver, image, _)| *ver == h.version && *image == h.image)
+        {
             return fail(format!("version {} is listed twice", h.version));
         }
         let name = Path::new(path)
@@ -471,15 +504,21 @@ fn manifest(args: &[String]) -> Result<(), Fail> {
                 "{url}: URLs must be printable ASCII without spaces, at most {MAX_URL} bytes"
             ));
         }
-        let mut entry = format!(
-            "    {{\n      \"version\": \"{}\",\n      \"url\": {},\n      \"size\": {},\n      \"sha256\": \"{}\"",
+        let mut entry = String::from("    {\n");
+        if says {
+            let _ = writeln!(entry, "      \"image\": \"{}\",", h.image);
+        }
+        let _ = write!(
+            entry,
+            "      \"version\": \"{}\",\n      \"url\": {},\n      \"size\": {},\n      \"sha256\": \"{}\"",
             h.version,
             json_string(&url),
             pkg.file_len,
             hex(&h.sha256)
         );
-        if !boards.is_empty() {
-            let _ = write!(entry, ",\n      \"boards\": [{boards}]");
+        if says {
+            let ids = pkg.boards.join("\", \"");
+            let _ = write!(entry, ",\n      \"boards\": [\"{ids}\"]");
         }
         if !h.min_from.is_none() {
             let _ = write!(entry, ",\n      \"min_from\": \"{}\"", h.min_from);
@@ -496,24 +535,30 @@ fn manifest(args: &[String]) -> Result<(), Fail> {
             let _ = write!(entry, ",\n      \"notes\": {}", json_string(text));
         }
         entry.push_str("\n    }");
-        releases.push((h.version, entry));
+        releases.push((h.version, h.image, entry));
     }
     for (ver, _) in rollouts.iter().chain(&notes) {
-        if !releases.iter().any(|(listed, _)| listed == ver) {
+        if !releases.iter().any(|(listed, ..)| listed == ver) {
             return fail(format!("version {ver} is not among the packages"));
         }
     }
     releases.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let image = image.expect("at least one package");
+    let (image, says) = kind.expect("at least one package");
+    let board = if says {
+        String::new()
+    } else {
+        format!("  \"board\": \"{image}\",\n")
+    };
     let text = format!(
-        "{{\n  \"format\": 1,\n  \"board\": \"{image}\",\n  \"releases\": [\n{}\n  ]\n}}\n",
+        "{{\n  \"format\": 1,\n{board}  \"releases\": [\n{}\n  ]\n}}\n",
         releases
             .iter()
-            .map(|(_, e)| e.as_str())
+            .map(|(_, _, e)| e.as_str())
             .collect::<Vec<_>>()
             .join(",\n")
     );
-    if text.len() >= fwupdate::install::PAGE {
+    // (stations before v0.6.0 read their board's in one piece)
+    if !says && text.len() >= fwupdate::install::PAGE {
         return fail(format!(
             "the manifest would be {} bytes; the station reads at most {}: list fewer releases",
             text.len(),
@@ -522,7 +567,8 @@ fn manifest(args: &[String]) -> Result<(), Fail> {
     }
     std::fs::write(out, &text).map_err(|e| Fail(format!("{out}: {e}")))?;
     println!(
-        "{out}: {image}, {} release(s), newest {}",
+        "{out}: {}, {} release(s), newest {}",
+        if says { "every board" } else { image.as_str() },
         releases.len(),
         releases[0].0
     );

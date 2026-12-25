@@ -1,32 +1,33 @@
-//! The update manifest: a small JSON file next to the packages on any static host.
+//! The update manifest: one small JSON file per release, `manifest.json` next to the packages. Every
+//! station reads the same file and looks for its **board** in it; which image that board runs is
+//! what the file says, and may change from release to release.
 //!
 //! ```json
 //! {
 //!   "format": 1,
-//!   "board": "s3-compact",
 //!   "releases": [
-//!     { "version": "1.4.0", "url": "s3-compact-1.4.0.gbfw", "size": 3145932,
-//!       "sha256": "9f2c...", "boards": ["sticks3", "cores3"], "min_from": "1.2.0",
-//!       "rollout": 25, "notes": "..." }
+//!     { "image": "s3-compact", "boards": ["sticks3", "atk-s3-box"], "version": "1.4.0",
+//!       "url": "s3-compact-1.4.0.gbfw", "size": 3145932, "sha256": "9f2c...",
+//!       "min_from": "1.2.0", "rollout": 25, "notes": "..." }
 //!   ]
 //! }
 //! ```
 //!
-//! * `board`: the image the packages are of (the key is from when each board had its own).
-//! * `boards` (optional): the boards this release is for. A station on another one is not offered
-//!   it. A board that moved to another image finds that image here, packed for this one, in a
-//!   release of its own (docs/decisions/firmware-updates.md).
+//! * `boards`: whom the release is for. A station on no list is offered nothing.
+//! * `image`: the image in the package, which the package's header must name too.
 //! * `url`: absolute, or relative to the manifest's own URL.
 //! * `size`: length of the package file. `sha256`: of the application image inside (the same
 //!   value as in the package header). The station compares both with the package it gets.
 //! * `min_from` (optional): releases that cannot be installed over older versions.
 //! * `rollout` (optional, 0..=100, default 100): share of stations the *automatic* check
 //!   offers this release to, see [`rollout_bucket`].
-//! * Unknown keys are ignored; a `format` above 1 is refused.
+//! * Unknown keys are ignored. A release for other boards may look as it likes, and one for this
+//!   board too beside one that the station understands: so the file can grow. A `format` above 1 is refused by every station in the field: a change they cannot
+//!   read needs another file name beside this one.
 //!
 //! The manifest is trusted as far as the HTTPS connection it came over is (see README,
-//! "Threat model"); it is parsed in place from a caller-provided buffer by a scanner that
-//! knows just enough JSON, without allocation.
+//! "Threat model"). It is read as it arrives, a buffer at a time ([`Reader`]): its length is bounded by
+//! [`MAX_LEN`], not by memory.
 
 use core::fmt;
 
@@ -34,7 +35,9 @@ use crate::Version;
 use crate::crc::{crc32, rom_crc32_le};
 use crate::package::{BoardId, Identity, Origin};
 
-pub const MANIFEST_FORMAT: u64 = 1;
+pub const MANIFEST_FORMAT: u32 = 1;
+/// Longest manifest: a file that never ends must not keep the updater for ever.
+pub const MAX_LEN: usize = 256 * 1024;
 /// Longest URL (after resolving against the manifest's).
 pub const MAX_URL: usize = 255;
 
@@ -45,13 +48,11 @@ pub enum ManifestError {
     Syntax(usize),
     /// `format` is newer than this firmware.
     UnsupportedFormat,
-    /// The manifest is another image's.
-    WrongImage,
-    /// A release lacks a field or has an unusable value (index of the release).
+    /// The board's release lacks a field or has an unusable value (index of the release).
     BadRelease(usize),
     /// A URL longer than [`MAX_URL`].
     UrlTooLong,
-    /// The manifest did not fit the buffer.
+    /// Longer than [`MAX_LEN`].
     TooLarge,
 }
 
@@ -62,7 +63,6 @@ impl fmt::Display for ManifestError {
             ManifestError::UnsupportedFormat => {
                 f.write_str("update manifest needs a newer firmware")
             }
-            ManifestError::WrongImage => f.write_str("update manifest is for another image"),
             ManifestError::BadRelease(i) => {
                 write!(f, "update manifest: release {i} is incomplete")
             }
@@ -162,6 +162,8 @@ impl fmt::Debug for Url {
 /// One release of the manifest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Release {
+    /// The image in the package.
+    pub image: BoardId,
     pub version: Version,
     pub min_from: Version,
     /// Length of the package file.
@@ -198,8 +200,8 @@ pub struct Chooser<'a> {
 }
 
 impl Chooser<'_> {
-    fn eligible(&self, r: &Raw) -> bool {
-        if !r.for_me || r.min_from > self.me.running {
+    fn eligible(&self, r: &Release) -> bool {
+        if r.min_from > self.me.running {
             return false;
         }
         match self.origin {
@@ -216,79 +218,247 @@ impl Chooser<'_> {
     }
 }
 
-/// Choose the release to install from manifest text: the highest version that this station
-/// may install. `Ok(None)`: nothing to do.
+/// Reads a manifest piece by piece and chooses the release to install: the highest version for this
+/// board that the station may install.
 ///
 /// * [`Origin::Auto`]: only versions above the running one, inside the rollout, not the
 ///   skipped image.
 /// * [`Origin::Owner`]: the highest version installable from here, even if it is the running
 ///   one or older (the caller decides what to tell the user, [`crate::Relation`]).
-pub fn choose(json: &[u8], chooser: &Chooser<'_>) -> Result<Option<Release>, ManifestError> {
-    let mut p = Scanner { s: json, i: 0 };
-    let mut best: Option<Raw> = None;
-    let mut first = true;
-    while let Some(key) = p.member(&mut first)? {
-        match key {
-            b"format" => {
-                if p.number()? > MANIFEST_FORMAT {
-                    return Err(ManifestError::UnsupportedFormat);
-                }
-            }
-            b"board" => {
-                let (start, end) = p.string()?;
-                if json[start..end] != *chooser.me.image.as_str().as_bytes() {
-                    return Err(ManifestError::WrongImage);
-                }
-            }
-            b"releases" => {
-                let mut index = 0;
-                let mut first = true;
-                while p.item(&mut first)? {
-                    let r = release(&mut p, index, &chooser.me.board)?;
-                    index += 1;
-                    if chooser.eligible(&r) && best.is_none_or(|b| r.version > b.version) {
-                        best = Some(r);
-                    }
-                }
-            }
-            _ => p.skip(0)?,
-        }
-    }
-    p.ws();
-    if p.i != p.s.len() {
-        return Err(ManifestError::Syntax(p.i));
-    }
-    let Some(raw) = best else {
-        return Ok(None);
-    };
-    // only the chosen release's URL is decoded
-    let (start, end) = raw.url;
-    let mut url = Url::empty();
-    unescape(&json[start..end], &mut url).map_err(|e| match e {
-        ManifestError::Syntax(at) => ManifestError::Syntax(start + at),
-        other => other,
-    })?;
-    Ok(Some(Release {
-        version: raw.version,
-        min_from: raw.min_from,
-        size: raw.size,
-        sha256: raw.sha256,
-        url,
-        rollout: raw.rollout,
-    }))
+pub struct Reader<'a> {
+    chooser: Chooser<'a>,
+    json: Json,
+    /// The key whose value comes, of the file and of a release.
+    section: Section,
+    field: Field,
+    index: usize,
+    entry: Entry,
+    /// A release for the board was understood; else why the first one was not.
+    understood: bool,
+    bad: Option<ManifestError>,
+    best: Option<Release>,
 }
 
-/// A release as scanned: the URL still as a range of the manifest text.
-#[derive(Clone, Copy)]
-struct Raw {
-    version: Version,
-    min_from: Version,
-    size: u32,
-    sha256: [u8; 32],
-    url: (usize, usize),
-    rollout: u8,
-    /// It names this station's board, or none.
+/// The file's keys that matter.
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Other,
+    Format,
+    Releases,
+}
+
+/// A release's.
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Other,
+    Image,
+    Boards,
+    Version,
+    MinFrom,
+    Size,
+    Sha256,
+    Url,
+    Rollout,
+}
+
+/// A release as far as it was read.
+struct Entry {
+    release: Release,
     for_me: bool,
+    have_hash: bool,
+    /// The first unusable value.
+    bad: Option<ManifestError>,
+}
+
+impl Entry {
+    const fn new() -> Entry {
+        Entry {
+            release: Release {
+                image: BoardId([0; 16]),
+                version: Version::NONE,
+                min_from: Version::NONE,
+                size: 0,
+                sha256: [0; 32],
+                url: Url::empty(),
+                rollout: 100,
+            },
+            for_me: false,
+            have_hash: false,
+            bad: None,
+        }
+    }
+}
+
+// where in the file a token is: the depth of what holds it
+const FILE: u8 = 1;
+const LIST: u8 = 2;
+const RELEASE: u8 = 3;
+const BOARDS: u8 = 4;
+
+impl<'a> Reader<'a> {
+    pub fn new(chooser: Chooser<'a>) -> Reader<'a> {
+        Reader {
+            chooser,
+            json: Json::new(),
+            section: Section::Other,
+            field: Field::Other,
+            index: 0,
+            entry: Entry::new(),
+            understood: false,
+            bad: None,
+            best: None,
+        }
+    }
+
+    /// The next bytes of the file.
+    pub fn feed(&mut self, bytes: &[u8]) -> Result<(), ManifestError> {
+        for &c in bytes {
+            if self.json.at == MAX_LEN {
+                return Err(ManifestError::TooLarge);
+            }
+            // (a number's end is the byte after it, which has a meaning of its own)
+            loop {
+                let (token, taken) = self.json.byte(c)?;
+                if let Some(token) = token {
+                    self.token(token)?;
+                }
+                if taken {
+                    break;
+                }
+            }
+            self.json.at += 1;
+        }
+        Ok(())
+    }
+
+    /// The file is over. `Ok(None)`: nothing to do.
+    pub fn finish(self) -> Result<Option<Release>, ManifestError> {
+        match (self.json.state, self.bad) {
+            (Expect::End, Some(why)) if !self.understood => Err(why),
+            (Expect::End, _) => Ok(self.best),
+            _ => Err(ManifestError::Syntax(self.json.at)),
+        }
+    }
+
+    fn token(&mut self, token: Token) -> Result<(), ManifestError> {
+        let at = self.json.depth;
+        let wrong = Err(ManifestError::Syntax(self.json.at));
+        let text = self.json.text();
+        match (at, token) {
+            (FILE, Token::Open { object: false }) => return wrong,
+            (FILE, Token::Key) => {
+                self.section = match text {
+                    Some(b"format") => Section::Format,
+                    Some(b"releases") => Section::Releases,
+                    _ => Section::Other,
+                }
+            }
+            (FILE, Token::Word) if self.section == Section::Format => match number(text) {
+                Some(n) if n <= MANIFEST_FORMAT => {}
+                Some(_) => return Err(ManifestError::UnsupportedFormat),
+                None => return wrong,
+            },
+            (FILE, Token::Text | Token::Word) if self.section != Section::Other => return wrong,
+            _ if self.section != Section::Releases => {}
+            (LIST, Token::Open { object: true }) | (RELEASE, Token::Open { object: false }) => {
+                return wrong;
+            }
+            (RELEASE, Token::Open { object: true }) => self.entry = Entry::new(),
+            (RELEASE, Token::Key) => {
+                self.field = match text {
+                    Some(b"image") => Field::Image,
+                    Some(b"boards") => Field::Boards,
+                    Some(b"version") => Field::Version,
+                    Some(b"min_from") => Field::MinFrom,
+                    Some(b"size") => Field::Size,
+                    Some(b"sha256") => Field::Sha256,
+                    Some(b"url") => Field::Url,
+                    Some(b"rollout") => Field::Rollout,
+                    _ => Field::Other,
+                }
+            }
+            (RELEASE, Token::Text | Token::Word) => {
+                if self.value(token == Token::Text).is_none() {
+                    let why = match self.field {
+                        Field::Url if self.json.unusable => ManifestError::UrlTooLong,
+                        _ => ManifestError::BadRelease(self.index),
+                    };
+                    self.entry.bad.get_or_insert(why);
+                }
+            }
+            (BOARDS, Token::Text) if self.field == Field::Boards => {
+                self.entry.for_me |= text == Some(self.chooser.me.board.as_str().as_bytes());
+            }
+            // the end of a release
+            (LIST, Token::Close) => {
+                let e = &self.entry;
+                let r = &e.release;
+                let whole = r.image.0[0] != 0
+                    && !r.version.is_none()
+                    && r.size != 0
+                    && e.have_hash
+                    && !r.url.as_str().is_empty();
+                match e.bad {
+                    _ if !e.for_me => {}
+                    None if whole => {
+                        self.understood = true;
+                        let better = self.best.as_ref().is_none_or(|b| r.version > b.version);
+                        if better && self.chooser.eligible(r) {
+                            self.best = Some(*r);
+                        }
+                    }
+                    why => {
+                        let why = why.unwrap_or(ManifestError::BadRelease(self.index));
+                        self.bad.get_or_insert(why);
+                    }
+                }
+                self.index += 1;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// A release's value, as text or as a bare word (a number). `None`: unusable.
+    fn value(&mut self, quoted: bool) -> Option<()> {
+        let r = &mut self.entry.release;
+        let wants_text = !matches!(self.field, Field::Size | Field::Rollout);
+        if self.field == Field::Other {
+            return Some(());
+        }
+        if quoted != wants_text {
+            return None;
+        }
+        let bytes = self.json.text()?;
+        let text = core::str::from_utf8(bytes).ok()?;
+        match self.field {
+            Field::Image => r.image = BoardId::new(text)?,
+            Field::Version => r.version = Version::parse(text)?,
+            Field::MinFrom => r.min_from = Version::parse(text)?,
+            Field::Url => r.url = Url::new(text)?,
+            Field::Size => r.size = number(Some(bytes))?,
+            Field::Rollout => r.rollout = number(Some(bytes)).filter(|n| *n <= 100)? as u8,
+            Field::Sha256 => {
+                if bytes.len() != 64 {
+                    return None;
+                }
+                for (o, pair) in r.sha256.iter_mut().zip(bytes.chunks(2)) {
+                    *o = hex_digit(pair[0])? << 4 | hex_digit(pair[1])?;
+                }
+                self.entry.have_hash = true;
+            }
+            Field::Boards => return None, // (not a list)
+            Field::Other => {}
+        }
+        Some(())
+    }
+}
+
+/// The whole manifest at once ([`Reader`]).
+pub fn choose(json: &[u8], chooser: &Chooser<'_>) -> Result<Option<Release>, ManifestError> {
+    let mut reader = Reader::new(*chooser);
+    reader.feed(json)?;
+    reader.finish()
 }
 
 fn hex_digit(c: u8) -> Option<u8> {
@@ -300,243 +470,219 @@ fn hex_digit(c: u8) -> Option<u8> {
     }
 }
 
-fn release(p: &mut Scanner<'_>, index: usize, me: &BoardId) -> Result<Raw, ManifestError> {
-    let bad = ManifestError::BadRelease(index);
-    let mut r = Raw {
-        version: Version::NONE,
-        min_from: Version::NONE,
-        size: 0,
-        sha256: [0; 32],
-        url: (0, 0),
-        rollout: 100,
-        for_me: true,
-    };
-    let mut have_hash = false;
-    let mut first = true;
-    while let Some(key) = p.member(&mut first)? {
-        match key {
-            b"version" => r.version = Version::parse(p.text()?).ok_or(bad)?,
-            b"min_from" => r.min_from = Version::parse(p.text()?).ok_or(bad)?,
-            b"size" => r.size = u32::try_from(p.number()?).map_err(|_| bad)?,
-            b"sha256" => {
-                let hex = p.text()?.as_bytes();
-                if hex.len() != 64 {
-                    return Err(bad);
-                }
-                for (o, pair) in r.sha256.iter_mut().zip(hex.chunks(2)) {
-                    *o = hex_digit(pair[0]).ok_or(bad)? << 4 | hex_digit(pair[1]).ok_or(bad)?;
-                }
-                have_hash = true;
-            }
-            b"url" => r.url = p.string()?,
-            b"rollout" => r.rollout = u8::try_from(p.number()?).map_err(|_| bad)?,
-            b"boards" => {
-                r.for_me = false;
-                let mut first = true;
-                while p.item(&mut first)? {
-                    r.for_me |= p.text()? == me.as_str();
-                }
-            }
-            _ => p.skip(0)?,
+/// An unsigned integer.
+fn number(text: Option<&[u8]>) -> Option<u32> {
+    let text = text.filter(|t| !t.is_empty())?;
+    text.iter().try_fold(0u32, |n, &c| {
+        if !c.is_ascii_digit() {
+            return None;
         }
-    }
-    if r.version.is_none() || r.size == 0 || !have_hash || r.url.1 <= r.url.0 || r.rollout > 100 {
-        return Err(bad);
-    }
-    Ok(r)
+        n.checked_mul(10)?.checked_add((c - b'0') as u32)
+    })
 }
 
-/// Decode JSON string escapes into `out` (URLs: ASCII only).
-fn unescape(raw: &[u8], out: &mut Url) -> Result<(), ManifestError> {
-    let mut i = 0;
-    while i < raw.len() {
-        let c = if raw[i] == b'\\' {
-            i += 1;
-            match raw.get(i) {
-                Some(b'/') => b'/',
-                Some(b'u') => {
-                    let hex = raw.get(i + 1..i + 5).ok_or(ManifestError::Syntax(i))?;
-                    let mut v = 0u32;
-                    for &h in hex {
-                        v = v << 4 | hex_digit(h).ok_or(ManifestError::Syntax(i))? as u32;
-                    }
-                    i += 4;
-                    u8::try_from(v).map_err(|_| ManifestError::Syntax(i))?
-                }
-                // quotes, backslashes and control characters have no place in a URL
-                _ => return Err(ManifestError::Syntax(i)),
+const MAX_DEPTH: u8 = 8;
+
+/// JSON as it arrives, byte by byte: enough to follow the structure of any file and to hand out
+/// its short texts.
+struct Json {
+    /// Bytes taken.
+    at: usize,
+    state: Expect,
+    /// How many objects and lists are open; for each a bit, set for an object.
+    depth: u8,
+    objects: u16,
+    /// The text or word being read, decoded.
+    text: [u8; MAX_URL],
+    len: usize,
+    /// It is longer than that, or has a character that is not ASCII in an escape.
+    unusable: bool,
+}
+
+/// What may come next.
+#[derive(Clone, Copy, PartialEq)]
+enum Expect {
+    Value,
+    /// A value, or the end of the list.
+    Item,
+    Key,
+    /// A key, or the end of the object.
+    FirstKey,
+    Colon,
+    /// A comma, or the end of what is open.
+    Comma,
+    Text {
+        key: bool,
+    },
+    Escape {
+        key: bool,
+    },
+    Hex {
+        key: bool,
+        left: u8,
+        value: u16,
+    },
+    Word,
+    End,
+}
+
+/// What was read; the words are in [`Json::text`].
+#[derive(Clone, Copy, PartialEq)]
+enum Token {
+    Open {
+        object: bool,
+    },
+    /// (the depth is the outer one's again)
+    Close,
+    Key,
+    Text,
+    /// A number, `true`, `false` or `null`.
+    Word,
+}
+
+impl Json {
+    const fn new() -> Json {
+        Json {
+            at: 0,
+            state: Expect::Value,
+            depth: 0,
+            objects: 0,
+            text: [0; MAX_URL],
+            len: 0,
+            unusable: false,
+        }
+    }
+
+    /// The last text or word; `None`: too long, or not ASCII.
+    fn text(&self) -> Option<&[u8]> {
+        (!self.unusable).then_some(&self.text[..self.len])
+    }
+
+    fn start(&mut self, state: Expect) {
+        (self.len, self.unusable, self.state) = (0, false, state);
+    }
+
+    fn push(&mut self, c: u8) {
+        match self.text.get_mut(self.len) {
+            Some(b) => (*b, self.len) = (c, self.len + 1),
+            None => self.unusable = true,
+        }
+    }
+
+    /// One byte: the token it ends, and whether it was used up (else it is to be given again).
+    fn byte(&mut self, c: u8) -> Result<(Option<Token>, bool), ManifestError> {
+        let wrong = Err(ManifestError::Syntax(self.at));
+        let after = |depth: u8| {
+            if depth == 0 {
+                Expect::End
+            } else {
+                Expect::Comma
             }
-        } else {
-            raw[i]
         };
-        i += 1;
-        if !(0x21..0x7F).contains(&c) {
-            return Err(ManifestError::Syntax(i));
-        }
-        if !out.push(&[c]) {
-            return Err(ManifestError::UrlTooLong);
-        }
-    }
-    Ok(())
-}
-
-/// Just enough JSON: objects, arrays, strings, unsigned integers; everything else can only be
-/// skipped.
-struct Scanner<'a> {
-    s: &'a [u8],
-    i: usize,
-}
-
-const MAX_DEPTH: u8 = 6;
-
-impl<'a> Scanner<'a> {
-    fn err<T>(&self) -> Result<T, ManifestError> {
-        Err(ManifestError::Syntax(self.i))
-    }
-
-    fn ws(&mut self) {
-        while matches!(self.s.get(self.i), Some(b' ' | b'\n' | b'\r' | b'\t')) {
-            self.i += 1;
-        }
-    }
-
-    fn eat(&mut self, c: u8) -> Result<(), ManifestError> {
-        self.ws();
-        if self.s.get(self.i) == Some(&c) {
-            self.i += 1;
-            Ok(())
-        } else {
-            self.err()
-        }
-    }
-
-    fn peek(&mut self) -> Option<u8> {
-        self.ws();
-        self.s.get(self.i).copied()
-    }
-
-    /// A string: the range between the quotes, escapes left as they are.
-    fn string(&mut self) -> Result<(usize, usize), ManifestError> {
-        self.eat(b'"')?;
-        let start = self.i;
-        loop {
-            match self.s.get(self.i) {
-                Some(b'"') => break,
-                Some(b'\\') => self.i += 2,
-                Some(c) if *c >= 0x20 => self.i += 1,
-                _ => return self.err(),
-            }
-        }
-        self.i += 1;
-        Ok((start, self.i - 1))
-    }
-
-    /// A string without escapes, as text.
-    fn text(&mut self) -> Result<&'a str, ManifestError> {
-        let (start, end) = self.string()?;
-        let raw = &self.s[start..end];
-        match core::str::from_utf8(raw) {
-            Ok(t) if !raw.contains(&b'\\') => Ok(t),
-            _ => Err(ManifestError::Syntax(start)),
-        }
-    }
-
-    fn number(&mut self) -> Result<u64, ManifestError> {
-        self.ws();
-        let start = self.i;
-        let mut v = 0u64;
-        while let Some(c @ b'0'..=b'9') = self.s.get(self.i) {
-            v = v
-                .checked_mul(10)
-                .and_then(|v| v.checked_add((c - b'0') as u64))
-                .ok_or(ManifestError::Syntax(start))?;
-            self.i += 1;
-        }
-        if self.i == start || matches!(self.s.get(self.i), Some(b'.' | b'e' | b'E')) {
-            return self.err();
-        }
-        Ok(v)
-    }
-
-    /// The next member of an object: its key, with the scanner at the value. `first` must
-    /// be true for the first call (which also consumes the opening brace). `None` at the end.
-    fn member(&mut self, first: &mut bool) -> Result<Option<&'a [u8]>, ManifestError> {
-        if !self.next(first, b'{', b'}')? {
-            return Ok(None);
-        }
-        let (start, end) = self.string()?;
-        self.eat(b':')?;
-        let s: &'a [u8] = self.s;
-        Ok(Some(&s[start..end]))
-    }
-
-    /// Move to the next element of an array; `false` at the end.
-    fn item(&mut self, first: &mut bool) -> Result<bool, ManifestError> {
-        self.next(first, b'[', b']')
-    }
-
-    fn next(&mut self, first: &mut bool, open: u8, close: u8) -> Result<bool, ManifestError> {
-        if *first {
-            *first = false;
-            self.eat(open)?;
-            if self.peek() == Some(close) {
-                self.i += 1;
-                return Ok(false);
-            }
-            return Ok(true);
-        }
-        match self.peek() {
-            Some(b',') => {
-                self.i += 1;
-                Ok(true)
-            }
-            Some(c) if c == close => {
-                self.i += 1;
-                Ok(false)
-            }
-            _ => self.err(),
-        }
-    }
-
-    /// Skip any value.
-    fn skip(&mut self, depth: u8) -> Result<(), ManifestError> {
-        if depth > MAX_DEPTH {
-            return self.err();
-        }
-        let mut first = true;
-        match self.peek() {
-            Some(b'"') => self.string().map(|_| ()),
-            Some(b'{') => {
-                while self.member(&mut first)?.is_some() {
-                    self.skip(depth + 1)?;
+        match self.state {
+            Expect::Text { key } => match c {
+                b'"' => {
+                    self.state = if key {
+                        Expect::Colon
+                    } else {
+                        after(self.depth)
+                    };
+                    return Ok((Some(if key { Token::Key } else { Token::Text }), true));
                 }
-                Ok(())
-            }
-            Some(b'[') => {
-                while self.item(&mut first)? {
-                    self.skip(depth + 1)?;
+                b'\\' => self.state = Expect::Escape { key },
+                0..=0x1F => return wrong,
+                _ => self.push(c),
+            },
+            Expect::Escape { key } => {
+                self.state = Expect::Text { key };
+                match c {
+                    b'"' | b'\\' | b'/' => self.push(c),
+                    b'b' | b'f' | b'n' | b'r' | b't' => self.push(b' '),
+                    b'u' => {
+                        self.state = Expect::Hex {
+                            key,
+                            left: 4,
+                            value: 0,
+                        }
+                    }
+                    _ => return wrong,
                 }
-                Ok(())
             }
-            Some(b't' | b'f' | b'n' | b'-' | b'0'..=b'9') => {
-                let start = self.i;
-                while matches!(
-                    self.s.get(self.i),
-                    Some(b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'+' | b'.')
-                ) {
-                    self.i += 1;
+            Expect::Hex { key, left, value } => {
+                let Some(digit) = hex_digit(c) else {
+                    return wrong;
+                };
+                let value = value << 4 | digit as u16;
+                self.state = match left {
+                    1 => Expect::Text { key },
+                    _ => Expect::Hex {
+                        key,
+                        left: left - 1,
+                        value,
+                    },
+                };
+                if left == 1 {
+                    match value {
+                        0x20..=0x7E => self.push(value as u8),
+                        _ => self.unusable = true,
+                    }
                 }
-                let word = &self.s[start..self.i];
-                let literal = matches!(word, b"true" | b"false" | b"null");
-                let number = word[0] == b'-' || word[0].is_ascii_digit();
-                if literal || number {
-                    Ok(())
+            }
+            Expect::Word => match c {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'+' | b'.' => self.push(c),
+                _ => {
+                    let word = &self.text[..self.len];
+                    let known = matches!(word, b"true" | b"false" | b"null");
+                    if !known && word[0] != b'-' && !word[0].is_ascii_digit() {
+                        return wrong;
+                    }
+                    self.state = after(self.depth);
+                    return Ok((Some(Token::Word), false));
+                }
+            },
+            _ if matches!(c, b' ' | b'\n' | b'\r' | b'\t') => {}
+            Expect::Value | Expect::Item if c != b']' || self.state == Expect::Value => match c {
+                b'"' => self.start(Expect::Text { key: false }),
+                b'{' | b'[' => {
+                    if self.depth == MAX_DEPTH {
+                        return wrong;
+                    }
+                    let object = c == b'{';
+                    self.depth += 1;
+                    self.objects = self.objects << 1 | object as u16;
+                    self.state = if object {
+                        Expect::FirstKey
+                    } else {
+                        Expect::Item
+                    };
+                    return Ok((Some(Token::Open { object }), true));
+                }
+                b'a'..=b'z' | b'0'..=b'9' | b'-' => {
+                    self.start(Expect::Word);
+                    self.push(c);
+                }
+                _ => return wrong,
+            },
+            Expect::Key | Expect::FirstKey if c == b'"' => self.start(Expect::Text { key: true }),
+            Expect::Colon if c == b':' => self.state = Expect::Value,
+            Expect::Comma if c == b',' => {
+                self.state = if self.objects & 1 == 1 {
+                    Expect::Key
                 } else {
-                    Err(ManifestError::Syntax(start))
+                    Expect::Value
                 }
             }
-            _ => self.err(),
+            Expect::Comma | Expect::Item | Expect::FirstKey
+                if c == if self.objects & 1 == 1 { b'}' } else { b']' } =>
+            {
+                self.depth -= 1;
+                self.objects >>= 1;
+                self.state = after(self.depth);
+                return Ok((Some(Token::Close), true));
+            }
+            _ => return wrong,
         }
+        Ok((None, true))
     }
 }
 
@@ -549,7 +695,6 @@ mod tests {
 
     fn me(running: Version) -> Identity {
         Identity {
-            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v11").unwrap(),
             chip_id: 0,
             running,
@@ -557,9 +702,13 @@ mod tests {
     }
 
     fn entry(version: &str, extra: &str) -> String {
+        entry_for(r#""core2-v10","core2-v11""#, version, extra)
+    }
+
+    fn entry_for(boards: &str, version: &str, extra: &str) -> String {
         let n = Version::parse(version).unwrap().numbers();
         format!(
-            r#"{{"version":"{version}","url":"core2-v13-{version}.gbfw","size":{},"sha256":"{}"{extra}}}"#,
+            r#"{{"image":"core2","boards":[{boards}],"version":"{version}","url":"core2-{version}.gbfw","size":{},"sha256":"{}"{extra}}}"#,
             1000 + n,
             format!("{:08x}", n).repeat(8)
         )
@@ -567,7 +716,7 @@ mod tests {
 
     fn manifest(entries: &[String]) -> String {
         format!(
-            "{{\n \"format\": 1,\n \"board\": \"core2-v13\",\n \"generated\": {{\"by\": [\"fwpack\", 1, true, null, -2.5e3]}},\n \"releases\": [{}]\n}}\n",
+            "{{\n \"format\": 1,\n \"generated\": {{\"by\": [\"fwpack\", 1, true, null, -2.5e3]}},\n \"releases\": [{}]\n}}\n",
             entries.join(",\n  ")
         )
     }
@@ -591,20 +740,67 @@ mod tests {
     const V: fn(u8, u8, u16) -> Version = Version::new;
 
     #[test]
-    fn only_releases_for_this_board() {
-        // this image's next release without the station's board, which moved to another image
+    fn the_board_picks_the_release_not_the_image() {
+        // the board's release, whatever its image is called and wherever it is in the file
         let m = manifest(&[
-            entry("1.6.0", r#","boards":["core2-v13"]"#),
-            entry("1.5.0", r#", "boards" : [ "core2-v10", "core2-v11" ]"#),
-            entry("1.7.0", r#","boards":[]"#),
+            entry_for(r#""sticks3","core2-v1","core2-v110""#, "1.7.0", ""),
+            entry_for(r#" "core2-v10" , "core2-v11" "#, "1.5.0", "")
+                .replace("\"core2\"", "\"esp32-new\""),
+            entry_for("", "1.8.0", ""),
         ]);
-        for origin in [Origin::Auto, Origin::Owner] {
-            assert_eq!(pick(&m, V(1, 0, 0), origin), Some(V(1, 5, 0)));
-        }
+        let id = me(V(1, 0, 0));
+        let r = choose(m.as_bytes(), &c_for(&id)).unwrap().unwrap();
+        assert_eq!((r.version, r.image.as_str()), (V(1, 5, 0), "esp32-new"));
         assert_eq!(pick(&m, V(1, 5, 0), Origin::Auto), None);
-        // (a part of an id is not the id)
-        let m = manifest(&[entry("1.6.0", r#","boards":["core2-v1","core2-v110"]"#)]);
-        assert_eq!(pick(&m, V(1, 0, 0), Origin::Owner), None);
+        // in no list, or no list at all: nothing, for anybody who asks
+        let without = [
+            entry_for(r#""core2-v13""#, "1.6.0", ""),
+            entry("1.9.0", "").replace("boards", "plates"),
+        ];
+        for origin in [Origin::Auto, Origin::Owner, Origin::Bot] {
+            assert_eq!(pick(&manifest(&without), V(1, 0, 0), origin), None);
+        }
+        // a release for others may be of a kind this firmware does not know
+        let strange = r#"{"boards":["sticks4"],"version":{"major":2},"size":"big","url":7,"parts":[[1],{"a":{"b":[]}}]}"#;
+        let m = manifest(&[strange.into(), entry("1.5.0", "")]);
+        assert_eq!(pick(&m, V(1, 0, 0), Origin::Auto), Some(V(1, 5, 0)));
+        // and one for this board, beside one it knows; alone it is an error, not "up to date"
+        let strange = strange.replace("sticks4", "core2-v11");
+        let m = manifest(&[strange.clone(), entry("1.5.0", ""), strange.clone()]);
+        assert_eq!(pick(&m, V(1, 0, 0), Origin::Auto), Some(V(1, 5, 0)));
+        assert_eq!(pick(&m, V(1, 5, 0), Origin::Auto), None);
+        assert_eq!(
+            choose(
+                manifest(&[entry_for("", "1.5.0", ""), strange]).as_bytes(),
+                &c_for(&id)
+            ),
+            Err(ManifestError::BadRelease(1))
+        );
+    }
+
+    #[test]
+    fn it_is_read_in_pieces_of_any_size() {
+        // many boards and long notes: far more than a buffer
+        let others: String = (0..400).map(|i| format!("\"board-{i}\",")).collect();
+        let notes = format!(r#","notes":"{} \u00e9\n""#, "words ".repeat(1000));
+        let m = manifest(&[
+            entry_for(&format!("{others}\"x\""), "1.6.0", &notes),
+            entry_for(&format!("{others}\"core2-v11\""), "1.5.0", &notes),
+        ]);
+        assert!(m.len() > 5 * crate::install::PAGE);
+        let id = me(V(1, 0, 0));
+        for piece in [1, 7, 4096, m.len()] {
+            let mut r = Reader::new(c_for(&id));
+            for bytes in m.as_bytes().chunks(piece) {
+                r.feed(bytes).unwrap();
+            }
+            assert_eq!(r.finish().unwrap().unwrap().version, V(1, 5, 0));
+        }
+        let mut r = Reader::new(c_for(&id));
+        assert_eq!(
+            r.feed(&std::vec![b' '; MAX_LEN + 1]),
+            Err(ManifestError::TooLarge)
+        );
     }
 
     #[test]
@@ -679,7 +875,7 @@ mod tests {
         assert_eq!(r.min_from, V(1, 2, 0));
         assert_eq!(r.size, 1000 + V(1, 4, 0).numbers());
         assert_eq!(r.sha256[..4], V(1, 4, 0).numbers().to_be_bytes());
-        assert_eq!(r.url.as_str(), "core2-v13-1.4.0.gbfw");
+        assert_eq!(r.url.as_str(), "core2-1.4.0.gbfw");
         assert_eq!(r.rollout, 100);
     }
 
@@ -762,10 +958,6 @@ mod tests {
             run(r#"{"format":2,"releases":[]}"#),
             Err(ManifestError::UnsupportedFormat)
         );
-        assert_eq!(
-            run(r#"{"format":1,"board":"epaper-1in54-v2","releases":[]}"#),
-            Err(ManifestError::WrongImage)
-        );
         let good = entry("1.1.0", "");
         for (broken, what) in [
             (good.replace("\"version\":\"1.1.0\",", ""), "no version"),
@@ -776,7 +968,9 @@ mod tests {
             (good.replace("\"size\":", "\"sighs\":"), "no size"),
             (good.replace("0101", "01g1"), "bad hex"),
             (good.replace("01010000", "010100"), "short hash"),
-            (good.replace("core2-v13-1.1.0.gbfw", ""), "empty url"),
+            (good.replace("core2-1.1.0.gbfw", ""), "empty url"),
+            (good.replace("\"image\":\"core2\",", ""), "no image"),
+            (good.replace("\"core2\"", "\"Core 2\""), "bad image"),
             (good.replace('}', ",\"rollout\":101}"), "rollout"),
         ] {
             assert_eq!(
@@ -785,7 +979,7 @@ mod tests {
                 "{what}: {broken}"
             );
         }
-        let long = good.replace("core2-v13", &"x".repeat(300));
+        let long = good.replace("core2-1", &"x".repeat(300));
         assert_eq!(run(&manifest(&[long])), Err(ManifestError::UrlTooLong));
         // syntax errors, wherever the text is cut or damaged: an error, never a panic
         let m = manifest(&[entry("1.1.0", ""), entry("1.2.0", "")]);
@@ -854,7 +1048,7 @@ mod tests {
         assert!(Url::new("has space").is_none());
         // escaped slashes as some JSON writers produce them
         let m = manifest(&[entry("1.1.0", "").replace(
-            "core2-v13-1.1.0.gbfw",
+            "core2-1.1.0.gbfw",
             "https:\\/\\/cdn.example\\/a\\u002db.gbfw",
         )]);
         let id = me(V(1, 0, 0));

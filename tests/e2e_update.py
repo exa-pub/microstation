@@ -26,6 +26,7 @@ tests/evidence/upd_results.txt.
 import os, re, shutil, socket, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "harness"))
+import board
 import e2e_stage3 as s3
 import e2e_cloud as cloud
 from e2e_cloud import expect
@@ -33,6 +34,9 @@ from station import HOST_ADDR, ROOT, Failure, plain
 
 PORT_BASE = int(os.environ.get("UPDATE_EMU_PORT", "18190"))      # one emulator per test: +0 .. +4
 UPDATE_PORT = int(os.environ.get("UPDATE_PORT", "18198"))        # compiled into the images
+# the package's name, and the manifest's ($UPDATE_ID=core2-v13: an image from before v0.6.0 reads its board's own)
+ASK = os.environ.get("UPDATE_ID", board.IMAGE)
+MANIFEST = f"manifest-{ASK}.json" if "UPDATE_ID" in os.environ else "manifest.json"
 UPD = os.path.join(cloud.CACHE, "upd")                           # packages, manifests, ELF files
 SERVE = os.path.join(ROOT, "crates/fwupdate/emu/serve.py")
 VN, VN1, VN2 = "1.4.0", "1.5.0", "1.6.0"                         # running, newer, newer and broken
@@ -50,7 +54,7 @@ def test(fn):
 
 
 def package(version):
-    with open(os.path.join(UPD, f"core2-v13-{version}.gbfw"), "rb") as f: return f.read()
+    with open(os.path.join(UPD, f"{ASK}-{version}.gbfw"), "rb") as f: return f.read()
 
 
 class Site:
@@ -95,12 +99,12 @@ class Site:
         """The channel's manifest lists exactly this release (the package first, the manifest
         last; the package beside it, as the manifest names it relatively)."""
         d = os.path.join(self.root, CHANNELS[channel])
-        name = f"core2-v13-{version}.gbfw"
+        name = f"{ASK}-{version}.gbfw"
         if not os.path.exists(os.path.join(d, name)):
             shutil.copyfile(os.path.join(UPD, name), os.path.join(d, name))
         tmp = os.path.join(d, "manifest.tmp")
         shutil.copyfile(os.path.join(UPD, f"manifest-{version}.json"), tmp)
-        os.replace(tmp, os.path.join(d, "manifest-core2-v13.json"))
+        os.replace(tmp, os.path.join(d, MANIFEST))
 
     def requests(self, what=""):
         """The server's log: [(path, from, status, bytes sent)] of the requests whose path
@@ -126,7 +130,7 @@ class Site:
 class Lab(s3.Lab):
     """The stage-3 lab on the 1.4.0 image, with the update source beside it."""
     def __init__(self, name, port, settings=()):
-        for f in (os.path.join(UPD, f"core2-v13-{v}.gbfw") for v in (VN, VN1, VN2, VRC)):
+        for f in (os.path.join(UPD, f"{ASK}-{v}.gbfw") for v in (VN, VN1, VN2, VRC)):
             if not os.path.exists(f): raise cloud.Skip(f"{f} is missing: run tests/run.sh update without SKIP_BUILD")
         super().__init__(name, port, settings=settings, prefix="upd_")
         try:
@@ -327,7 +331,8 @@ def test_a_automatic_update(port):
         # (through both redirects: the release URL, then the signed one)
         hops = site.redirects(".gbfw")
         expect(len(hops) == 2 and pk[0][0].startswith("/assets/") and len(pk[0][0]) > 900, f"package redirects: {hops}, then {pk[0][0][:80]}...")
-        expect(image_len == size - 128, f"the station wrote {image_len} bytes, the image has {size - 128}")
+        whole = int.from_bytes(package(VN1)[40:44], "little")      # (the header's image length)
+        expect(image_len == whole, f"the station wrote {image_len} bytes, the image has {whole}")
         lab.note("measurements.txt", f"update {VN} -> {VN1}: image {image_len} bytes; first page written {t_write / 1000:.1f} s after boot, "
                                      f"staged (downloaded, written, read back and hashed) at {t_staged / 1000:.1f} s = {(t_staged - t_write) / 1000:.1f} emulated s "
                                      f"({image_len / max(t_staged - t_write, 1):.0f} kB/s), selected at {t_selected / 1000:.1f} s (idle rule: a minute after boot), "

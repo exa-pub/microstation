@@ -7,37 +7,43 @@
   ([how](../development.md#release-cut)).
 - **A setting, not a build flag.** "Release candidates" on the About page, stored in
   `kv`, off by default:
-  - off: the station reads `releases/latest/download/manifest-<board>.json`. GitHub's "latest"
-    is never a pre-release;
-  - on: it reads `releases/download/rc/manifest-<board>.json`, the rolling pre-release `rc`. It
-    holds the manifests of the newest build, candidate or stable, and is never "latest".
+  - off: the station reads the [manifest](firmware-updates.md) in `releases/latest/download/`.
+    GitHub's "latest" is never a pre-release;
+  - on: in `releases/download/rc/`, the rolling pre-release `rc`. It holds the manifest of the
+    newest build, candidate or stable, and is never "latest".
   - The choice applies from the next check.
-- **Every candidate has the files of the boards tested on hardware.** The emulator-tested
-  boards' files go into the newest candidate once a day, or on demand (`daily.yml`): all boards
-  are about 1 GB and a dozen jobs, and there can be 40 candidates a day. Their manifests in
-  `rc` name the newest candidate that has them.
-- **Only the two newest such candidates keep those files.** Older ones lose them, except a
-  package a manifest in `rc` still names; the second is for stations that are downloading.
-  Stable releases, tags and the files of the boards tested on hardware are never removed.
-- **A manifest in `rc` only moves up**, board by board.
-- **`rc` also holds `releases.json`**, the installer's list of releases, written by every
-  publishing run. GitHub's own list is megabytes with every board's assets and is limited to
-  60 requests an hour per address.
+- **Every version has the files of every image** and is a draft until all of them are up. One
+  script publishes both kinds (`tools/ci/publish.py`), so each candidate tries the path of a
+  stable release.
+- **A manifest in `rc` only moves up.**
+- **`rc` also holds `releases.json`**, the installer's list of releases with their images and
+  boards, taken from their manifests. GitHub's own list is megabytes and is limited to 60 requests an hour per address.
 - **Semver order:** development builds < `rc.1` < `rc.2` < the release
   (`0.2.0-dev < 0.2.0-rc.1 < 0.2.0`).
 - **Never downgrade.** The automatic check takes only a higher version. Switched off on
   `0.2.0-rc.3`, a station waits for `0.2.0`.
 - **Development builds** (`-g<sha>` from pull requests, `-dev` from local builds) never check
   by themselves. A candidate is a real version: it updates and is updated.
-- **A promote changes only the version**, for every usable board. Same commit, toolchain pins and build time (the
+- **A promote changes only the version.** Same commit, toolchain pins and build time (the
   commit's). The WiFi setup page deploys only on promote: its protocol is versioned (`?v=2`),
   so candidates work with the deployed page.
+
+## A version's files
+
+About 45 MB:
+
+- `manifest.json`, one for all: every board's package;
+- of each image: the update package; for the installer, the bootloader with the partition table for
+  each flash size (the application is the package's);
+- for the Core2 v1.3 and the ePaper-1.54 V2, whose stations before v0.6.0 read their
+  board's own manifest: that one, the package under the board's name, and a merged image to install by hand;
+- the symbols in one archive, `checksums.txt`.
 
 ## Why
 
 - A channel baked into the image could only be left by flashing over a cable.
 - One rolling release gives candidate stations one fixed address, as `latest` does for stable
-  ones; each manifest still names its package by the versioned URL of its own release.
+  ones; the manifest still names its packages by the versioned URL of its own release.
 - A promote that rebuilds the tested commit keeps "stable" meaning "the candidate people ran".
 
 ## Encoding
