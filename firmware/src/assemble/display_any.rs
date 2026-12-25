@@ -51,7 +51,7 @@ pub use rgb::LCD_BOUNCE_CYCLES;
 /// future, and a box this large would be in PSRAM.)
 pub(super) async fn init(
     #[allow(unused)] bus: &'static I2cBus,
-    #[cfg(board_soc = "esp32s3")]
+    #[cfg(any(board_soc = "esp32", board_soc = "esp32s3"))]
     #[allow(unused)]
     dma: desc::ScreenDma,
     #[cfg(board_soc = "esp32s3")]

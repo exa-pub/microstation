@@ -916,3 +916,18 @@ fn an_image_holds_the_boards_of_its_chip_and_ui() {
     // pins and peripherals as numbers: an MCLK-less codec on the second I2C bus's board
     assert!(fw.contains("i2c: I2cWires { port: 0, sda: 38, scl: 39, khz: 400 }, i2caux: I2cWires { port: 1, sda: 45, scl: 0, khz: 400 }"), "{fw}");
 }
+
+#[test]
+fn an_esp32_image_takes_the_core2_without_an_id() {
+    use boarddesc::image::{self, Image};
+    let mut all = boards();
+    let of = |all: &[(String, Board)], name: &str| image::firmware(&Image::parse(name).unwrap().boards(all));
+    let fw = of(&all, "esp32-touch-rect").unwrap();
+    // (in the order of the ids: core2-v10, core2-v11, core2-v13)
+    assert!(fw.contains("BOARDS: [Desc; 3]") && fw.contains("WITHOUT_ID: Option<(usize, Option<usize>)> = Some((2, None));"), "{fw}");
+    // the PDM microphone's clock is the speaker's word select
+    assert!(fw.contains("audio: I2sWires { port: 1, mclk: 255, bclk: 12, ws: 0, dout: 2, din: 255 }, mic: I2sWires { port: 0, mclk: 255, bclk: 255, ws: 0, dout: 255, din: 34 }"), "{fw}");
+    // one board of an image at most
+    all.iter_mut().find(|(id, _)| id == "core2-v10").unwrap().1.station.without_id = true;
+    assert!(of(&all, "esp32-touch-rect").unwrap_err().contains("a second board without an id"));
+}

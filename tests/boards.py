@@ -77,11 +77,13 @@ def image_boards(image):
 
 
 def with_id(image, id):
-    """The shared image for a flash of the board's size, with the board's id."""
+    """The shared image for a flash of the board's size, with the board's id (without, as in the
+    field, for the board whose stations have none)."""
     mb = board(id)["chip"]["flash_mb"]
     with open(os.path.join(OUT, f"{image}-{mb}mb.bin"), "rb") as f:
         data = bytearray(f.read())
-    board_id.write(data, id)
+    if not board(id)["station"].get("without_id"):
+        board_id.write(data, id)
     path = os.path.join(OUT, f"{image}.{id}.bin")
     with open(path, "wb") as f:
         f.write(data)
@@ -282,6 +284,8 @@ def run(id, image, evidence=EVIDENCE):
     m = re.search(r"boot: (.+) up at t=(\d+) ms", plain)
     if m:
         out.append(f"boot: {m.group(1)} up at {m.group(2)} ms")
+        if m.group(1) != st["name"]:
+            errs.append(f"it takes itself for {m.group(1)}")
     else:
         errs.append("no boot line")
     # ---- the co-processor: its start-up event and its WiFi as a station

@@ -7,10 +7,11 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use embedded_storage::nor_flash::ReadNorFlash;
 #[cfg(board_soc = "esp32s3")]
 use esp_hal::efuse;
+#[cfg(not(board_soc = "esp32"))]
+use esp_hal::i2s::AnyI2s;
 use esp_hal::{
     gpio::{AnyPin, Level, Output, OutputConfig},
     i2c::master::AnyI2c,
-    i2s::AnyI2s,
     spi::master::AnySpi,
 };
 
@@ -19,6 +20,8 @@ use super::{
     lines::{Remote, Switch},
     table::{Desc, LineAt, NO_PIN, ScreenWires},
 };
+#[cfg(all(board_pmic = "axp192", board_pmic = "axp2101"))]
+use super::{I2cBus, Locked, table::PmicChip};
 
 static BOARD: AtomicPtr<Desc> = AtomicPtr::new(core::ptr::null_mut());
 
@@ -45,7 +48,7 @@ fn no_board() -> ! {
 
 /// Why there is no board.
 pub enum Unknown {
-    /// No id on the flash.
+    /// No id on the flash, and no board of the image goes without.
     NoId,
     /// None of this image's boards.
     NotHere(fwupdate::BoardId),
@@ -72,8 +75,48 @@ pub fn choose(flash: &mut impl ReadNorFlash) -> Result<(), Unknown> {
     if !fits(b) {
         return Err(id.map_or(Unknown::NoId, Unknown::WrongChip));
     }
-    BOARD.store(b as *const Desc as *mut Desc, Ordering::Relaxed);
+    set(b);
     Ok(())
+}
+
+fn set(b: &'static Desc) {
+    BOARD.store(b as *const Desc as *mut Desc, Ordering::Relaxed);
+}
+
+/// The Core2s' power chips, an AXP192 or an AXP2101, answer at the same address, and what sets up
+/// the one sets wrong voltages in the other (the ESP32's own supply among them). So before the
+/// first write the chip says which it is, and the board becomes the image's one with that chip,
+/// whatever the id on the flash says. False: it does not say; then it must not be set up.
+#[cfg(all(board_pmic = "axp192", board_pmic = "axp2101"))]
+pub(super) async fn know_power_chip(bus: &I2cBus) -> bool {
+    let b = board();
+    let mut found = None;
+    // (tried twice, as the drivers' reads before a change: a failed transfer frees the bus)
+    for _ in 0..2 {
+        // (one register on both chips)
+        let mut bus = bus.lock().await;
+        found = match axp2101::Axp2101::new(Locked(&mut bus), b.pmic.addr).chip_id().await {
+            Ok(axp192::CHIP_ID) => Some(PmicChip::Axp192),
+            Ok(axp2101::CHIP_ID) => Some(PmicChip::Axp2101),
+            _ => None,
+        };
+        if found.is_some() {
+            break;
+        }
+    }
+    let Some(chip) = found else {
+        log::error!("board: no power chip known here: not set up");
+        return false;
+    };
+    if b.pmic.chip == chip {
+        return true;
+    }
+    let Some(other) = BOARDS.iter().find(|b| b.pmic.chip == chip) else {
+        return false;
+    };
+    log::warn!("board: {} by its power chip, not {}", other.caps.id, b.caps.id);
+    set(other);
+    true
 }
 
 /// The chip can be the board's. An octal PSRAM in the package holds GPIO33 to GPIO37, which a
@@ -89,7 +132,7 @@ fn fits(b: &Desc) -> bool {
     }
 }
 
-/// (a P4's PSRAM has pins of its own)
+/// (another chip's PSRAM has pins of its own, or the same on every board)
 #[cfg(not(board_soc = "esp32s3"))]
 fn fits(_: &Desc) -> bool {
     true
@@ -118,6 +161,7 @@ pub fn i2c(port: u8) -> AnyI2c<'static> {
     }
 }
 
+#[cfg(not(board_soc = "esp32"))]
 pub fn i2s(port: u8) -> AnyI2s<'static> {
     use esp_hal::peripherals::{I2S0, I2S1};
     match port {
@@ -169,11 +213,19 @@ pub fn adc_pad(n: u8) -> Option<AdcRead> {
     None
 }
 
-// DMA channels by role, the same on every board (a DSI panel's stream has a DMA of its own).
+// DMA channels by role, the same on every board (a DSI panel's stream has a DMA of its own). The
+// ESP32's belong to the ports: the screen's is SPI3's (checked by `boarddesc`), its audio has the
+// two I2S ports' own (`audio_pdm_i2s`).
+#[cfg(board_soc = "esp32")]
+pub type ScreenDma = esp_hal::peripherals::DMA_SPI3<'static>;
+#[cfg(not(board_soc = "esp32"))]
 pub type AudioPeriph = AnyI2s<'static>;
+#[cfg(not(board_soc = "esp32"))]
 pub type AudioDma = esp_hal::peripherals::DMA_CH0<'static>;
+#[cfg(not(board_soc = "esp32"))]
 #[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicPeriph = AnyI2s<'static>;
+#[cfg(not(board_soc = "esp32"))]
 #[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicDma = esp_hal::peripherals::DMA_CH1<'static>;
 #[cfg(board_soc = "esp32s3")]
@@ -252,9 +304,12 @@ impl Switch for AnyLine {
 }
 
 pub type AmpLine = AnyLine;
+#[allow(dead_code)] // (an image without keys or an audio engine)
 pub type AudioSupplyLine = AnyLine;
 pub type VibrationLine = AnyLine;
+#[allow(dead_code)]
 pub type LedLine = AnyLine;
+#[allow(dead_code)]
 pub type LatchLine = AnyLine;
 #[allow(dead_code)] // (an e-paper's)
 pub type ScreenSupplyLine = AnyLine;

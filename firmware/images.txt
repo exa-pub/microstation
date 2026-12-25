@@ -1,3 +1,4 @@
+esp32-touch-rect
 s3-compact
 s3-epaper
 s3-oled

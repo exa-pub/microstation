@@ -437,12 +437,20 @@ pub async fn init() -> Board {
     let touch_int = touch::strap(desc::pin!(p, touch_int));
     #[cfg(all(any(board_input = "touch", board_input = "both"), shared))]
     let touch_int = touch::strapped();
-    lines::power_up(&mut lines).await;
+    #[cfg(all(shared, board_pmic = "axp192", board_pmic = "axp2101"))]
+    let known = desc::know_power_chip(bus).await;
+    #[cfg(not(all(shared, board_pmic = "axp192", board_pmic = "axp2101")))]
+    let known = true;
+    if known {
+        lines::power_up(&mut lines).await;
+    }
 
     // ---- screen
     #[cfg(shared)]
     let display = display::init(
         bus,
+        #[cfg(board_soc = "esp32")]
+        p.DMA_SPI3,
         #[cfg(board_soc = "esp32s3")]
         p.DMA_CH2,
         #[cfg(board_soc = "esp32s3")]
@@ -663,18 +671,31 @@ pub async fn init() -> Board {
 
     // ---- audio
     let lock: &'static DuplexLock = mk_static!(DuplexLock, DuplexLock::new(caps().audio.full_duplex));
+    #[cfg(all(board_audio = "pdm-i2s", not(shared)))]
+    let pins = audio::Pins {
+        clk: desc::pin!(p, i2s_mic_clk).into(),
+        din: desc::pin!(p, i2s_mic_din).into(),
+        bclk: desc::pin!(p, i2s_spk_bclk).into(),
+        dout: desc::pin!(p, i2s_spk_dout).into(),
+    };
+    #[cfg(all(board_audio = "pdm-i2s", shared))]
+    let pins = {
+        let w = &board().wires;
+        audio::Pins {
+            clk: desc::pin(w.mic.ws),
+            din: desc::pin(w.mic.din),
+            bclk: desc::pin(w.audio.bclk),
+            dout: desc::pin(w.audio.dout),
+        }
+    };
     #[cfg(board_audio = "pdm-i2s")]
     let (mic, speaker, app_core) = audio::init(
         audio::Parts {
-            mic_i2s: desc::periph!(p, i2s_mic),
-            mic_dma: desc::periph!(p, i2s_mic dma),
-            spk_i2s: desc::periph!(p, i2s_spk),
-            spk_dma: desc::periph!(p, i2s_spk dma),
-            // (the speaker's word select is the same GPIO: quirks)
-            clk: desc::pin!(p, i2s_mic_clk),
-            din: desc::pin!(p, i2s_mic_din).into(),
-            bclk: desc::pin!(p, i2s_spk_bclk).into(),
-            dout: desc::pin!(p, i2s_spk_dout).into(),
+            mic_i2s: p.I2S0,
+            mic_dma: p.DMA_I2S0,
+            spk_i2s: p.I2S1,
+            spk_dma: p.DMA_I2S1,
+            pins,
         },
         // (one for each direction: the microphone switches it off)
         [desc::role_line!(lines, amp), desc::role_line!(lines, amp)],
@@ -792,7 +813,7 @@ pub async fn init() -> Board {
         desc::pin!(p, coprocessor_enable),
     );
 
-    #[cfg(all(shared, board_soc = "esp32p4"))]
+    #[cfg(all(shared, not(board_soc = "esp32s3")))]
     let console = esp_hal::uart::UartRx::new(p.UART0, esp_hal::uart::Config::default())
         .unwrap()
         .with_rx(desc::pin(board().wires.uart_rx))

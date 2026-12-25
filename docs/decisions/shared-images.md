@@ -16,15 +16,20 @@
   image, or a PSRAM in the chip that is not the board's. It says so on both console ports. As an
   update on trial it goes back to the previous firmware at once.
 - **A board released before there were ids has none** and takes its shared image over the air
-  (`[station] without_id`). The image takes a flash without an id for that board only if the flash
-  chip has its size, which no other board of the image may have: `s3-epaper` starts so on the
-  8 MB of the ePaper-1.54. On the others, all with 16 MB, its pins would drive against a panel's
-  BUSY, an ADC's data or a key. (Its sector may hold what the maker's firmware left there: only a
-  record with its CRC is an id.)
+  (`[station] without_id`). The image takes a flash without an id for that board only if something
+  tells it from the image's others. (Its sector may hold what the maker's firmware left there:
+  only a record with its CRC is an id.)
+  - `s3-epaper`: the flash's size, the ePaper-1.54's 8 MB. On the others, all with 16 MB, its
+    pins would drive against a panel's BUSY, an ADC's data or a key.
+  - `esp32-touch-rect`, for the Core2 v1.3: the power chip. The v1.1's AXP2101 answers at the
+    address of the others' AXP192, whose power-up would set its rails wrong, the ESP32's own
+    supply among them. So the image reads the chip's identity register before it writes, as
+    M5Stack's libraries do, and takes its board with that chip, whatever the id says; a chip it
+    does not know gets no power-up. (A v1.0 without an id runs as a v1.3: the same parts.)
 - **One source for both kinds of image.** Each choice is an enum with the variants the image's
   boards use. In an image of one board that is one variant, so a `match` is no code.
 - **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
-  esp-hal's erased pins; the DMA channels are fixed by role.
+  esp-hal's erased pins; the DMA channels are fixed by role (the ESP32's with their ports).
 - **8 MB boards get another partition table with their shared image** (`partitions-8mb-v2.csv`):
   slots of 3.75 MB, 192 kB for files. Its `kv` lies where the old table has files, so the first
   install starts fresh, and the installer erases the whole flash then. The released e-paper keeps
@@ -34,13 +39,13 @@
   slot, 81 kB more than the rectangular boards' alone, 1.3 kB of RAM. All have one partition
   table (16 and 32 MB flash), the log on UART0 and the same C6 link.
 - **Buffers whose size depends on the board** (audio rings, the panel's DMA and bounce buffers)
-  come from the internal heap, which is larger by as much.
+  come from the internal heap, which is larger by as much. The ESP32's boards need the same ones:
+  there they stay statics.
 
 ## Limits
 
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
-- A shared image has no ESP32 yet: its parts still read constants. Releases and the installer use
-  the images of one board.
+- Releases and the installer use the images of one board.
 
 ## Why
 
