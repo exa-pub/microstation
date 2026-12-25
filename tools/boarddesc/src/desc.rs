@@ -522,13 +522,21 @@ impl Board {
         let i2s = |b: Option<&String>| {
             let b = b.map(|b| &self.bus[b]);
             let p = |n| b.map_or(NO_PIN, |b| pin(b, n));
+            // (the ESP32's PDM microphone: its clock is the word select)
+            let ws = if p("clk") != NO_PIN { p("clk") } else { p("ws") };
             format!(
-                "I2sWires {{ port: {}, mclk: {}, bclk: {}, ws: {}, dout: {}, din: {} }}",
+                "I2sWires {{ port: {}, mclk: {}, bclk: {}, ws: {ws}, dout: {}, din: {} }}",
                 b.and_then(|b| b.port).unwrap_or(0),
-                p("mclk"), p("bclk"), p("ws"), p("dout"), p("din")
+                p("mclk"), p("bclk"), p("dout"), p("din")
             )
         };
-        let mic_bus = self.mic_bus().filter(|b| self.engine() && Some(*b) != self.audio_bus());
+        // (the ESP32's PDM microphone and its amplifier: each has an I2S port as its bus)
+        let pdm = |part: &Option<String>| part.as_ref().and_then(|p| self.part[p].bus.as_ref());
+        let (audio_bus, mic_bus) = if self.engine() {
+            (self.audio_bus(), self.mic_bus().filter(|b| Some(*b) != self.audio_bus()))
+        } else {
+            (pdm(&self.audio.speaker), pdm(&self.audio.mic))
+        };
         let s = &self.screen;
         let light = s.backlight.as_ref().and_then(|b| self.line[b].pin).unwrap_or(NO_PIN);
         let keys: Vec<String> = (0..3)
@@ -549,7 +557,7 @@ impl Board {
             keys.join(", "),
             self.ladder_pad().unwrap_or(NO_PIN),
             self.screen_wires()?,
-            i2s(self.audio_bus()),
+            i2s(audio_bus),
             i2s(mic_bus),
         ))
     }

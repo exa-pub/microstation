@@ -289,6 +289,10 @@ pub struct StationFile {
     pub console: Option<String>,
     /// The UI profile, where the screen's and the input's class do not say it.
     pub ui: Option<String>,
+    /// Its stations in the field have no id on the flash: an image that finds none takes this
+    /// board.
+    #[serde(default)]
+    pub without_id: bool,
     /// How the firmware runs each bus: its peripheral and clock.
     #[serde(default)]
     pub bus: BTreeMap<String, BusUse>,
@@ -1153,6 +1157,7 @@ impl File {
             mic_rates: station.mic_rates,
             speaker_rates: station.speaker_rates,
             ui: station.ui,
+            without_id: station.without_id,
             codec: station.codec,
             adc: station.adc.map(|a| crate::AdcTuning {
                 mic_db: a.mic_db,

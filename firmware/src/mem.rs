@@ -694,7 +694,7 @@ pub mod tag {
 
 /// `len` copies of `value` in internal RAM, for good: what a DMA or an interrupt handler uses,
 /// sized at start-up (panics when it does not fit: the board could not run).
-#[cfg(any(shared, board_display = "rgb"))]
+#[cfg(any(all(shared, not(board_soc = "esp32")), board_display = "rgb"))]
 pub fn internal_slice<T: Copy>(len: usize, value: T) -> &'static mut [T] {
     let mut v = allocator_api2::vec::Vec::new_in(esp_alloc::InternalMemory);
     v.resize(len, value);
@@ -703,7 +703,7 @@ pub fn internal_slice<T: Copy>(len: usize, value: T) -> &'static mut [T] {
 
 /// A DMA buffer of `len` bytes in internal RAM and its descriptors, one for `chunk` bytes, for
 /// good (as esp-hal's `dma_*_buffer!` make them in statics).
-#[cfg(shared)]
+#[cfg(all(shared, not(board_soc = "esp32")))]
 pub fn dma_buffer(
     len: usize,
     chunk: usize,

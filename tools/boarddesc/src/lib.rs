@@ -298,6 +298,8 @@ pub struct Station {
     pub speaker_rates: Vec<u32>,
     /// The UI profile, where the screen's and the input's class do not say it.
     pub ui: Option<String>,
+    /// The board of a shared image that finds no id on the flash.
+    pub without_id: bool,
     pub codec: Option<CodecTuning>,
     pub adc: Option<AdcTuning>,
 }

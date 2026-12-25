@@ -1,6 +1,7 @@
 //! Audio on an ESP32: a PDM microphone on one I2S (the only one with the PDM filter), an I2S
-//! amplifier on the other, the amplifier's enable on the PMIC. One direction at a time where the
-//! two share a pin (the board's quirks route it).
+//! amplifier on the other, the amplifier's enable on the PMIC. The microphone's PDM clock and the
+//! speaker's word select are one pin: both drivers are built on it once, and the GPIO matrix
+//! routes it to one of them at a time, so audio runs in one direction at a time.
 #[cfg(feature = "bringup")]
 use core::sync::atomic::Ordering::Relaxed;
 
@@ -9,28 +10,25 @@ use embassy_time::{Duration, Instant, Timer};
 use esp_hal::{
     Async,
     dma::{DmaRxStreamBuf, DmaTxStreamBuf},
-    gpio::AnyPin,
+    gpio::{AnyPin, Pin},
     i2s::master::{
         Channels, DataFormat, I2s, I2sRx, I2sRxDmaTransfer, I2sTx, I2sTxDmaTransfer, PdmConfig,
         PdmRxConfig, PdmSlotMode, TdmConfig,
     },
+    peripherals::{DMA_I2S0, DMA_I2S1, GPIO, I2S0, I2S1},
     time::Rate,
 };
 use station::platform::{
     AudioDir, AudioError, AudioIn, AudioOut, DuplexLease, DuplexLock, MicStream, SpeakerStream,
 };
 
-use super::{
-    CAPS,
-    desc::{self, quirks},
-    lines::Switch,
-};
+use super::{desc, lines::Switch};
 
 /// The microphone's rate, and the speaker's when nothing else is asked for.
-pub const AUDIO_RATE: u32 = CAPS.audio.mic_rates[0];
-/// What the speaker's I2S clock can be set to when a playback opens. A call is 24 kHz on the
-/// wire and is played as it arrives (docs/decisions/call-audio-rates.md).
-const SPEAKER_RATES: &[u32] = CAPS.audio.speaker_rates;
+#[cfg(not(shared))]
+pub const AUDIO_RATE: u32 = super::CAPS.audio.mic_rates[0];
+#[cfg(shared)]
+pub const AUDIO_RATE: u32 = desc::MIC_RATE;
 /// bytes per DMA descriptor of the microphone ring: 10 ms of 16-bit mono
 const MIC_CHUNK: usize = AUDIO_RATE as usize / 100 * 2;
 /// Descriptors of the microphone ring: 320 ms. Measured on the board: with the UI on the same
@@ -53,12 +51,16 @@ const SPK_RING: usize = 16;
 
 /// The peripherals of the audio path.
 pub struct Parts {
-    pub mic_i2s: desc::I2sMicPeriph,
-    pub mic_dma: desc::I2sMicDma,
-    pub spk_i2s: desc::I2sSpkPeriph,
-    pub spk_dma: desc::I2sSpkDma,
+    pub mic_i2s: I2S0<'static>,
+    pub mic_dma: DMA_I2S0<'static>,
+    pub spk_i2s: I2S1<'static>,
+    pub spk_dma: DMA_I2S1<'static>,
+    pub pins: Pins,
+}
+
+pub struct Pins {
     /// The microphone's clock, also the speaker's word select.
-    pub clk: quirks::AudioClockPin,
+    pub clk: AnyPin<'static>,
     pub din: AnyPin<'static>,
     pub bclk: AnyPin<'static>,
     pub dout: AnyPin<'static>,
@@ -70,6 +72,28 @@ pub struct AppCore;
 /// Start the board's tasks on the APP core's executor (none here).
 pub fn spawn_app_core(_spawner: embassy_executor::Spawner, _parts: AppCore) {}
 
+/// Which peripheral drives the shared pin (`GPIO_FUNCn_OUT_SEL_CFG`), read after building its
+/// driver.
+#[derive(Clone, Copy)]
+struct Route {
+    pin: u8,
+    signal: u32,
+}
+
+impl Route {
+    fn of(pin: u8) -> Self {
+        let signal = GPIO::regs().func_out_sel_cfg(pin as usize).read().bits();
+        Self { pin, signal }
+    }
+
+    /// Give the pin to that driver.
+    fn take(self) {
+        GPIO::regs()
+            .func_out_sel_cfg(self.pin as usize)
+            .write(|w| unsafe { w.bits(self.signal) });
+    }
+}
+
 /// Both drivers, built once; only one of them is routed to the shared pin at any time.
 /// `amp`: the amplifier's enable for each direction (the microphone switches it off).
 pub(super) fn init(
@@ -78,7 +102,11 @@ pub(super) fn init(
     lock: &'static DuplexLock,
 ) -> (Mic, Speaker, AppCore) {
     let [amp_mic, amp_spk] = amp;
-    let (clk, ws) = quirks::audio_clock_pins(p.clk);
+    let Pins { clk, din, bclk, dout } = p.pins;
+    let shared = clk.number();
+    // SAFETY: the two drivers never drive it at the same time: `Route::take` gives it to one of
+    // them before a stream opens
+    let ws = unsafe { clk.clone_unchecked() };
     // Microphone: PDM RX (the controller with the PDM->PCM filter). Clock 64 x fs.
     let rx = I2s::new_pdm(
         p.mic_i2s,
@@ -92,9 +120,9 @@ pub(super) fn init(
     .into_async()
     .i2s_rx
     .with_clk(clk)
-    .with_din(p.din)
+    .with_din(din)
     .build();
-    let route_mic = quirks::audio_clock_route();
+    let route_mic = Route::of(shared);
     // Speaker: TX, stereo frames with the sample in both slots (no half-word order to get
     // wrong in the 16-bit dual FIFO layout; the NS4168 picks a slot by its CTRL pin).
     let tx = I2s::new(
@@ -108,11 +136,11 @@ pub(super) fn init(
     .unwrap()
     .into_async()
     .i2s_tx
-    .with_bclk(p.bclk)
+    .with_bclk(bclk)
     .with_ws(ws)
-    .with_dout(p.dout)
+    .with_dout(dout)
     .build();
-    let route_spk = quirks::audio_clock_route();
+    let route_spk = Route::of(shared);
     let mic = Mic {
         rx: Some(rx),
         buf: Some(esp_hal::dma_rx_stream_buffer!(
@@ -139,7 +167,7 @@ pub(super) fn init(
 /// The speaker's master clock divider as the driver set it up for [`AUDIO_RATE`]:
 /// (numerator, denominator) of `N + b/a`.
 fn speaker_base_div() -> (u32, u32) {
-    let c = desc::I2sSpkPeriph::regs().clkm_conf().read();
+    let c = I2S1::regs().clkm_conf().read();
     let a = (c.clkm_div_a().bits() as u32).max(1);
     (
         c.clkm_div_num().bits() as u32 * a + c.clkm_div_b().bits() as u32,
@@ -165,7 +193,7 @@ fn set_speaker_clock(base: (u32, u32), rate_hz: u32) {
         b = (b * 63 + a / 2) / a;
         a = 63;
     }
-    desc::I2sSpkPeriph::regs()
+    I2S1::regs()
         .clkm_conf()
         .modify(|_, w| unsafe {
             w.clkm_div_num().bits(n as u8);
@@ -182,7 +210,7 @@ pub struct Mic {
     amp: desc::AmpLine,
     lock: &'static DuplexLock,
     /// The shared pin's route to the microphone's I2S (PDM clock)
-    route: u32,
+    route: Route,
 }
 
 /// A running capture; dropping it stops the DMA transfer and releases the audio lease.
@@ -224,7 +252,7 @@ impl AudioIn for Mic {
             return Err(AudioError::Busy);
         };
         self.amp.set(false).await;
-        quirks::set_audio_clock_route(self.route);
+        self.route.take();
         match rx.read(buf) {
             Ok(t) => Ok(MicCapture {
                 dev: self,
@@ -453,7 +481,7 @@ pub struct Speaker {
     amp: desc::AmpLine,
     lock: &'static DuplexLock,
     /// The shared pin's route to the speaker's I2S (word select)
-    route: u32,
+    route: Route,
     /// 0..=100
     volume: u8,
     /// What the I2S clock is set to.
@@ -504,7 +532,9 @@ impl AudioOut for Speaker {
     type Stream<'a> = SpeakerPlay<'a>;
 
     async fn open(&mut self, rate_hz: u32) -> Result<SpeakerPlay<'_>, AudioError> {
-        if !SPEAKER_RATES.contains(&rate_hz) {
+        // (a call is 24 kHz on the wire and is played as it arrives:
+        // docs/decisions/call-audio-rates.md)
+        if !super::caps().audio.speaker_rates.contains(&rate_hz) {
             return Err(AudioError::UnsupportedRate);
         }
         let lease = self.lock.acquire(AudioDir::Out)?;
@@ -519,7 +549,7 @@ impl AudioOut for Speaker {
         // a stream buffer that has been used remembers its fill level: rebuild it
         let (descriptors, storage) = buf.split();
         let buf = DmaTxStreamBuf::new(descriptors, storage).map_err(|_| AudioError::Driver)?;
-        quirks::set_audio_clock_route(self.route);
+        self.route.take();
         self.amp.set(true).await;
         Ok(SpeakerPlay {
             st: SpkState::Filling(tx, buf),

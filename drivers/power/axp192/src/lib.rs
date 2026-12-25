@@ -22,6 +22,8 @@ pub mod reg {
     pub const POWER_STATUS: u8 = 0x00;
     /// Charge status (battery present).
     pub const CHARGE_STATUS: u8 = 0x01;
+    /// Chip ID ([`super::CHIP_ID`]).
+    pub const CHIP_ID: u8 = 0x03;
     /// Output switches (DCDC1..3, LDO2, LDO3, EXTEN).
     pub const OUTPUT_CTRL: u8 = 0x12;
     /// DCDC2 voltage.
@@ -63,6 +65,10 @@ pub mod reg {
     /// PWM1 duty cycle.
     pub const PWM1_DUTY: u8 = 0x9A;
 }
+
+/// What register 0x03 reads on an AXP192 (not in its datasheet: M5Unified tells it by this from
+/// the AXP2101, which answers at the same address).
+pub const CHIP_ID: u8 = 0x03;
 
 /// A failed [`Axp192::modify`]: the read (nothing was written) or the write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

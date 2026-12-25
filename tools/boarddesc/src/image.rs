@@ -86,10 +86,21 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
         if b.ladder_pad().is_some() && b.battery_pad().is_some() {
             return Err(format!("{}: a ladder and a battery on one ADC: `shared::adc_pad` gives it to one", b.station.id));
         }
+        // (the ESP32's DMA channels belong to a port; the I2S ports are the PDM pair's)
+        let screen = b.part[&b.screen.part].bus.as_ref().and_then(|bus| b.bus[bus].port);
+        if b.chip.soc == "esp32" && screen != Some(3) {
+            return Err(format!("{}: a shared ESP32 image has its screen on SPI3", b.station.id));
+        }
         if b.soc_lines().len() > MAX_LINES {
             return Err(format!("{}: more than {MAX_LINES} lines on SoC pins", b.station.id));
         }
     }
+    let mut without_id = boards.iter().enumerate().filter(|(_, b)| b.station.without_id);
+    let default = without_id.next().map(|(i, _)| i);
+    if let Some((_, b)) = without_id.next() {
+        return Err(format!("{}: a second board without an id on the flash in the same image", b.station.id));
+    }
+    let _ = writeln!(o, "\n/// The board (of `BOARDS`) whose stations have no id on the flash.\npub const WITHOUT_ID: Option<usize> = {default:?};");
     let _ = writeln!(o, "\n/// The audio engine's one rate (Hz).\npub const CODEC_RATE: u32 = {};", rate(first).unwrap_or(24_000));
     let _ = writeln!(o, "/// The microphone's.\npub const MIC_RATE: u32 = {};", mic(first).unwrap_or(16_000));
     let widest = boards.iter().map(|b| b.screen.pixels[0]).max().unwrap_or(0);

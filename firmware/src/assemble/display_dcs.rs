@@ -143,14 +143,14 @@ impl embedded_hal::digital::OutputPin for MaybeCs {
 const LCD_BOUNCE: usize = 2 * 4092;
 
 /// The buffer: a static, or in a shared image from the internal heap (its RGB panel has buffers
-/// of its own instead).
-#[cfg(not(shared))]
+/// of its own instead; no board of the ESP32 has another panel).
+#[cfg(any(not(shared), board_soc = "esp32"))]
 macro_rules! bounce {
     () => {
         esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap()
     };
 }
-#[cfg(shared)]
+#[cfg(all(shared, not(board_soc = "esp32")))]
 macro_rules! bounce {
     () => {{
         let (descriptors, buffer) = crate::mem::dma_buffer(LCD_BOUNCE, 4092);

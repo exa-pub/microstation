@@ -15,23 +15,30 @@
 - **Without a board of its own the image drives no pin:** no id, an unknown one, one of another
   image, or a PSRAM in the chip that is not the board's. It says so on both console ports. As an
   update on trial it goes back to the previous firmware at once.
+- **One board of an image may go without an id** (`[station] without_id`): the one whose stations
+  were installed before there were ids. The Core2 v1.3 does.
+- **A Core2's power chip decides which one it is,** over the id. The v1.1's AXP2101 answers at the
+  address of the others' AXP192, and their power-up sets its rails wrong, the ESP32's own supply
+  among them. So the image reads the chip's identity register first, as M5Stack's libraries do,
+  and takes its board with that chip; to a chip that does not answer it writes no power-up.
 - **One source for both kinds of image.** Each choice is an enum with the variants the image's
   boards use. In an image of one board that is one variant, so a `match` is no code.
 - **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
-  esp-hal's erased pins; the DMA channels are fixed by role.
+  esp-hal's erased pins; the DMA channels are fixed by role (the ESP32's with their ports).
 - **8 MB boards get another partition table with their shared image** (`partitions-8mb-v2.csv`):
   slots of 3.75 MB, 192 kB for files. Its `kv` lies where the old table has files, so the first
   install starts fresh, and the installer erases the whole flash then. The released e-paper keeps
   the old table: an update over the air cannot change it.
 - **An image leaves 32 KiB free in its boards' smallest slot,** or it does not build.
 - **Buffers whose size depends on the board** (audio rings, the panel's DMA and bounce buffers)
-  come from the internal heap, which is larger by as much.
+  come from the internal heap, which is larger by as much. The ESP32's boards need the same ones:
+  there they stay statics.
 
 ## Limits
 
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
-- A shared image has no e-paper, reflective LCD or DSI panel yet, and no ESP32 or P4: their parts
-  still read constants. Releases and the installer use the images of one board.
+- A shared image has no e-paper, reflective LCD or DSI panel yet, and no P4: their parts still
+  read constants. Releases and the installer use the images of one board.
 
 ## Why
 
