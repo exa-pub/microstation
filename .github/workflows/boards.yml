@@ -225,7 +225,7 @@ jobs:
           for run in "${runs[@]}"; do
             id=${run#--image }; id=${id/ //}
             r=tests/evidence/boards/$id/result.txt
-            if [ -f "$r" ]; then sed -n "s/^FAIL/::error::$id smoke test/p" "$r"; else echo "::error::$id smoke test: no result"; fi
+            if [ -f "$r" ]; then sed -n "s|^FAIL|::error::$id smoke test|p" "$r"; else echo "::error::$id smoke test: no result"; fi
           done
           [ $missing = 0 ] && exit $status || exit 1
 
