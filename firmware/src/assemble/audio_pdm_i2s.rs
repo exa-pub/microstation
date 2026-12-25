@@ -25,9 +25,6 @@ use station::platform::{
 use super::{desc, lines::Switch};
 
 /// The microphone's rate, and the speaker's when nothing else is asked for.
-#[cfg(not(shared))]
-pub const AUDIO_RATE: u32 = super::CAPS.audio.mic_rates[0];
-#[cfg(shared)]
 pub const AUDIO_RATE: u32 = desc::MIC_RATE;
 /// bytes per DMA descriptor of the microphone ring: 10 ms of 16-bit mono
 const MIC_CHUNK: usize = AUDIO_RATE as usize / 100 * 2;

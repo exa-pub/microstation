@@ -26,30 +26,25 @@ pub struct BoardPower {
     #[allow(dead_code)]
     pub(super) bus: &'static I2cBus,
     pub(super) vibration: desc::VibrationLine,
-    #[cfg(all(board_backlight = "pwm", not(shared)))]
-    pub(super) backlight: BacklightPwm,
     /// (a board of the image whose backlight is a SoC pin)
-    #[cfg(all(board_backlight = "pwm", shared))]
+    #[cfg(board_backlight = "pwm")]
     pub(super) backlight: Option<BacklightPwm>,
-    #[cfg(all(board_backlight = "panel", not(shared)))]
-    pub(super) panel: super::display::Brightness,
     /// (a board of the image whose panel is an AMOLED)
-    #[cfg(all(board_backlight = "panel", shared))]
+    #[cfg(board_backlight = "panel")]
     pub(super) panel: Option<super::display::Brightness>,
     /// (a board of the image whose battery is on an ADC pin)
-    #[cfg(all(board_battery = "adc", shared))]
+    #[cfg(board_battery = "adc")]
     pub(super) adc: Option<AdcBattery>,
 }
 
-/// A battery without a PMIC, by its voltage on an ADC pad behind a divider (`power_adc`, whose
-/// board has nothing else in its power).
-#[cfg(all(board_battery = "adc", shared))]
+/// A battery without a PMIC, by its voltage on an ADC pad behind a divider.
+#[cfg(board_battery = "adc")]
 pub(super) struct AdcBattery {
     read_mv: super::shared::AdcRead,
     gauge: lipo_gauge::Gauge,
 }
 
-#[cfg(all(board_battery = "adc", shared))]
+#[cfg(board_battery = "adc")]
 impl AdcBattery {
     pub(super) fn new() -> Option<Self> {
         Some(Self {
@@ -137,9 +132,6 @@ impl Power for BoardPower {
                 #[cfg(not(board_soc = "esp32p4"))]
                 use esp_hal::ledc::channel::ChannelIFace;
                 let duty = if high { percent } else { 100 - percent };
-                #[cfg(not(shared))]
-                let _ = self.backlight.set_duty(duty);
-                #[cfg(shared)]
                 #[allow(unused_mut)] // (the P4's driver)
                 if let Some(b) = &mut self.backlight {
                     let _ = b.set_duty(duty);
@@ -186,9 +178,7 @@ impl Power for BoardPower {
             }
             #[cfg(board_backlight = "line")]
             Backlight::Line(mut line) => line.set(percent > 0).await,
-            #[cfg(all(board_backlight = "panel", not(shared)))]
-            Backlight::Panel => self.panel.set(percent).await,
-            #[cfg(all(board_backlight = "panel", shared))]
+            #[cfg(board_backlight = "panel")]
             Backlight::Panel => {
                 if let Some(panel) = &self.panel {
                     panel.set(percent).await;
@@ -201,27 +191,26 @@ impl Power for BoardPower {
         self.vibration.set(on).await;
     }
 
-    /// (a board without a power chip: the LED blinks, as in `power_adc`)
-    #[cfg(all(board_battery = "adc", shared))]
+    /// (a board without a power chip: the LED blinks)
+    #[cfg(board_battery = "adc")]
     async fn nudge(&mut self) {
         if self.adc.is_some() {
             super::keys::blink(super::keys::NUDGE_MS);
         }
     }
 
-    #[cfg(not(any(board_battery = "pmic", all(board_battery = "adc", shared))))]
+    #[cfg(not(any(board_battery = "pmic", board_battery = "adc")))]
     async fn battery(&mut self) -> Option<Battery> {
         None
     }
 
-    #[cfg(any(board_battery = "pmic", all(board_battery = "adc", shared)))]
+    #[cfg(any(board_battery = "pmic", board_battery = "adc"))]
     async fn battery(&mut self) -> Option<Battery> {
-        #[cfg(all(board_battery = "adc", shared))]
+        #[cfg(board_battery = "adc")]
         if let Some(adc) = &mut self.adc {
             return adc.read();
         }
         // (the image's boards without one)
-        #[cfg(shared)]
         if !board().caps.battery {
             return None;
         }

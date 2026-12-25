@@ -59,7 +59,7 @@ ARGS=$*
 OUT=${OUT:-target/$NAME.bin}
 APP=${APP:-${OUT%.bin}.app.bin}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/$IMAGE}
-cargo build --release --config "$REMAP" --no-default-features --features "image-$SOC" --target $TARGET "$@"
+cargo build --release --config "$REMAP" --features "chip-$SOC" --target $TARGET "$@"
 ELF=$CARGO_TARGET_DIR/$TARGET/release/$BIN
 # The main stack is what the statics leave of the internal RAM; a call takes 27.9 KB of it. An
 # image with less would overflow at its first call, on the board.

@@ -6,7 +6,6 @@
 //! [`Board::firmware`] the constants and macros the firmware's board runtime is built from,
 //! [`Board::cfgs`] the cfg flags that pick its drivers.
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -511,21 +510,13 @@ fn soc_pins(chip: &Chip) -> Result<(u8, Vec<u8>, Vec<u8>), String> {
 pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
     ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "dsi", "ssd16xx", "ssd2683", "ssd1306", "st7305"]),
-    // an e-paper's picture doubled on the glass; its supply on a SoC pin
-    ("board_screen_supply", &["gpio"]),
     // an RGB panel's 3-wire set-up: on SoC pins or on a TCA9554's
     ("board_panel_setup", &["none", "gpio", "tca9554"]),
-    ("board_screen_cs", &["none"]),
     ("board_backlight", &["none", "pmic-mv", "pwm", "expander-pwm", "line", "panel"]),
     (
         "board_touch",
         &["ft6336u", "cst816", "gt911", "tt21100", "spd2010", "cst92xx", "axs15231b", "st77922", "cst3530"],
     ),
-    ("board_touch_int", &["gpio"]),
-    // the touch chip on an I2C bus of its own
-    ("board_touch_bus", &["own"]),
-    // the OLED on an I2C bus of its own
-    ("board_screen_bus", &["own"]),
     ("board_keys", &["none", "gpio", "gpio-expander", "gpio-ladder", "gpio-keypad"]),
     // the input device: a touch panel, keys (and a knob), or both
     ("board_input", &["touch", "keys", "both"]),
@@ -555,7 +546,6 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     // the microphone's I2S port: the codec's, its own, or an I2S microphone on the speaker's
     // (32-bit slots both ways)
     ("board_mic_port", &["codec", "own", "speaker"]),
-    ("board_i2c", &["none"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
     // the WiFi: a co-processor on SDIO (`[wiring] coprocessor`, its lines the bus `wifi`)
@@ -992,9 +982,30 @@ impl Board {
                 }
             }
         }
-        // (the generator below asks for what it needs and fails on what it cannot express)
+        // ---- the panel's own keys
+        let panel = &self.part[&self.screen.part];
+        let dsi = panel.bus.as_ref().is_some_and(|b| self.bus[b].kind == "dsi");
+        let rgb = !dsi && rgb_chip(&panel.chip).is_some();
+        if !dsi && self.screen.lane_mbps.is_some() {
+            return Err("station.screen.lane_mbps: a DSI panel's".into());
+        }
+        if !dsi && !rgb && qspi_chip(&panel.chip).is_none() && (self.screen.table.is_some() || self.screen.rddid.is_some()) {
+            return Err("station.screen: table and rddid are a quad SPI panel's".into());
+        }
+        if !rgb && (self.screen.setup.is_some() || !dsi && self.screen.timing.is_some()) {
+            return Err("station.screen.timing: an RGB panel's".into());
+        }
+        // ---- what is read by the ADC is on ADC1's pads (the ESP32's radio holds ADC2)
+        for (what, pad) in [("power.battery", self.battery_pad().map(|p| p.0)), ("wiring.ladder", self.ladder_pad())] {
+            if let Some(pad) = pad {
+                if !matches!((self.chip.soc.as_str(), pad), ("esp32s3", 1..=10) | ("esp32", 32..=39)) {
+                    return Err(format!("{what}: GPIO{pad} is not on ADC1"));
+                }
+            }
+        }
+        // (the generator asks for what it needs and fails on what it cannot express)
         self.cfgs()?;
-        self.firmware()?;
+        self.desc()?;
         Ok(())
     }
 
@@ -1176,9 +1187,6 @@ impl Board {
         let chip_of = |name: &String| self.part[name].chip.clone();
         let s = &self.screen;
         let chip = chip_of(&s.part);
-        if dcs_table(&chip).is_some() && self.part[&s.part].cs.is_none() {
-            out.push(("board_screen_cs", "none".into()));
-        }
         let i80 = self.part[&s.part]
             .bus
             .as_ref()
@@ -1209,9 +1217,6 @@ impl Board {
                 chip
             },
         ));
-        if self.screen_supply().is_some() {
-            out.push(("board_screen_supply", "gpio".into()));
-        }
         if let Some(kind) = self.backlight_kind()? {
             out.push(("board_backlight", kind.into()));
         }
@@ -1243,15 +1248,6 @@ impl Board {
                     .ok_or_else(|| format!("input.touch: {chip:?} is not a touch chip"))?
                     .into(),
             ));
-            if self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)).is_some() {
-                out.push(("board_touch_int", "gpio".into()));
-            }
-            if self.touch_bus().is_some() {
-                out.push(("board_touch_bus", "own".into()));
-            }
-        }
-        if self.oled_bus().is_some() {
-            out.push(("board_screen_bus", "own".into()));
         }
         // the keys the UI reads: without a touch panel, or with it a knob and its push, or a
         // keypad's keys
@@ -1400,9 +1396,6 @@ impl Board {
             (None, None) => {}
             _ => return Err("audio: a codec, or a microphone and an I2S amplifier".into()),
         }
-        if self.main_i2c().is_none() {
-            out.push(("board_i2c", "none".into()));
-        }
         if self.aux_i2c().is_some() {
             out.push(("board_i2c_aux", "lines".into()));
         }
@@ -1421,7 +1414,7 @@ impl Board {
         }
         out.push(("ui_profile", self.ui_profile()?.into()));
         // what the board does without, by name: each of these flags has one value on a board, so
-        // a shared image's enums have the values of all its boards (`desc::Desc`)
+        // the image's enums have the values of all its boards (`desc::Desc`)
         for (name, without) in [
             ("board_backlight", "none"),
             ("board_pmic", "none"),
@@ -1676,397 +1669,6 @@ impl Board {
             .collect()
     }
 
-    // --------------------------------------------------------------------------------------
-    // The firmware's constants
-
-    /// The peripheral of a bus in esp-hal's `Peripherals`, and its DMA channel.
-    fn periph(&self, name: &str, bus: &Bus) -> Option<(String, Option<String>)> {
-        let port = bus.port.unwrap_or(0);
-        let p = match bus.kind.as_str() {
-            "i2c" => format!("I2C{port}"),
-            "spi" => format!("SPI{port}"),
-            "i2s" => format!("I2S{port}"),
-            "uart" => format!("UART{port}"),
-            "usb-serial-jtag" => "USB_DEVICE".into(),
-            "rgb" | "i80" => "LCD_CAM".into(),
-            "dsi" => "MIPI_DSI".into(),
-            _ => return None,
-        };
-        let dma = match (self.chip.soc.as_str(), bus.kind.as_str()) {
-            ("esp32", "spi" | "i2s") => Some(format!("DMA_{p}")),
-            // GDMA (the P4's AHB GDMA): a channel each, the I2S ports first, in the order of
-            // their names
-            ("esp32s3" | "esp32p4", "spi" | "i2s" | "rgb" | "i80") => {
-                let order: Vec<&String> = ["i2s", "spi", "rgb", "i80"]
-                    .iter()
-                    .flat_map(|k| {
-                        self.bus
-                            .iter()
-                            .filter(move |(_, b)| b.kind == *k)
-                            .map(|(n, _)| n)
-                    })
-                    .collect();
-                order
-                    .iter()
-                    .position(|n| *n == name)
-                    .map(|i| format!("DMA_CH{i}"))
-            }
-            // (the DSI host's own DMA, DW-GDMA: one channel)
-            ("esp32p4", "dsi") => Some("VDMA_CH0".into()),
-            _ => None,
-        };
-        Some((p, dma))
-    }
-
-    /// The module the firmware includes: constants, the pin and peripheral macros, the
-    /// power-up sequence.
-    pub fn firmware(&self) -> Result<String, String> {
-        let mut o = String::new();
-        let w = &mut o;
-        let _ = writeln!(
-            w,
-            "// Generated by firmware/build.rs from boards/{}/board.toml: do not edit.\n#[allow(unused_imports)]\nuse super::{{lines::{{At, Expander, ExpChip, PowerOp, Remote}}, table::*}};\n#[allow(unused_imports)]\nuse station::platform::Key;",
-            self.station.id
-        );
-        let _ = writeln!(w, "\n/// The board.\npub const BOARD: Desc = {};\n#[inline(always)]\npub const fn board() -> &'static Desc {{\n    &BOARD\n}}\n/// What the station learns about it.\npub const CAPS: station::platform::BoardCaps = BOARD.caps;", self.desc(false)?);
-        let _ = writeln!(
-            w,
-            "/// The PSRAM is an octal part.\npub const PSRAM_OCTAL: bool = {};",
-            self.chip.psram.as_deref() == Some("octal")
-        );
-        let s = &self.screen;
-        let [pw, ph] = s.pixels;
-        let _ = writeln!(w, "pub const W: usize = {pw};\npub const H: usize = {ph};");
-        let part = &self.part[&s.part];
-        if let Some(n) = self.screen_supply() {
-            let _ = writeln!(w, "/// The e-paper's supply: high = on.\npub const SCREEN_SUPPLY_HIGH: bool = {};", self.line[n].active_high());
-        }
-        let dsi_bus = part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "dsi");
-        if dsi_bus {
-            // (its `Desc`)
-        } else if s.lane_mbps.is_some() {
-            return Err("station.screen.lane_mbps: a DSI panel's".into());
-        } else if qspi_chip(&part.chip).is_some() {
-            // (its `Desc`)
-        } else if rgb_chip(&part.chip).is_some() {
-            // (its `Desc`)
-        } else if s.table.is_some() || s.rddid.is_some() {
-            return Err("station.screen: table and rddid are a quad SPI panel's".into());
-        }
-        if (rgb_chip(&part.chip).is_none() || dsi_bus) && s.setup.is_some()
-            || rgb_chip(&part.chip).is_none() && !dsi_bus && s.timing.is_some()
-        {
-            return Err("station.screen.timing: an RGB panel's".into());
-        }
-        // ---- buses
-        for (name, bus) in &self.bus {
-            let up = name.to_uppercase();
-            if let Some(k) = bus.khz {
-                let _ = writeln!(w, "pub const {up}_KHZ: u32 = {k};");
-            }
-            if let Some(m) = bus.mhz {
-                let _ = writeln!(w, "pub const {up}_HZ: u32 = {};", m * 1_000_000);
-            }
-        }
-        if let Some(b) = self.touch_bus() {
-            let _ = writeln!(w, "/// The touch chip's own I2C bus.\npub const TOUCHBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
-        }
-        if let Some(b) = self.oled_bus() {
-            let _ = writeln!(w, "/// The OLED's own I2C bus.\npub const SCREENBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
-        }
-        if let Some(b) = self.main_i2c().filter(|b| *b != "i2c") {
-            let _ = writeln!(w, "/// The board's I2C bus.\npub const I2C_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
-        }
-        if let Some(b) = self.aux_i2c() {
-            let _ = writeln!(w, "/// The second I2C bus (parts with lines).\npub const I2CAUX_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
-        }
-        for (name, part) in &self.part {
-            if let Some(a) = part.addr {
-                let _ = writeln!(w, "pub const ADDR_{}: u8 = {a:#04x};", name.to_uppercase());
-            }
-        }
-        // ---- power
-        if let Some(Battery::Adc { divider, .. }) = &self.power.battery {
-            let _ = writeln!(w, "/// The battery's voltage is this many times the ADC pin's.\npub const BATTERY_DIVIDER: u32 = {divider};");
-        }
-        // lines on parts: where they are and their "on" level
-        for (name, line) in &self.line {
-            if line.pin.is_none() {
-                let _ = writeln!(
-                    w,
-                    "/// `{name}`.\npub const LINE_{}: Remote = {};",
-                    name.to_uppercase(),
-                    self.remote(name, line)?
-                );
-            } else {
-                let _ = writeln!(
-                    w,
-                    "pub const {}_ACTIVE_HIGH: bool = {};",
-                    name.to_uppercase(),
-                    line.active_high()
-                );
-            }
-        }
-        let soc_lines = self.soc_lines();
-        let mut types_roles: Vec<String> = Vec::new();
-        // the SoC's lines, made at their first level
-        let _ = writeln!(
-            w,
-            "\n/// The SoC's power lines, as `power_lines!` made them.\npub struct PowerLines {{"
-        );
-        for (name, _, _) in &soc_lines {
-            let _ = writeln!(w, "    pub {name}: esp_hal::gpio::Output<'static>,");
-        }
-        let _ = writeln!(w, "}}\nimpl PowerLines {{\n    /// Line `i` (in the order of the fields) to `high`.\n    pub fn set(&mut self, i: u8, high: bool) {{\n        let _ = high;\n        match i {{");
-        for (i, (name, _, _)) in soc_lines.iter().enumerate() {
-            let _ = writeln!(w, "            {i} => self.{name}.set_level(high.into()),");
-        }
-        let _ = writeln!(w, "            _ => {{}}\n        }}\n    }}\n}}\n/// The SoC's power lines, each at its first level.\nmacro_rules! power_lines {{\n    ($p:ident) => {{{{");
-        for (name, pin, level) in &soc_lines {
-            let _ = writeln!(w, "        let {name} = esp_hal::gpio::Output::new($p.GPIO{pin}, esp_hal::gpio::Level::{}, esp_hal::gpio::OutputConfig::default());", if *level { "High" } else { "Low" });
-        }
-        let _ = writeln!(w, "        $crate::assemble::desc::PowerLines {{ {} }}\n    }}}};\n}}\npub(crate) use power_lines;", soc_lines.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join(", "));
-        // a line by its name (one of the SoC's taken from `PowerLines`); a name the board does
-        // not have is `NoLine`
-        let _ = writeln!(w, "\n/// A line by its name, taken from `PowerLines` (`NoLine` when the board has none).\nmacro_rules! take_line {{");
-        let mut kinds: BTreeMap<&str, &str> = BTreeMap::new();
-        for (name, line) in &self.line {
-            if line.pin.is_some() {
-                if soc_lines.iter().any(|(n, _, _)| n == name) {
-                    let _ = writeln!(w, "    ($l:ident, {name}) => {{ $crate::assemble::lines::SocLine($l.{name}, $crate::assemble::desc::{}_ACTIVE_HIGH) }};", name.to_uppercase());
-                    kinds.insert(name, "SocLine");
-                }
-            } else {
-                let _ = writeln!(w, "    ($l:ident, {name}) => {{ $crate::assemble::desc::LINE_{} }};", name.to_uppercase());
-                kinds.insert(name, "Remote");
-            }
-        }
-        let _ = writeln!(w, "    ($l:ident, $other:ident) => {{ $crate::assemble::lines::NoLine }};\n}}\npub(crate) use take_line;");
-        // ... and by its role, with its type: the speaker's amplifier enable, the codec's
-        // supply, the vibration motor
-        let _ = writeln!(w, "/// A line by its role (`amp`, `audio_supply`, `vibration`), as `take_line!`.\nmacro_rules! role_line {{");
-        for (role, line) in self.role_lines()? {
-            let kind = line.and_then(|n| kinds.get(n.as_str())).copied().unwrap_or("NoLine");
-            let camel = camel(role);
-            let _ = writeln!(w, "    ($l:ident, {role}) => {{ $crate::assemble::desc::take_line!($l, {}) }};", line.map_or("none", |n| n.as_str()));
-            types_roles.push(format!("pub type {camel}Line = super::lines::{kind};"));
-        }
-        let _ = writeln!(w, "}}\npub(crate) use role_line;\n/// The type of each role's line.\n{}", types_roles.join("\n"));
-        // the parts' own pins: their active level and pull
-        for (name, part) in &self.part {
-            for (pin, r) in [
-                ("reset", &part.reset),
-                ("int", &part.int),
-                ("busy", &part.busy),
-            ] {
-                if let Some(LineRef::Pin(p)) = r {
-                    let up = format!("{}_{}", name.to_uppercase(), pin.to_uppercase());
-                    let _ = writeln!(w, "pub const {up}_ACTIVE_HIGH: bool = {};\npub const {up}_PULL_UP: bool = {};", p.high, p.pull_up);
-                }
-            }
-        }
-        // ---- the keys the UI reads (A, B, C; a knob's push is B), the power key
-        let keys = &self.input.keys;
-        if !keys.is_empty() || self.input.knob.is_some() {
-            let _ = writeln!(w, "\n/// The keys' pins.\nmacro_rules! key_pins {{\n    ($p:ident) => {{ [{}] }};\n}}\npub(crate) use key_pins;",
-                keys.iter().filter_map(|k| k.pin).map(|p| format!("esp_hal::gpio::AnyPin::from($p.GPIO{p})")).collect::<Vec<_>>().join(", "));
-        }
-        if let Some(c) = &self.station.codec {
-            let _ = writeln!(w, "\n/// The audio engine's one rate (Hz).\npub const CODEC_RATE: u32 = {};", c.rate);
-        }
-        // ---- pins and peripherals: macros, so that each is the typed esp-hal peripheral
-        let mut pins: Vec<(String, u8)> = Vec::new();
-        for (name, bus) in &self.bus {
-            for (pin, gpio, _) in bus.pins() {
-                pins.push((format!("{name}_{pin}"), gpio));
-            }
-        }
-        for (name, part) in &self.part {
-            for (pin, gpio) in [("cs", part.cs), ("dc", part.dc)] {
-                if let Some(g) = gpio {
-                    pins.push((format!("{name}_{pin}"), g));
-                }
-            }
-            for (pin, r) in [
-                ("reset", &part.reset),
-                ("int", &part.int),
-                ("busy", &part.busy),
-            ] {
-                if let Some(LineRef::Pin(p)) = r {
-                    pins.push((format!("{name}_{pin}"), p.pin));
-                }
-            }
-        }
-        for (name, line) in &self.line {
-            if let Some(p) = line.pin {
-                pins.push((format!("line_{name}"), p));
-            }
-        }
-        for key in &self.input.keys {
-            if let Some(pin) = key.pin {
-                pins.push((format!("key_{}", key.id), pin));
-            }
-        }
-        if let Some((_, [a, b])) = &self.input.knob {
-            pins.push(("knob_a".into(), *a));
-            pins.push(("knob_b".into(), *b));
-        }
-        if let Some(Battery::Adc { adc, .. }) = &self.power.battery {
-            pins.push(("battery_adc".into(), *adc));
-        }
-        if let Some(pad) = self.ladder_pad() {
-            pins.push(("ladder".into(), pad));
-        }
-        if let Some(c) = &self.wiring.coprocessor {
-            pins.push(("coprocessor_enable".into(), c.enable));
-        }
-        // by role: the screen's chip select and D/C, the touch chip's interrupt, the audio bus
-        for (pin, gpio) in [("cs", part.cs), ("dc", part.dc)] {
-            if let Some(g) = gpio {
-                pins.push((format!("screen_{pin}"), g));
-            }
-        }
-        for (pin, r) in [("reset", &part.reset), ("busy", &part.busy)] {
-            if let Some(LineRef::Pin(p)) = r {
-                pins.push((format!("screen_{pin}"), p.pin));
-            }
-        }
-        if let Some(n) = self.screen_supply() {
-            pins.push(("screen_supply".into(), self.line[n].pin.unwrap()));
-        }
-        if let Some(b) = &part.bus {
-            for (pin, gpio, _) in self.bus[b].pins() {
-                pins.push((format!("screen_{pin}"), gpio));
-            }
-        }
-        if let Some(setup) = &self.screen.setup {
-            for (name, l) in [("cs", &setup.cs), ("scl", &setup.scl), ("sda", &setup.sda)] {
-                if let SetupLine::Soc(g) = l {
-                    pins.push((format!("setup_{name}"), *g));
-                }
-            }
-        }
-        if let Some(t) = &self.input.touch {
-            if let Some(g) = self.part[t].int.as_ref().and_then(|r| self.soc_pin(r)) {
-                pins.push(("touch_int".into(), g));
-            }
-        }
-        if let Some(b) = self.touch_bus() {
-            for (pin, gpio, _) in self.bus[b].pins() {
-                pins.push((format!("touchbus_{pin}"), gpio));
-            }
-        }
-        for (role, b) in [("i2c", self.main_i2c()), ("i2caux", self.aux_i2c())] {
-            if let Some(b) = b.filter(|b| *b != role) {
-                for (pin, gpio, _) in self.bus[b].pins() {
-                    pins.push((format!("{role}_{pin}"), gpio));
-                }
-            }
-        }
-        if let Some(g) = s.backlight.as_ref().and_then(|b| self.line[b].pin) {
-            pins.push(("screen_backlight".into(), g));
-        }
-        let audio_bus = self.audio_bus();
-        if let Some(b) = audio_bus {
-            for (pin, gpio, _) in self.bus[b].pins() {
-                pins.push((format!("audio_{pin}"), gpio));
-            }
-        }
-        // (the microphone's own I2S port)
-        let mic_bus = self.mic_bus().filter(|b| self.engine() && Some(*b) != audio_bus);
-        if let Some(b) = mic_bus {
-            for (pin, gpio, _) in self.bus[b].pins() {
-                pins.push((format!("mic_{pin}"), gpio));
-            }
-        }
-        let _ = writeln!(w, "\n/// A pin by its name in the descriptor (`bus_pin`, `part_pin`, `line_name`, `key_id`) or its role (`screen_cs`, `touch_int`, `audio_bclk`), as the field of esp-hal's `Peripherals`.\nmacro_rules! pin {{");
-        for (name, gpio) in &pins {
-            let _ = writeln!(w, "    ($p:ident, {name}) => {{ $p.GPIO{gpio} }};");
-        }
-        let _ = writeln!(w, "}}\npub(crate) use pin;");
-        let _ = writeln!(w, "/// An audio pin a part may do without (`audio_mclk`, `mic_bclk`), as an `Option<AnyPin>`.\nmacro_rules! opt_pin {{");
-        for (name, gpio) in pins.iter().filter(|(n, _)| n.starts_with("audio_") || n.starts_with("mic_")) {
-            let _ = writeln!(w, "    ($p:ident, {name}) => {{ Some(esp_hal::gpio::AnyPin::from($p.GPIO{gpio})) }};");
-        }
-        let _ = writeln!(w, "    ($p:ident, $other:ident) => {{ None::<esp_hal::gpio::AnyPin<'static>> }};\n}}\npub(crate) use opt_pin;");
-        let mut types = Vec::new();
-        let _ = writeln!(w, "\n/// A bus's peripheral (`name`, or the role `screen`, `audio`) and DMA channel (`name dma`).\nmacro_rules! periph {{");
-        let mut named: Vec<(String, &String, &Bus)> =
-            self.bus.iter().map(|(n, b)| (n.clone(), n, b)).collect();
-        for (role, b) in [
-            ("screen", self.part[&s.part].bus.as_ref()),
-            ("audio", audio_bus),
-            ("mic", mic_bus),
-            ("touchbus", self.touch_bus()),
-            ("i2c", self.main_i2c()),
-            ("i2caux", self.aux_i2c()),
-        ] {
-            let Some(b) = b else { continue };
-            // (a bus named as its role is already there)
-            match self.bus.get_key_value(role) {
-                Some((n, _)) if n == b => {}
-                Some(_) => return Err(format!("bus.{role}: the name of another bus's role")),
-                None => named.push((role.into(), b, &self.bus[b])),
-            }
-        }
-        for (alias, name, bus) in named {
-            if let Some((p, dma)) = self.periph(name, bus) {
-                let _ = writeln!(w, "    ($p:ident, {alias}) => {{ $p.{p} }};");
-                types.push(format!(
-                    "pub type {}Periph = esp_hal::peripherals::{p}<'static>;",
-                    camel(&alias)
-                ));
-                if let Some(d) = dma {
-                    let _ = writeln!(w, "    ($p:ident, {alias} dma) => {{ $p.{d} }};");
-                    types.push(format!(
-                        "pub type {}Dma = esp_hal::peripherals::{d}<'static>;",
-                        camel(&alias)
-                    ));
-                    if let Some(n) = d.strip_prefix("DMA_CH") {
-                        types.push(format!("pub const {}_DMA_CH: u8 = {n};", alias.to_uppercase()));
-                    }
-                }
-            }
-        }
-        // an RGB panel's second channel: the copies from the framebuffer into its bounce
-        // buffers (memory to memory), the first channel after the buses'
-        if rgb_chip(&part.chip).is_some() && part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "rgb") {
-            let used = self
-                .bus
-                .values()
-                .filter(|b| matches!(b.kind.as_str(), "i2s" | "spi" | "rgb" | "i80"))
-                .count();
-            if used > 4 {
-                return Err("screen: an RGB panel's copy needs a fifth GDMA channel".into());
-            }
-            let _ = writeln!(w, "    ($p:ident, screen copy) => {{ $p.DMA_CH{used} }};");
-            types.push(format!("pub type ScreenCopyDma = esp_hal::peripherals::DMA_CH{used}<'static>;\npub const SCREEN_COPY_DMA_CH: u8 = {used};"));
-        }
-        if let Some(Battery::Adc { adc, .. }) = &self.power.battery {
-            let unit = match (self.chip.soc.as_str(), adc) {
-                ("esp32s3", 1..=10) | ("esp32", 32..=39) => "ADC1",
-                _ => return Err(format!("power.battery: GPIO{adc} is not on ADC1")),
-            };
-            let _ = writeln!(w, "    ($p:ident, adc) => {{ $p.{unit} }};");
-            types.push(format!("pub type AdcPeriph = esp_hal::peripherals::{unit}<'static>;\npub type BatteryAdcPin = esp_hal::peripherals::GPIO{adc}<'static>;"));
-        }
-        if let Some(pad) = self.ladder_pad() {
-            let unit = match (self.chip.soc.as_str(), pad) {
-                ("esp32s3", 1..=10) | ("esp32", 32..=39) => "ADC1",
-                _ => return Err(format!("wiring.ladder: GPIO{pad} is not on ADC1")),
-            };
-            let _ = writeln!(w, "    ($p:ident, adc) => {{ $p.{unit} }};");
-            types.push(format!("pub type AdcPeriph = esp_hal::peripherals::{unit}<'static>;\npub type LadderPin = esp_hal::peripherals::GPIO{pad}<'static>;"));
-        }
-        let _ = writeln!(w, "}}\npub(crate) use periph;");
-        let _ = writeln!(
-            w,
-            "/// The types of the buses' peripherals and DMA channels.\n{}",
-            types.join("\n")
-        );
-        Ok(o)
-    }
-
     /// The keypad part the UI's keys are on.
     fn keypad(&self) -> Option<&str> {
         self.input.keys.iter().find_map(|k| k.keypad.as_ref().map(|p| p.0.as_str()))
@@ -2235,11 +1837,6 @@ impl Board {
             _ => Err("audio: tdm, mic_slot and ref_slot are for a board-loopback reference".into()),
         }
     }
-}
-
-/// `i2s_mic` -> `I2sMic`.
-fn camel(name: &str) -> String {
-    name.split('_').map(rail).collect()
 }
 
 /// An AXP192 rail's name in the driver.

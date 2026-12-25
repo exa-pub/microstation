@@ -12,8 +12,6 @@
 //! station's power code on the other core sends it between two frames. Windows are widened to what the
 //! controller takes from the framebuffer, which always holds the whole picture; the AXS15231B
 //! (no RASET on this bus) gets the rows from 0 down to the lowest dirty one, full width.
-#[cfg(not(shared))]
-use core::sync::atomic::AtomicU32;
 use core::sync::atomic::Ordering::Relaxed;
 
 use dcs_qspi::{Cmd, DcsQspi, QspiBus};
@@ -41,15 +39,11 @@ use super::{
     w,
 };
 
-#[cfg(not(shared))]
-pub type Panel = Lcd;
-
 /// The panel: its controller, set-up tables and glass.
 #[inline(always)]
 const fn qspi_of(d: &'static Desc) -> &'static Qspi {
     match &d.screen {
         Screen::Qspi(q) => q,
-        #[cfg(shared)]
         #[allow(unreachable_patterns)] // (an image of such panels only)
         _ => panic!("no quad SPI panel"),
     }
@@ -59,40 +53,12 @@ fn qspi() -> &'static Qspi {
     qspi_of(board())
 }
 
-/// The set-up by the controller's table, and by the one of the glass RDDID tells: built at
-/// compile time where the board is known then.
-#[cfg(not(shared))]
-const Q: &Qspi = qspi_of(&desc::BOARD);
-#[cfg(not(shared))]
-const ALT_TABLE: &[Cmd] = match Q.rddid {
-    Some((_, t)) => t,
-    None => &[],
-};
-#[cfg(not(shared))]
-static SETUP: [Cmd; dcs_qspi::sequence_len(Q.table)] = setup_of(Q.table);
-#[cfg(not(shared))]
-static SETUP_ALT: [Cmd; dcs_qspi::sequence_len(ALT_TABLE)] = setup_of(ALT_TABLE);
-#[cfg(not(shared))]
-const fn setup_of<const N: usize>(table: &[Cmd]) -> [Cmd; N] {
-    let mut out = [Cmd::new(0, &[]); N];
-    dcs_qspi::write_sequence(&Q.chip, table, &Q.panel, &mut out);
-    out
-}
-
 /// SPI DMA bounce buffer (internal RAM): the framebuffer in PSRAM goes through it.
 const LCD_BOUNCE: usize = 2 * 4092;
 /// RDDID's clock (xiaozhi reads it slowly before the fast one).
 const ID_HZ: u32 = 3_000_000;
 
-/// The buffer: a static, or in a shared image from the internal heap (its other panels have
-/// buffers of their own instead).
-#[cfg(not(shared))]
-macro_rules! bounce {
-    () => {
-        esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap()
-    };
-}
-#[cfg(shared)]
+/// The buffer, from the internal heap (the image's other panels have buffers of their own instead).
 macro_rules! bounce {
     () => {{
         let (descriptors, buffer) = crate::mem::dma_buffer(LCD_BOUNCE, 4092);
@@ -102,7 +68,6 @@ macro_rules! bounce {
 
 /// The panel on its quad SPI bus with DMA, set up and black. It must be out of reset and
 /// supplied (the power-up sequence).
-#[cfg(shared)]
 pub(super) async fn init(dma: desc::ScreenDma) -> Lcd {
     #[allow(irrefutable_let_patterns)] // (an image of such panels only)
     let super::table::ScreenWires::Qspi { port, sclk, data, cs } = *desc::screen_wires() else {
@@ -110,9 +75,6 @@ pub(super) async fn init(dma: desc::ScreenDma) -> Lcd {
     };
     start(desc::spi(port), dma, desc::pin(sclk), data.map(desc::pin), desc::pin(cs)).await
 }
-
-#[cfg(not(shared))]
-pub(super) use start as init;
 
 #[inline(always)]
 pub(super) async fn start(
@@ -164,9 +126,6 @@ pub(super) async fn start(
             if alt { "glass's own" } else { "first" }
         );
     }
-    #[cfg(not(shared))]
-    let setup: &'static [Cmd] = if alt { &SETUP_ALT } else { &SETUP };
-    #[cfg(shared)]
     let setup = {
         let table = match qspi().rddid {
             Some((_, table)) if alt => table,
@@ -176,7 +135,6 @@ pub(super) async fn start(
         dcs_qspi::write_sequence(&qspi().chip, table, &qspi().panel, &mut out);
         out
     };
-    #[cfg(shared)]
     let setup = &setup[..];
     let mut bus = drv.release();
     let _ = bus.spi.apply_config(
@@ -352,18 +310,9 @@ impl QspiBus for QBus {
     }
 }
 
-/// Bring-up: SPI transfers to the panel, and the framebuffer bytes among them.
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
-
 /// Transfers to the panel whose completion never arrived.
-#[cfg(not(shared))]
-pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
-#[cfg(shared)]
 use super::display::LCD_LOST;
-#[cfg(all(feature = "bringup", shared))]
+#[cfg(feature = "bringup")]
 use super::display::{LCD_FB_BYTES, LCD_XFERS};
 
 impl Lcd {
@@ -499,12 +448,9 @@ impl Display for Lcd {
 pub fn crash_screen(title: &str, text: &str) {
     use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Rgb565, prelude::*};
     // a band of rows aligned for every controller (columns in fours, even rows)
-    // (a shared image's is as wide as its widest screen)
-    #[cfg(not(shared))]
-    use super::W as W_MAX;
-    #[cfg(shared)]
+    // (as wide as the image's widest screen)
     use desc::W_MAX;
-    const BAND: usize = if cfg!(shared) { 4 } else { 8 };
+    const BAND: usize = 4;
     struct Strip {
         y0: i32,
         px: [u8; W_MAX * BAND * 2],
@@ -533,21 +479,6 @@ pub fn crash_screen(title: &str, text: &str) {
         }
     }
     let cfg = Config::default().with_frequency(Rate::from_mhz(20));
-    #[cfg(not(shared))]
-    let (spi, cs) = {
-        let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
-        let Ok(spi) = Spi::new(desc::periph!(p, screen), cfg) else {
-            return;
-        };
-        let spi = spi
-            .with_sck(desc::pin!(p, screen_sclk))
-            .with_sio0(desc::pin!(p, screen_d0))
-            .with_sio1(desc::pin!(p, screen_d1))
-            .with_sio2(desc::pin!(p, screen_d2))
-            .with_sio3(desc::pin!(p, screen_d3));
-        (spi, desc::pin!(p, screen_cs))
-    };
-    #[cfg(shared)]
     let (spi, cs) = {
         #[allow(irrefutable_let_patterns)] // (an image of such panels only)
         let super::table::ScreenWires::Qspi { port, sclk, data, cs } = *desc::screen_wires() else {

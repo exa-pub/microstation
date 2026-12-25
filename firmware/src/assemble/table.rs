@@ -1,10 +1,8 @@
 //! A board's description as the runtime reads it: one [`Desc`], written by `tools/boarddesc`
 //! from `boards/<id>/board.toml`.
 //!
-//! An image of one board holds its own as a constant: every enum below then has the one variant
-//! the board uses, so a `match` on it is no code. A shared image (`cfg(shared)`: one image for
-//! all boards of a chip and a UI) holds those of all its boards ([`super::shared`]), and each
-//! enum has the variants any of them uses.
+//! An image holds those of all its boards ([`super::shared`]), and each enum has the variants any of
+//! them uses: a `match` on one that all boards share is no code.
 // (an image reads what its boards' parts need)
 #![allow(dead_code)]
 #![allow(unused_imports)]
@@ -24,17 +22,13 @@ pub struct Desc {
     pub keys: Keys,
     pub audio: Audio,
     pub rtc: Rtc,
-    /// Pins and peripherals as numbers (an image of one board takes them typed: `desc::pin!`,
-    /// `desc::periph!`).
-    #[cfg(shared)]
+    /// Pins and peripherals as numbers.
     pub wires: Wires,
-    /// Its screens (a shared image's boards may have different ones).
-    #[cfg(shared)]
+    /// Its screens (an image's boards may have different ones).
     pub ui: Ui,
 }
 
 /// The UI profiles.
-#[cfg(shared)]
 #[derive(Clone, Copy)]
 pub enum Ui {
     #[cfg(ui_profile = "touch-rect")]
@@ -391,14 +385,12 @@ pub enum Mclk {
 }
 
 // ---------------------------------------------------------------------------------------------
-// a shared image: pins and peripherals as numbers
+// pins and peripherals as numbers
 
 /// No such pin.
-#[cfg(shared)]
 pub const NO_PIN: u8 = 0xff;
 
 /// Where the parts are wired (GPIO numbers, [`NO_PIN`]; peripheral numbers).
-#[cfg(shared)]
 pub struct Wires {
     /// The PSRAM is an octal part.
     pub psram_octal: bool,
@@ -436,7 +428,7 @@ pub struct Wires {
 }
 
 /// The WiFi co-processor's SDIO lines and its enable.
-#[cfg(all(shared, board_coprocessor = "esp32c6"))]
+#[cfg(board_coprocessor = "esp32c6")]
 pub struct WifiWires {
     pub clk: u8,
     pub cmd: u8,
@@ -445,7 +437,6 @@ pub struct WifiWires {
 }
 
 /// A line by where it is: one of `Wires::lines` with the level that means "on", or on a part.
-#[cfg(shared)]
 #[derive(Clone, Copy)]
 pub enum LineAt {
     None,
@@ -454,7 +445,6 @@ pub enum LineAt {
 }
 
 /// An I2C bus (`khz` 0: the board has none).
-#[cfg(shared)]
 #[derive(Clone, Copy)]
 pub struct I2cWires {
     pub port: u8,
@@ -463,7 +453,6 @@ pub struct I2cWires {
     pub khz: u16,
 }
 
-#[cfg(shared)]
 pub struct I2sWires {
     pub port: u8,
     pub mclk: u8,
@@ -474,7 +463,6 @@ pub struct I2sWires {
 }
 
 /// The screen's bus, by its kind.
-#[cfg(shared)]
 pub enum ScreenWires {
     #[cfg(board_display = "dcs-spi")]
     Spi { port: u8, sclk: u8, mosi: u8, cs: u8, dc: u8 },

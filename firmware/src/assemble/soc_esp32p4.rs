@@ -30,9 +30,9 @@ pub fn image_page() -> u32 {
 /// The debug console's receiver.
 pub type ConsoleRx = esp_hal::uart::UartRx<'static, Async>;
 
-/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. A shared image takes
-/// the audio rings' 24 KiB out of it, where an image of one board has them in statics.
-const HEAP_STATIC: usize = if cfg!(shared) { 128 + 24 } else { 128 } * 1024;
+/// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM: 24 KiB of
+/// it are the audio rings'.
+const HEAP_STATIC: usize = (128 + 24) * 1024;
 /// The bootloader's RAM that is free once the application runs (`dram2_seg` of esp-hal's
 /// linker script for the P4, 68 kB).
 const HEAP_RECLAIMED: usize = 64 * 1024;

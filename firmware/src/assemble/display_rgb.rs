@@ -22,7 +22,7 @@
 //!
 //! The copy reads PSRAM past the cache: a flush writes the dirty rows back first.
 use core::cell::UnsafeCell;
-#[cfg(any(not(shared), feature = "bringup"))]
+#[cfg(feature = "bringup")]
 use core::sync::atomic::AtomicU32;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
 
@@ -54,27 +54,14 @@ use super::{
     w,
 };
 
-#[cfg(not(shared))]
-pub type Panel = Lcd;
-
 /// The panel: controller, set-up table and stream.
 fn rgb() -> &'static Rgb {
     match &board().screen {
         Screen::Rgb(r) => r,
-        #[cfg(shared)]
         #[allow(unreachable_patterns)] // (an image of such panels only)
         _ => panic!("no RGB panel"),
     }
 }
-#[cfg(not(shared))]
-const _: () = {
-    let Screen::Rgb(r) = &desc::BOARD.screen;
-    let t = &r.panel.timing;
-    assert!(
-        t.h_res as usize == super::W && t.v_res as usize == super::H,
-        "station.screen.pixels is not the timing's picture"
-    );
-};
 
 /// The bounce buffers: the handler fills a segment `BUFS - 1` ahead of the one being sent.
 const BUFS: usize = 2;
@@ -193,19 +180,11 @@ const IRQ: Interrupt = match CH {
     _ => Interrupt::DMA_OUT_CH4,
 };
 
-/// Bring-up: copies started, and their bytes; the handler's CPU cycles.
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "bringup")]
 pub static LCD_BOUNCE_CYCLES: AtomicU32 = AtomicU32::new(0);
 /// Copies not finished when the next one was due (the stream showed old lines).
-#[cfg(not(shared))]
-pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
-#[cfg(shared)]
 use super::display::LCD_LOST;
-#[cfg(all(feature = "bringup", shared))]
+#[cfg(feature = "bringup")]
 use super::display::{LCD_FB_BYTES, LCD_XFERS};
 /// A copy has been started (the first has no predecessor to check).
 static LCD_STARTED: AtomicBool = AtomicBool::new(false);
@@ -334,7 +313,6 @@ pub(super) async fn setup<L: rgb_panel::Lines>(lines: L) {
 }
 
 /// The board's panel from its description: the controller's set-up, then the stream.
-#[cfg(shared)]
 pub(super) async fn start(
     r: &'static Rgb,
     #[allow(unused)] bus: &'static super::I2cBus,
@@ -459,13 +437,9 @@ pub(super) fn init(
         })
         .with_format(Format {
             enable_2byte_mode: true,
-            // (a shared image's framebuffer has a pixel's high byte first, as its other panels
-            // take it: LCD_CAM turns the pair)
-            byte_order: if cfg!(shared) {
-                ByteOrder::Inverted
-            } else {
-                ByteOrder::Native
-            },
+            // (the framebuffer has a pixel's high byte first, as the image's other panels take
+            // it: LCD_CAM turns the pair)
+            byte_order: ByteOrder::Inverted,
             ..Default::default()
         })
         .with_timing(FrameTiming {

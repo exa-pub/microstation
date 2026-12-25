@@ -26,24 +26,11 @@ use super::{
 };
 use crate::fb::FrameBuf;
 
-#[cfg(not(shared))]
-pub type Panel = Rlcd;
-
-/// (the Core2's count of SPI transfers whose completion was lost; none here)
-#[cfg(not(shared))]
-pub static LCD_LOST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-/// (the panel transfer counters; this panel has none)
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_XFERS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_FB_BYTES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
 /// The board's LCD.
 #[inline(always)]
 fn rlcd() -> &'static table::Rlcd {
     match &board().screen {
         Screen::Rlcd(r) => r,
-        #[cfg(shared)]
         #[allow(unreachable_patterns)] // (an image of these only)
         _ => panic!("no reflective LCD"),
     }
@@ -223,18 +210,6 @@ pub fn crash_screen(title: &str, text: &str) {
     // SAFETY: the buffer was leaked at start-up for this and is handed out once.
     let buf = unsafe { core::slice::from_raw_parts_mut(ptr, rlcd().panel.framebuffer_len()) };
     buf.fill(0xFF);
-    #[cfg(not(shared))]
-    let (spi, pins) = {
-        let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
-        let pins: [AnyPin<'static>; 4] = [
-            desc::pin!(p, screen_sclk).into(),
-            desc::pin!(p, screen_mosi).into(),
-            desc::pin!(p, screen_cs).into(),
-            desc::pin!(p, screen_dc).into(),
-        ];
-        (desc::periph!(p, screen), pins)
-    };
-    #[cfg(shared)]
     let (spi, pins) = {
         let Some((port, [sck, mosi, cs, dc, _])) = wires() else {
             return;
@@ -265,7 +240,6 @@ pub fn crash_screen(title: &str, text: &str) {
 }
 
 /// Where the board has the panel: the SPI port; SCLK, MOSI, CS, D/C, reset.
-#[cfg(shared)]
 pub(super) fn wires() -> Option<(u8, [AnyPin<'static>; 5])> {
     match *desc::screen_wires() {
         table::ScreenWires::Rlcd { port, pins } => Some((port, pins.map(desc::pin))),

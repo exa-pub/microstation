@@ -13,313 +13,21 @@ bench = false
 required-features = ["radio"]
 
 [features]
-default = ["board-core2-v13"]
-# ---- boards: one feature each, `board-<id>` with the board's id (`BoardCaps.id`); it implies
-# its chip's (`./build.sh <id>`, `./check.sh` builds both)
-# M5Stack Core2 v1.3 (ESP32). Build for --target xtensa-esp32-none-elf (the default target).
-board-core2-v13 = ["chip-esp32"]
-# Waveshare ESP32-S3-ePaper-1.54 (ESP32-S3): the station with the board's screens
-# (boards/epaper-1in54-v2/board.toml, built by src/assemble). Build: ./build.sh epaper-1in54-v2
-board-epaper-1in54-v2 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
-# M5Stack Core2 v1.1 (ESP32): the v1.3 with an AXP2101. Emulator-verified only.
-board-core2-v11 = ["chip-esp32"]
-# Espressif ESP32-S3-BOX-3 (ESP32-S3). Emulator-verified only.
-board-esp32-s3-box-3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-1.83 (ESP32-S3). Emulator-verified only.
-board-touch-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP32-S3-BOX (ESP32-S3). Emulator-verified only.
-board-esp32-s3-box = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP32-S3-BOX-3 with the TT21100 touch panel (ESP32-S3). Emulator-verified only.
-board-s3-box-3-tt21100 = ["chip-esp32s3", "audiokit/ram-hot"]
-# CHD ESP32-S3-BOX (2.8") (ESP32-S3). Emulator-verified only.
-board-chd-box-2in8 = ["chip-esp32s3", "audiokit/ram-hot"]
-# CHD ESP32-S3-BOX (3.5") (ESP32-S3). Emulator-verified only.
-board-chd-box-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Assistant Core 2.0" Touch (ESP32-S3). Emulator-verified only.
-board-assistcore-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
-# RYMCU BigSmart (ESP32-S3). Emulator-verified only.
-board-rymcu-bigsmart = ["chip-esp32s3", "audiokit/ram-hot"]
-# Spotpear ESP32-S3 3.5" LCD TV (ESP32-S3). Emulator-verified only.
-board-spotpear-tv = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-CAM with the 1.83" LCD (ESP32-S3). Emulator-verified only.
-board-cam-lcd-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-CAM with the 2" LCD (ESP32-S3). Emulator-verified only.
-board-cam-lcd-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-CAM with the 3.5" LCD (ESP32-S3). Emulator-verified only.
-board-cam-lcd-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-1.54 (ESP32-S3). Emulator-verified only.
-board-touch-lcd-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-3.5 (ESP32-S3). Emulator-verified only.
-board-touch-lcd-3in5 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Nologo Xingzhi Metal 1.54" (ESP32-S3). Emulator-verified only.
-board-xingzhi-metal = ["chip-esp32s3", "audiokit/ram-hot"]
-# LCDWIKI ES3C28P 2.8" (ESP32-S3). Emulator-verified only.
-board-es3c28p = ["chip-esp32s3", "audiokit/ram-hot"]
-# LCDWIKI ES3C40P 4.0" (ESP32-S3). Emulator-verified only.
-board-es3c40p = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack Core2 v1.0 (ESP32): the v1.3 with an MPU6886. Emulator-verified only.
-board-core2-v10 = ["chip-esp32"]
-# AiCoderS3 (ESP32-S3): compact, one key. Emulator-verified only.
-board-aicoders3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# MagiClick 2.5 (ESP32-S3): compact, three keys, 128 x 128. Emulator-verified only.
-board-magiclick-2p5 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-1.85C (ESP32-S3): round, quad SPI panel. Emulator-verified only.
-board-touch-lcd-1in85c = ["chip-esp32s3", "audiokit/ram-hot"]
-# Spotpear ESP32-S3 1.28" Box (ESP32-S3): round, GC9A01, touch on its own I2C bus.
-# Emulator-verified only.
-board-sp-box-1in28 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Seeed Studio SenseCAP Watcher (ESP32-S3): round, quad SPI panel, touch and a knob.
-# Emulator-verified only.
-board-sensecap-watcher = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-AMOLED-1.75 (ESP32-S3): round AMOLED, CST9217. Emulator-verified only.
-board-amoled-1in75 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-3.5B (ESP32-S3): AXS15231B panel and touch.
-# Emulator-verified only.
-board-touch-lcd-3in5b = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP32-S3-BOX-Lite (ESP32-S3): compact, keys on an ADC ladder, ES8156 + ES7243E.
-# Emulator-verified only.
-board-box-lite = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
-# CHD ESP32-S3-EYE (ESP32-S3): compact. Emulator-verified only.
-board-chd-s3-eye = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP-SparkBot (ESP32-S3): compact. Emulator-verified only.
-board-esp-sparkbot = ["chip-esp32s3", "audiokit/ram-hot"]
-# LC-S3-WIFI-1.54TFT (ESP32-S3): compact. Emulator-verified only.
-board-lc-s3-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Genjutech S3 1.54TFT (ESP32-S3): compact. Emulator-verified only.
-board-genjutech-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Jiuchuan ESP32-S3 (ESP32-S3): compact. Emulator-verified only.
-board-jiuchuan-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Kevin SP V4 Dev (ESP32-S3): compact. Emulator-verified only.
-board-kevin-sp-v4 = ["chip-esp32s3", "audiokit/ram-hot"]
-# MagiClick 2.4 (ESP32-S3): compact. Emulator-verified only.
-board-magiclick-2p4 = ["chip-esp32s3", "audiokit/ram-hot"]
-# MagiClick 2.5 (2.5A1) (ESP32-S3): compact. Emulator-verified only.
-board-magiclick-2p5a1 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Nulllab AI-VOX V3 (ESP32-S3): compact. Emulator-verified only.
-board-nulllab-vox-v3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# XOrigin AiPi-Lite (ESP32-S3): compact. Emulator-verified only.
-board-aipi-lite = ["chip-esp32s3", "audiokit/ram-hot"]
-# Nologo Xingzhi ABS 2.0 (ESP32-S3): compact. Emulator-verified only.
-board-xingzhi-abs-2in0 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Assistant Core 1.83" (ESP32-S3): compact. Emulator-verified only.
-board-assistcore-1in83 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-LCD-0.85 (ESP32-S3): compact. Emulator-verified only.
-board-lcd-0in85 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-LCD-1.54 (ESP32-S3): compact. Emulator-verified only.
-board-lcd-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Xiaozhi Vietnam LCD 2.4 (ESP32-S3): compact. Emulator-verified only.
-board-xzvn-2in4-ml307 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Zhengchen AI Camera (ESP32-S3): compact. Emulator-verified only.
-board-zhengchen-cam = ["chip-esp32s3", "audiokit/ram-hot"]
-# Movecall Moji (ESP32-S3): round. Emulator-verified only.
-board-movecall-moji = ["chip-esp32s3", "audiokit/ram-hot"]
-# Movecall CuiCan (ESP32-S3): round. Emulator-verified only.
-board-movecall-cuican = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-1.85B (ESP32-S3): round. Emulator-verified only.
-board-touch-lcd-1in85b = ["chip-esp32s3", "audiokit/ram-hot"]
-# CyberAI Cyber VoCat v2.0 (ESP32-S3): round. Emulator-verified only.
-board-cyber-vocat-v20 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP-VoCat V1.0 (ESP32-S3): round. Emulator-verified only.
-board-esp-vocat-v10 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Bread Compact ESP32-S3 with the 2.0" LCD: an I2S microphone and amplifier, no I2C.
-# Emulator-verified only.
-board-bread-s3-lcd = ["chip-esp32s3", "audiokit/ram-hot"]
-# Bread Compact ESP32-S3 with an SSD1306 OLED, 128x64 and 128x32 (emulator-verified only)
-board-bread-s3-oled64 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-bread-s3-oled32 = ["chip-esp32s3", "audiokit/ram-hot"]
-# OLED boards, 128x64 and 128x32 (emulator-verified only)
-board-bread-s3-nt26 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-wk-s3-dev = ["chip-esp32s3", "audiokit/ram-hot"]
-board-hu-087 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-xzcube-0in96 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-qebabe-xiaoche = ["chip-esp32s3", "audiokit/ram-hot"]
-board-eda-robot-pro = ["chip-esp32s3", "audiokit/ram-hot"]
-board-minispk-0in96 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
-board-kevin-box-1 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-kevin-box-2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# 1-bit glasses on the e-paper profile: the reflective LCD, SSD1677, SSD2683, the SSD1608 class
-# (emulator-verified only)
-board-rlcd-4in2 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-epaper-3in97 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-zectrix-note4 = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
-board-maza-ai-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# LILYGO T-Circle-S3 V1.1 (ESP32-S3): round, a PDM microphone and an I2S amplifier.
-# Emulator-verified only.
-board-t-circle-s3-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Yunliao S3 (ESP32-S3): ES8388 with the speaker's signal on its right input. Emulator-verified only.
-board-yunliao-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# DFRobot UNIHIKER K10 (ESP32-S3): an ES7243E without a codec, an NS4168. Emulator-verified only.
-board-unihiker-k10 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Otto Robot (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
-board-otto-robot = ["chip-esp32s3", "audiokit/ram-hot"]
-# Xiaozhi AI-IoT Vietnam DTD (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
-board-xzvn-dtd = ["chip-esp32s3", "audiokit/ram-hot"]
-# Xiaozhi AI-IoT Vietnam NVT (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
-board-xzvn-nvt = ["chip-esp32s3", "audiokit/ram-hot"]
-# Nologo Xingzhi Cube 1.54" TFT (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
-board-xzcube-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Nologo Xingzhi Cube 0.85" TFT (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
-board-xzcube-0in85 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Minsi K08 Dual (ESP32-S3): compact, an I2S microphone and amplifier. Emulator-verified only.
-board-minsi-k08-dual = ["chip-esp32s3", "audiokit/ram-hot"]
-# LCEDA EDA-TV-Pro (ESP32-S3): compact, an I2S microphone and amplifier, 8 MB flash. Emulator-verified only.
-board-eda-tv-pro = ["chip-esp32s3", "audiokit/ram-hot"]
-# ElectronBot (ESP32-S3): round, an I2S microphone and amplifier. Emulator-verified only.
-board-electron-bot = ["chip-esp32s3", "audiokit/ram-hot"]
-# Spotpear Ball v1 (ESP32-S3): round, an I2S microphone and amplifier. Emulator-verified only.
-board-spotpear-ball-v1 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-spotpear-ball-v3 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-sp-ball-v3-low = ["chip-esp32s3", "audiokit/ram-hot"]
-# LILYGO T-Circle-S3 V1.0 (ESP32-S3): round, an I2S microphone and amplifier. Emulator-verified only.
-board-t-circle-s3-v10 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Taiji Pi ESP32-S3 (ESP32-S3): round, quad SPI panel, an I2S microphone and amplifier. Emulator-verified only.
-board-taiji-pi-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Taiji Pi ESP32-S3 (PDM) (ESP32-S3): round, quad SPI panel, a PDM microphone, an I2S amplifier. Emulator-verified only.
-board-taiji-pi-s3-pdm = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-1.85 (ESP32-S3): round, quad SPI panel, an I2S microphone and DAC. Emulator-verified only.
-board-touch-lcd-1in85 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Guition JC3636K718C (ESP32-S3): round, quad SPI panel, a PDM microphone, an I2S DAC. Emulator-verified only.
-board-jc3636k718c = ["chip-esp32s3", "audiokit/ram-hot"]
-# LILYGO T-CameraPlus-S3 V1.2 (ESP32-S3): quad PSRAM, a PDM microphone, an I2S amplifier. Emulator-verified only.
-board-t-cameraplus-v12 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Alientek DNESP32S3M (ESP32-S3): compact, ES8388. Emulator-verified only.
-board-atk-dnesp32s3m = ["chip-esp32s3", "audiokit/ram-hot"]
-# Labplus mPython V3 (ESP32-S3): compact, quad PSRAM, ES8388. Emulator-verified only.
-board-mpython-v3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-AMOLED-1.75C, -2.16, -2.06, -1.8 (V1, V2), -1.32, -1.43C
-# (ESP32-S3): AMOLEDs, their brightness the panel's own. Emulator-verified only.
-board-amoled-1in75c = ["chip-esp32s3", "audiokit/ram-hot"]
-board-amoled-2in16 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-amoled-2in06 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-amoled-1in8 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-amoled-1in8-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-amoled-1in32 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-amoled-1in43c = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-CAM with the 2.8" LCD (ESP32-S3): CST328. Emulator-verified only.
-board-cam-lcd-2in8 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-3.49 V1 and V2 (ESP32-S3): AXS15231B 172 x 640 bars.
-# Emulator-verified only.
-board-touch-lcd-3in49 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-touch-3in49-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# LCDWIKI ES3C35P (ESP32-S3): ST77922 panel and touch. Emulator-verified only.
-board-es3c35p = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP32-S3-Korvo-2 V3 (ESP32-S3): LCD board, ES8311 + ES7210. Emulator-verified only.
-board-korvo-2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP-VoCat V1.2 (ESP32-S3): round; the codecs' supply also their I2C side's.
-# Emulator-verified only.
-board-esp-vocat-v12 = ["chip-esp32s3", "audiokit/ram-hot"]
-# CyberAI Cyber VoCat v2.1 (ESP32-S3): round, the log on UART0. Emulator-verified only.
-board-cyber-vocat-v21 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-# Alientek ATK-DNESP32S3-BOX0 (ESP32-S3): compact, an ES8311 without MCLK. Emulator-verified only.
-board-atk-s3-box0 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Bread Compact ESP32-S3 CAM, Du ChatX, Zhengchen 1.54" TFT (ESP32-S3): an I2S microphone and
-# amplifier; GPIO19/20 are the board's, the log on UART0. Emulator-verified only.
-board-bread-s3cam = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-board-du-chatx = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-board-zhengchen-1in54 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-# Alientek ATK-DNESP32S3-BOX3 (ESP32-S3): compact, ES8311 + ES7210, AW9523B. Emulator-verified only.
-board-atk-s3-box3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack AtomS3R + Atomic Echo Base (ESP32-S3): compact, one key, LP5562 backlight. Emulator-verified only.
-board-atoms3r-echo = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack AtomS3R + Echo Pyramid (ESP32-S3): compact, ES8311 + AW87559, ES7210, Si5351 MCLK. Emulator-verified only.
-board-atoms3r-pyramid = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack Chain Captain (ESP32-S3): compact, M5PM1, M5IOE1. Emulator-verified only.
-board-chain-captain = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack CoreS3 (ESP32-S3): AW88298 + ES7210, AXP2101, AW9523B. Emulator-verified only.
-board-cores3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack CoreS3 SE (ESP32-S3): the CoreS3 without camera and sensors. Emulator-verified only.
-board-cores3-se = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack StackChan (ESP32-S3): the CoreS3 head on the servo base. Emulator-verified only.
-board-stackchan = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack StickS3 (ESP32-S3): compact, M5PM1 (its power key: back, twice: off). Emulator-verified only.
-board-sticks3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# M5Stack StopWatch (ESP32-S3): round AMOLED, M5PM1, M5IOE1. Emulator-verified only.
-board-stopwatch = ["chip-esp32s3", "audiokit/ram-hot"]
-# RGB panels on LCD_CAM (ESP32-S3): Espressif ESP32-S3-LCD-EV-Board (v1.5, v1.4) and -2,
-# Waveshare ESP32-S3-Touch-LCD-4B, -4.3C, -7C, Kevin YuYing 3.13" (its log on UART0).
-# Emulator-verified only.
-board-lcd-ev-board = ["chip-esp32s3", "audiokit/ram-hot"]
-board-lcd-ev-board-v14 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-lcd-ev-board-2 = ["chip-esp32s3", "audiokit/ram-hot"]
-board-touch-lcd-4b = ["chip-esp32s3", "audiokit/ram-hot"]
-board-touch-lcd-4in3c = ["chip-esp32s3", "audiokit/ram-hot"]
-board-touch-lcd-7c = ["chip-esp32s3", "audiokit/ram-hot"]
-board-yuying-313lcd = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-# Alientek ATK-DNESP32S3-BOX and -BOX2 (ESP32-S3): compact, an ST7789 on an 8-bit i80 bus;
-# ES8311 without MCLK, ES8389. Emulator-verified only.
-board-atk-s3-box = ["chip-esp32s3", "audiokit/ram-hot"]
-board-atk-s3-box2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Espressif ESP32-P4X-Function-EV-Board v1.6 (ESP32-P4 v3): EK79007 on MIPI-DSI,
-# ES8311, its WiFi the ESP32-C6 (boards/p4-func-ev-v16/board.toml). Emulator-verified only.
-board-p4-func-ev-v16 = ["chip-esp32p4"]
-# Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, -7, -8, -10.1, -4.3, -5 and the round -3.4C, -4C (ESP32-P4 v3):
-# MIPI-DSI panels, ES8311 + ES7210, the ESP32-C6 for WiFi. Emulator-verified only.
-board-p4-lcd-10in1 = ["chip-esp32p4"]
-board-p4-lcd-3in4c = ["chip-esp32p4"]
-board-p4-lcd-4c = ["chip-esp32p4"]
-board-p4-lcd-4in3 = ["chip-esp32p4"]
-board-p4-lcd-5 = ["chip-esp32p4"]
-board-p4-lcd-7 = ["chip-esp32p4"]
-board-p4-lcd-7b = ["chip-esp32p4"]
-board-p4-lcd-8 = ["chip-esp32p4"]
-# Waveshare ESP32-P4-Nano with the 10.1-DSI-TOUCH-A (ESP32-P4 v3): JD9365 on MIPI-DSI, its power
-# and backlight on the display's microcontroller, ES8311. Emulator-verified only.
-board-p4-nano-10in1a = ["chip-esp32p4"]
-# M5Stack Tab5 with ESP32-P4 v3: ILI9881C on MIPI-DSI, ES8388 + ES7210. Emulator-verified only.
-board-tab5-p4x = ["chip-esp32p4"]
-# M5Stack CoreP4X (ESP32-P4 v3): ST7102 on MIPI-DSI, CST3530, ES8311 + ES7210, M5PM1, M5IOE1.
-# Emulator-verified only.
-board-corep4x = ["chip-esp32p4"]
-# Spotpear ESP32-S3 1.54" MUMA (ESP32-S3): CST816D on an I2C bus of its own, ES8311. Emulator-verified only.
-board-sp-muma-1in54 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Otto Robot, the camera board (ESP32-S3): an I2S microphone on the amplifier's port. Emulator-verified only.
-board-otto-robot-cam = ["chip-esp32s3", "audiokit/ram-hot"]
-# LCKFB SZPI ESP32-S3 (ESP32-S3): ES8311 + ES7210, the panel's select on a PCA9557. Emulator-verified only.
-board-szpi-s3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Waveshare ESP32-S3-Touch-LCD-1.46 (ESP32-S3): round SPD2010, an I2S microphone and DAC. Emulator-verified only.
-board-touch-lcd-1in46 = ["chip-esp32s3", "audiokit/ram-hot"]
-# RaspiAudio Muse Radio (ESP32-S3, 8 MB flash): ES8388, one of two encoders as the knob. Emulator-verified only.
-board-muse-radio = ["chip-esp32s3", "dep:nb", "audiokit/ram-hot"]
-# LILYGO T-Deck (ESP32-S3): touch, Enter and Space of the keyboard, ES7210 on an I2S port of its own. Emulator-verified only.
-board-t-deck = ["chip-esp32s3", "audiokit/ram-hot"]
-# Freenove Media Kit 1.14" (ESP32-S3): compact, BOOT alone, the log on UART0. Emulator-verified only.
-board-freenove-1in14 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-# Alientek ATK-DNESP32S3 (ESP32-S3): compact, ES8388, keys on an XL9555. Emulator-verified only.
-board-atk-dnesp32s3 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Freenove Media Kit 3.5" (ESP32-S3): compact, BOOT alone, an I2S microphone and DAC, the log on UART0. Emulator-verified only.
-board-freenove-3in5 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
-# LILYGO T-CameraPlus-S3 V1.0-V1.1 (ESP32-S3): quad PSRAM, an I2S microphone and amplifier. Emulator-verified only.
-board-t-cameraplus-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
-# Labplus Ledong V2 (ESP32-S3): compact, quad PSRAM, ES8388. Emulator-verified only.
-board-ledong-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
-# ---- shared images: one for all boards of a chip and a UI, named by $STATION_IMAGE
-# (`./build.sh s3-compact`; docs/decisions/shared-images.md)
-image-esp32 = ["chip-esp32"]
-image-esp32s3 = ["chip-esp32s3-any", "dep:nb", "audiokit/ram-hot"]
-image-esp32p4 = ["chip-esp32p4"]
+# (nothing by default: an image is one chip feature and $STATION_IMAGE, `./build.sh`)
+default = []
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
-# (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
-# ESP32: the log on UART0.
+# (src/chip/, the linker script in build.rs, the panic handler's watchdog). One of:
 chip-esp32 = [
     "esp-hal/esp32", "esp-rtos/esp32", "esp-radio/esp32", "esp-alloc/esp32",
     "esp-bootloader-esp-idf/esp32", "esp-println/esp32", "esp-println/uart", "esp-backtrace/esp32", "esp-storage/esp32",
     "wifi-radio",
 ]
-# ESP32-S3: the log on the USB-Serial-JTAG port. The station's own receive path (esp-radio
-# `wifi::ownrx`) is the ESP32 MAC's: the S3 takes the WiFi library's, `blob-rx`.
-chip-esp32s3 = ["soc-esp32s3", "esp-println/jtag-serial"]
-# ESP32-S3 with the log on UART0: a board whose `[station] console` is "uart" (its GPIO19 and
-# GPIO20 are not the USB port).
-chip-esp32s3-uart = ["soc-esp32s3", "esp-println/uart"]
-# ESP32-S3, a shared image: the log's port is the board's, chosen at boot.
-chip-esp32s3-any = ["soc-esp32s3", "esp-println/auto"]
-# (the S3's crates, without the log's port: a chip feature above selects it)
-soc-esp32s3 = [
+# (the log's port is the board's, chosen at boot)
+chip-esp32s3 = [
     "esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3", "esp-alloc/esp32s3",
-    "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
-    "blob-rx", "wifi-radio",
+    "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3", "esp-println/auto", "esp-backtrace/esp32s3", "esp-storage/esp32s3",
+    "blob-rx", "wifi-radio", "dep:nb", "audiokit/ram-hot",
 ]
-# ESP32-P4: no radio of its own (its WiFi is a co-processor); the log on UART0.
 chip-esp32p4 = [
     "esp-hal/esp32p4", "esp-rtos/esp32p4", "esp-alloc/esp32p4",
     "esp-bootloader-esp-idf/esp32p4", "esp-println/esp32p4", "esp-println/uart", "esp-backtrace/esp32p4",
@@ -361,7 +69,7 @@ bringup = [
 ]
 
 [build-dependencies]
-# the board's descriptor (boards/<id>/board.toml) as constants and cfg flags
+# the image's boards (boards/<id>/board.toml) as a table and cfg flags
 boarddesc = { path = "../tools/boarddesc" }
 
 [dependencies]
@@ -373,7 +81,7 @@ grokclient = { path = "../crates/grokclient" }
 # the contract with the screens (bring-up's actions) and the toolkit (the panic screen)
 uimodel = { path = "../crates/uimodel" }
 uikit = { path = "../crates/uikit" }
-# each board's screens (its `Frontend`; nothing of the other board's is linked into an image)
+# the screens (a UI profile no board of the image has is not linked)
 ui-touch-rect = { path = "../ui/touch-rect" }
 ui-epaper = { path = "../ui/epaper" }
 ui-compact = { path = "../ui/compact" }
@@ -390,9 +98,7 @@ esp-radio-rtos-driver = { version = "0.4.2", optional = true }
 # no `compat` (malloc & co are in src/mem.rs) and no `global-allocator` (src/mem.rs routes by size)
 esp-alloc = { version = "0.11.0", default-features = false, features = ["internal-heap-stats"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["log-04"] }
-# (no default features: the output is chosen per board. Its `auto` output is wrong on the S3 in
-# 0.18.0: it looks for the host's SOF flag at 0x60038000, the USB-Serial-JTAG's FIFO register,
-# instead of INT_RAW at 0x60038008, and so prints to UART0 — nothing on this board's USB port.)
+# (no default features: the output is the chip's, on the S3 the board's: vendor/README.md)
 esp-println = { version = "0.18.0", default-features = false, features = ["log-04", "timestamp", "colors", "critical-section"] }
 # our own panic handler (crash screen + reboot) uses its backtrace walker
 esp-backtrace = { version = "0.20.0", features = ["println"] }
@@ -462,7 +168,7 @@ audiokit = { path = "../crates/audiokit", default-features = false }
 tracehook = { path = "../crates/tracehook", optional = true }
 # Bring-up only: the type of esp-alloc's hooks (`memtag`)
 enumset = { version = "1", optional = true }
-# the chips' drivers (drivers/), all of them: a board's constants pick what is linked
+# the chips' drivers (drivers/), all of them: the cfg flags of an image's boards pick what is linked
 halbus = { path = "../drivers/bus/halbus" }
 ssd16xx = { path = "../drivers/display/ssd16xx" }
 ssd1306 = { path = "../drivers/display/ssd1306" }
@@ -504,7 +210,7 @@ aw87559 = { path = "../drivers/audio/aw87559" }
 es7210 = { path = "../drivers/audio/es7210" }
 es7243e = { path = "../drivers/audio/es7243e" }
 bm8563 = { path = "../drivers/misc/bm8563" }
-# Waveshare board: `nb` for the ADC
+# the S3's ADC
 nb = { version = "1", optional = true }
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
@@ -534,7 +240,7 @@ esp-hal = { path = "vendor/esp-hal" }
 # the radio driver and its glue to the scheduler, for the same reason:
 esp-radio = { path = "vendor/esp-radio" }
 esp-radio-rtos-driver = { path = "vendor/esp-radio-rtos-driver" }
-# the log's port chosen at run time (a shared image):
+# the log's port chosen at run time:
 esp-println = { path = "vendor/esp-println" }
 # the TLS sessions: a cipher suite list per connection (vendor/README.md)
 mbedtls-rs = { path = "vendor/mbedtls-rs" }

@@ -34,24 +34,11 @@ use super::{
 };
 use crate::fb::FrameBuf;
 
-#[cfg(not(shared))]
-pub type Panel = Epd;
-
-/// (the Core2's count of SPI transfers whose completion was lost; none here)
-#[cfg(not(shared))]
-pub static LCD_LOST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-/// (the Core2's panel transfer counters; the e-paper panel has none)
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_XFERS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-#[cfg(all(feature = "bringup", not(shared)))]
-pub static LCD_FB_BYTES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
 /// The board's e-paper.
 #[inline(always)]
 fn epd() -> &'static table::Epd {
     match &board().screen {
         Screen::Epd(e) => e,
-        #[cfg(shared)]
         #[allow(unreachable_patterns)] // (an image of e-papers only)
         _ => panic!("no e-paper"),
     }
@@ -343,28 +330,6 @@ pub fn crash_screen(title: &str, text: &str) {
 fn crash_on(mut bits: Bits<'_>, title: &str, text: &str) {
     let out = OutputConfig::default();
     // (the supply stays on: it is the same pin level the running firmware set)
-    #[cfg(not(shared))]
-    let (spi, pins, _supply) = {
-        let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
-        let pins: [AnyPin<'static>; 6] = [
-            desc::pin!(p, screen_sclk).into(),
-            desc::pin!(p, screen_mosi).into(),
-            desc::pin!(p, screen_cs).into(),
-            desc::pin!(p, screen_dc).into(),
-            desc::pin!(p, screen_reset).into(),
-            desc::pin!(p, screen_busy).into(),
-        ];
-        #[cfg(board_screen_supply = "gpio")]
-        let supply = Output::new(
-            desc::pin!(p, screen_supply),
-            desc::SCREEN_SUPPLY_HIGH.into(),
-            out,
-        );
-        #[cfg(not(board_screen_supply = "gpio"))]
-        let supply = ();
-        (desc::periph!(p, screen), pins, supply)
-    };
-    #[cfg(shared)]
     let (spi, pins, _supply) = {
         let Some((port, pins)) = wires() else {
             return;
@@ -406,7 +371,6 @@ fn crash_on(mut bits: Bits<'_>, title: &str, text: &str) {
 }
 
 /// Where the board has the panel: the SPI port; SCLK, MOSI, CS, D/C, reset, BUSY.
-#[cfg(shared)]
 pub(super) fn wires() -> Option<(u8, [AnyPin<'static>; 6])> {
     match *desc::screen_wires() {
         table::ScreenWires::Epd { port, pins } => Some((port, pins.map(desc::pin))),

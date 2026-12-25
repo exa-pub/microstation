@@ -34,7 +34,6 @@ mod fb;
 mod join;
 mod mem;
 mod net;
-#[cfg(shared)]
 mod noboard;
 mod panic;
 mod platform;
@@ -186,8 +185,7 @@ async fn main(spawner: Spawner) -> ! {
     assemble::early_init();
     // a firmware on trial counts this boot before anything else can go wrong
     let boot = platform::update::boot_check();
-    // (a shared image: which board this is; without one nothing is driven)
-    #[cfg(shared)]
+    // (which board this is; without one nothing is driven)
     noboard::choose(&boot);
     #[cfg(not(feature = "bringup"))]
     esp_println::logger::init_logger_from_env();

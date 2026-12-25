@@ -1,6 +1,5 @@
 //! A board as one value: the `Desc` of `firmware/src/assemble/table.rs`, as a Rust expression.
-//! An image of one board has its own as a constant; a shared image has those of all its boards,
-//! with their pins and peripherals as numbers (`Wires`).
+//! An image has those of all its boards, with their pins and peripherals as numbers (`Wires`).
 use std::fmt::Write as _;
 
 use crate::{
@@ -12,8 +11,8 @@ use crate::{
 const NO_PIN: u8 = 0xff;
 
 impl Board {
-    /// The board's `Desc`; `shared`: with its `Wires`.
-    pub fn desc(&self, shared: bool) -> Result<String, String> {
+    /// The board's `Desc`.
+    pub fn desc(&self) -> Result<String, String> {
         let mut o = String::from("Desc {\n");
         let mut field = |name: &str, value: String| {
             let _ = writeln!(o, "    {name}: {value},");
@@ -29,11 +28,9 @@ impl Board {
         field("keys", self.keys_desc()?);
         field("audio", self.audio_desc()?);
         field("rtc", self.rtc_desc()?);
-        if shared {
-            field("wires", self.wires()?);
-            let ui: String = self.ui_profile()?.split('-').map(rail).collect();
-            field("ui", format!("Ui::{ui}"));
-        }
+        field("wires", self.wires()?);
+        let ui: String = self.ui_profile()?.split('-').map(rail).collect();
+        field("ui", format!("Ui::{ui}"));
         o.push('}');
         Ok(o)
     }
@@ -717,7 +714,7 @@ impl Board {
                     set(setup.map(|s| &s.cs)), set(setup.map(|s| &s.scl)), set(setup.map(|s| &s.sda))
                 )
             }
-            k => return Err(format!("screen: a shared image has no {k:?} panel with a {:?} yet", part.chip)),
+            k => return Err(format!("screen: an image has no {k:?} panel with a {:?} yet", part.chip)),
         })
     }
 }

@@ -3,7 +3,6 @@
 //! (`table::TouchChip`), on the board's I2C bus or one of its own. Points go through the board's
 //! transform (`TouchPanel::map`); a panel taller than the screen has keys in the strip below it.
 use embassy_time::{Duration, Instant, Timer};
-#[cfg(any(board_touch_int = "gpio", shared))]
 use esp_hal::gpio::Flex;
 use station::platform::{InputEvent, Key, TouchPhase};
 
@@ -28,12 +27,6 @@ fn panel() -> &'static TouchPanel {
     }
 }
 
-/// The interrupt line, where there is one.
-#[cfg(all(board_touch_int = "gpio", not(shared)))]
-type Int = Flex<'static>;
-#[cfg(not(any(board_touch_int = "gpio", shared)))]
-type Int = ();
-#[cfg(shared)]
 type Int = Option<Flex<'static>>;
 
 pub struct Touch {
@@ -46,7 +39,7 @@ pub struct Touch {
 }
 
 /// A GT911's INT at the level that picks its address, before the power-up's reset ends.
-#[cfg(all(board_touch = "gt911", any(board_touch_int = "gpio", shared)))]
+#[cfg(board_touch = "gt911")]
 pub(super) fn strap(
     pin: impl esp_hal::gpio::OutputPin + esp_hal::gpio::InputPin + 'static,
 ) -> Flex<'static> {
@@ -60,7 +53,6 @@ pub(super) fn strap(
 }
 
 /// The line as an input.
-#[cfg(any(board_touch_int = "gpio", shared))]
 #[inline(always)]
 fn listen(int: &mut Flex<'static>) {
     int.set_output_enable(false);
@@ -69,7 +61,6 @@ fn listen(int: &mut Flex<'static>) {
 }
 
 /// A GT911's INT before the power-up, by [`strap`], where the board has one.
-#[cfg(shared)]
 pub(super) fn strapped() -> Option<Flex<'static>> {
     match &board().touch {
         #[cfg(board_touch = "gt911")]
@@ -81,7 +72,6 @@ pub(super) fn strapped() -> Option<Flex<'static>> {
 }
 
 /// The board's touch panel, on its own I2C bus or on the board's (`bus`).
-#[cfg(shared)]
 pub(super) fn find(bus: &'static I2cBus, strapped: Option<Flex<'static>>) -> Option<Touch> {
     use embassy_sync::mutex::Mutex;
     if matches!(board().touch, table::Touch::None) {
@@ -102,9 +92,6 @@ impl Touch {
     #[allow(unused_mut)]
     pub(super) fn new(bus: &'static I2cBus, mut int: Int) -> Self {
         // (a GT911's INT stays an output, low, until `run` starts)
-        #[cfg(all(board_touch_int = "gpio", not(shared), not(board_touch = "gt911")))]
-        listen(&mut int);
-        #[cfg(shared)]
         if let Some(int) = &mut int {
             match panel().chip {
                 #[cfg(board_touch = "gt911")]
@@ -128,16 +115,10 @@ impl Touch {
         match panel().chip {
             #[cfg(board_touch = "gt911")]
             TouchChip::Gt911(variant, _) => {
-                #[cfg(all(board_touch_int = "gpio", not(shared)))]
-                let int = Some(&mut self.int);
-                #[cfg(not(any(board_touch_int = "gpio", shared)))]
-                let int: Option<&mut esp_hal::gpio::Flex<'static>> = None;
-                #[cfg(shared)]
                 let int = self.int.as_mut();
                 if let Some(int) = int {
                     int.set_low();
                     Timer::after(Duration::from_millis(50)).await;
-                    #[cfg(any(board_touch_int = "gpio", shared))]
                     listen(int);
                 }
                 let mut bus = self.bus.lock().await;
@@ -268,24 +249,15 @@ impl Touch {
 
     /// Wait until the chip may have something: its interrupt low, or the next poll.
     async fn wait(&mut self) {
-        #[cfg(all(board_touch_int = "gpio", not(shared)))]
-        self.int.wait_for_low().await;
-        #[cfg(shared)]
         if let Some(int) = &mut self.int {
             return int.wait_for_low().await;
         }
-        #[cfg(any(not(board_touch_int = "gpio"), shared))]
         Timer::after(Duration::from_millis(20)).await;
     }
 
     /// The interrupt line says nothing is pending (or there is none to ask).
     fn idle(&self) -> bool {
-        #[cfg(all(board_touch_int = "gpio", not(shared)))]
-        return self.int.is_high();
-        #[cfg(shared)]
         return self.int.as_ref().is_none_or(|int| int.is_high());
-        #[cfg(not(any(board_touch_int = "gpio", shared)))]
-        true
     }
 
     /// Turn the controller's reports into input events, forever.

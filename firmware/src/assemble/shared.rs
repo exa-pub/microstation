@@ -1,7 +1,5 @@
-//! A shared image (`cfg(shared)`): the descriptions of all its boards, the choice of one at boot
-//! by the id on the flash, and its pins and peripherals from data.
-//!
-//! The macros have the names `boarddesc` gives an image of one board, so `init` reads the same.
+//! The image's boards: the choice of one at boot by the id on the flash, and its pins and
+//! peripherals from its description.
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use embedded_storage::nor_flash::ReadNorFlash;
