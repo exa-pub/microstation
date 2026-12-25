@@ -26,6 +26,12 @@ export function parsePartitions(bytes) {
   return out;
 }
 
+/** Where the settings start (the `kv` partition), or null without one. */
+export function settingsAt(parts) {
+  const kv = parts.find((p) => p.label === 'kv');
+  return kv ? kv.offset : null;
+}
+
 /** CRC-32 as the ROM's `esp_rom_crc32_le(init, data)`. */
 export function crc32le(init, data) {
   let crc = ~init >>> 0;

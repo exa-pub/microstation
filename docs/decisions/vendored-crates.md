@@ -35,7 +35,8 @@
 - A frame dropped on link loss returns its TX slot (esp-hal#6721; the station went mute).
 - The own receive ring and its hold ([wifi-rx-ring.md](wifi-rx-ring.md),
   [receive-window.md](receive-window.md)).
-- A zero-copy frame API for our TCP; counters for the `RADIO` log line; bring-up tracing.
+- A zero-copy frame API for our TCP; counters for the `RADIO` log line; bring-up tracing (the
+  receive ring's registers on the ESP32 alone: the S3 has none there).
 
 ## esp-println 0.18.0
 

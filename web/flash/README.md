@@ -18,7 +18,8 @@ releases and their assets from GitHub for it, on the same origin.
   size and the ESP32-P4's revision must match before Install.
 - Without Web Serial (Firefox, Safari) the window shows the releases with Connect disabled;
   phones and windows below 960 px get one column about MicroStation instead.
-- "Keep WiFi and sign-in" writes the image alone: it ends before the `kv` partition.
+- "Keep WiFi and sign-in" writes the image alone: it ends before the `kv` partition. Where the
+  installed partition table has `kv` elsewhere than the image's, only "Erase everything" is offered.
 - `public/vendor/esptool-js-0.7.1/esptool.js` is the npm package's `bundle.js`, unchanged.
   The page drives the connection itself: time limits on every step, esptool's reset sequences
   with logging, and esptool's hard reset (esptool-js lacks the ESP32-S3's download-boot clear).

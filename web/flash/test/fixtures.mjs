@@ -5,10 +5,11 @@ export { FakeSerial };
 import { BOARDS } from '../public/js/boards.js';
 import { crc32le } from '../public/js/image.js';
 
-// firmware/partitions.csv, partitions-8mb.csv and partitions-p4.csv
+// firmware/partitions.csv, partitions-8mb.csv, partitions-8mb-v2.csv and partitions-p4.csv
 const TABLES = {
   0x820000: { slots: [0x20000, 0x420000], slot: 0x400000 },
   0x760000: { slots: [0x20000, 0x3c0000], slot: 0x3a0000 },
+  0x7a0000: { slots: [0x20000, 0x3e0000], slot: 0x3c0000 },
   0xc20000: { slots: [0x20000, 0x620000], slot: 0x600000 },
 };
 const CHIP = { esp32: { chipId: 0, boot: 0x1000 }, esp32s3: { chipId: 9, boot: 0x0 }, esp32p4: { chipId: 18, boot: 0x2000 } };
@@ -61,8 +62,7 @@ export function appImage(chipId, version, size = 64 * 1024) {
 }
 
 /** A merged image as release.sh makes it: bootloader, partition table, gap (0xFF), app. */
-export function mergedImage(boardId, version, appSize) {
-  const l = LAYOUT[boardId];
+export function mergedImage(boardId, version, appSize, l = LAYOUT[boardId]) {
   const app = appImage(l.chipId, version, appSize);
   const img = new Uint8Array(l.slots[0] + app.length).fill(0xff);
   img.set(header(l.chipId), l.boot);
@@ -84,12 +84,12 @@ export const KV_MARK = new TextEncoder().encode('wifi=Guest session=fake');
 
 /**
  * A board's flash with MicroStation `old` in ota_0, `installed` in ota_1 (selected by otadata)
- * and saved settings in kv.
+ * and saved settings in kv; `kvAt`: with the partition table that has its settings there.
  */
-export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0' } = {}) {
-  const l = LAYOUT[boardId];
+export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0', kvAt = null } = {}) {
+  const l = kvAt === null ? LAYOUT[boardId] : { ...LAYOUT[boardId], ...TABLES[kvAt], kv: kvAt };
   const flash = new Uint8Array(l.flashBytes).fill(0xff);
-  flash.set(mergedImage(boardId, old, 4096));
+  flash.set(mergedImage(boardId, old, 4096, l));
   if (installed) {
     flash.set(appImage(l.chipId, installed, 4096), l.slots[1]);
     flash.set(otadataEntry(2), 0xf000);
@@ -100,7 +100,7 @@ export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0' } = {
 
 /**
  * A FakePort with a station behind it: {board, busy, silent, blockDelay, installed, inRom,
- * loseReadBytes, macOpen, reenumerate, stallInApp, bursty, revision, flashMb: an empty flash of this size}; with `serial` (a FakeSerial) the port is registered there.
+ * loseReadBytes, macOpen, reenumerate, kvAt, stallInApp, bursty, revision, flashMb: an empty flash of this size}; with `serial` (a FakeSerial) the port is registered there.
  */
 export function createFakePort(cfg, serial = null) {
   const device = new FakeDevice({

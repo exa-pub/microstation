@@ -18,11 +18,13 @@ Scopes; every bring-up image also gets the smoke test (tests/boards.py):
   - the bring-up images of the representatives below;
   - both images of the boards whose `boards/<id>/` or feature in firmware/Cargo.toml changed;
   - the bring-up images of the boards with a part that a changed driver crate names (DRIVER_CHIPS);
-  - the production images with the least room (TIGHTEST).
+  - the production images with the least room (TIGHTEST);
+  - both images of every shared image (firmware/images.txt), run as each of its boards;
   A driver of more than MANY boards, or an edit of more than MANY boards, counts as shared code:
   the representatives stand for them;
 - `daily`: every board's bring-up image. The release files are the production images (`files`);
 - `all` ("Run workflow"): both images of every board.
+  Both with the shared images' two.
 Production images never include the boards tested on hardware: ci.yml builds those for every
 version and pull request.
 """
@@ -37,6 +39,9 @@ REPRESENTATIVES = ["core2-v13", "core2-v11", "epaper-1in54-v2", "esp32-s3-box-3"
 # production images: the least room in each size of OTA slot (3.6 MB, 4 MB), and one RISC-V link
 TIGHTEST = ["amoled-1in43c", "amoled-2in16", "p4-func-ev-v16"]
 MANY = 40
+# the shared images (docs/decisions/shared-images.md): name -> SoC
+with open(os.path.join(ROOT, "firmware", "images.txt")) as f:
+    IMAGES = {name: {"esp32": "esp32", "s3": "esp32s3", "p4": "esp32p4"}[name.split("-")[0]] for name in f.read().split()}
 # A driver crate (its directory) and the descriptor chips it drives, where the names differ
 # (tools/boarddesc: dcs_table, touch_driver, line_host)
 DRIVER_CHIPS = {
@@ -174,10 +179,14 @@ def shards(boards, scope):
         why = {id: "every board" for id in boards}
         prod = why if scope == "all" else {}
     prod = {id: w for id, w in prod.items() if not boards[id]["release"]}
+    if why:
+        shared = dict.fromkeys(IMAGES, "shared image")
+        why, prod = {**shared, **why}, {**shared, **prod}
+    socs = {**{id: b["soc"] for id, b in boards.items()}, **IMAGES}
     per = max(LINKS_PER_SHARD, math.ceil((len(why) + len(prod)) / MAX_SHARDS))
     matrix = []
-    for soc in sorted({boards[id]["soc"] for id in {**why, **prod}}):
-        p, b = ([id for id in sorted(ids) if boards[id]["soc"] == soc] for ids in (prod, why))
+    for soc in sorted({socs[id] for id in {**why, **prod}}):
+        p, b = ([id for id in sorted(ids) if socs[id] == soc] for ids in (prod, why))
         n = math.ceil((len(p) + len(b)) / per)
         for k in range(n):
             matrix.append({
@@ -189,7 +198,7 @@ def shards(boards, scope):
             })
     summary = [f"### {len(why)} bring-up and {len(prod)} production images ({scope}), {len(matrix)} shards", "",
                "| Board | SoC | Bring-up | Production |", "| --- | --- | --- | --- |"]
-    summary += [f"| {id} | {boards[id]['soc']} | {why.get(id, '')} | {prod.get(id, '')} |" for id in sorted({**why, **prod})]
+    summary += [f"| {id} | {socs[id]} | {why.get(id, '')} | {prod.get(id, '')} |" for id in sorted({**why, **prod})]
     return matrix, "\n".join(summary) + "\n"
 
 

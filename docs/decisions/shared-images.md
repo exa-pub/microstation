@@ -19,13 +19,16 @@
   boards use. In an image of one board that is one variant, so a `match` is no code.
 - **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
   esp-hal's erased pins; the DMA channels are fixed by role.
+- **8 MB boards get another partition table with their shared image** (`partitions-8mb-v2.csv`):
+  slots of 3.75 MB, 192 kB for files. Its `kv` lies where the old table has files, so the first
+  install starts fresh, and the installer erases the whole flash then. The released e-paper keeps
+  the old table: an update over the air cannot change it.
+- **An image leaves 32 KiB free in its boards' smallest slot,** or it does not build.
 - **Buffers whose size depends on the board** (audio rings, the panel's DMA and bounce buffers)
   come from the internal heap, which is larger by as much.
 
 ## Limits
 
-- `s3-compact` is 3,802,160 B with today's code; the OTA slot of the 8 MB boards is 3,801,088 B.
-  The build refuses that flash size until the slot grows or the image shrinks.
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
 - A shared image has no touch panel, quad SPI, e-paper or OLED yet, and no ESP32 or P4: their
   parts still read constants. Releases, the installer and the CI use the images of one board.
