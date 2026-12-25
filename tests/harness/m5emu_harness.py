@@ -20,6 +20,9 @@ M5EMU = os.environ.get("M5EMU", "m5emu")
 # glasses mounted upside down that m5emu shows, and touches, as their controller scans them: the
 # pictures taken here are turned, and so are the touches
 UPSIDE_DOWN = {"atoms3r-echo-pyramid", "esp32-p4-wifi6-touch-lcd-7b"}
+# ... but not the touches here: on the board the touch panel's axes are the turned picture's, in
+# m5emu v0.6.0 the controller's. A touch goes in where the firmware is to read it.
+TOUCH_NOT_TURNED = {"esp32-p4-wifi6-touch-lcd-7b"}
 
 
 def free_port():
@@ -106,6 +109,7 @@ class Emu:
         console: $STATION_CONSOLE)."""
         device = device or os.environ.get("STATION_DEVICE", "core2-v1.3")
         self.upside_down = device in UPSIDE_DOWN
+        self.touch_turned = self.upside_down and device not in TOUCH_NOT_TURNED
         self.port = port or free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         cmd = [M5EMU, "--device", device, "--port", str(self.port), *(["--fast"] if fast else []), *args, *images]
@@ -222,7 +226,7 @@ class Emu:
     def emu_time(self): return self.get_state()["time"]
 
     def touch(self, x, y, down):
-        if self.upside_down:
+        if self.touch_turned:
             w, h = struct.unpack_from("<ii", self.screenshot_bmp(), 18)
             x, y = w - 1 - x, abs(h) - 1 - y
         self.command(t="touch", x=x, y=y, down=1 if down else 0)

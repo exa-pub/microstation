@@ -46,14 +46,14 @@ bus = "dsi"
 reset = "lcd_reset"
 backlight = "backlight"
 
-# INT and RST not routed: polled at its power-on address
+# INT and RST not routed: polled at its power-on address. Its axes are half a turn from the
+# panel's (Waveshare's factory code), so they are the turned picture's: no mirroring.
 [[wiring.part]]
 id = "touch"
 chip = "gt911"
 bus = "i2c"
 address = 0x5d
 addresses = [0x5d, 0x14]
-mount = { mirror_x = true, mirror_y = true }
 
 [[wiring.part]]
 id = "codec"
@@ -114,9 +114,9 @@ refresh = "fast"
 table = "EK79007"
 timing = "EK79007_1024X600"
 lane_mbps = 900
-# the glass is mounted upside down, touch panel and all: Waveshare's BSP (`ESP_LV_ADAPTER_ROTATE_180`,
-# both touch axes mirrored) and xiaozhi (`CUSTOM_DISPLAY_ROTATION 180`, on this board alone) turn
-# both in software (not tried on hardware)
+# the panel is mounted upside down: Waveshare's factory code turns the picture and takes the touch
+# points as they come (`board_display.c`; two owners confirm it, pull request 20 of its repository;
+# not tried on hardware here). Its demo 09 mirrors the touch too, which is wrong.
 rotation = 180
 
 [station.input]
