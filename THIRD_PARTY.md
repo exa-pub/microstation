@@ -14,7 +14,7 @@ changes are in the `.patch` file next to it.
 | --- | --- | --- | --- |
 | esp-hal 1.2.3 | `firmware/vendor/esp-hal` | MIT OR Apache-2.0 | the esp-rs contributors |
 | esp-radio 1.0.0-beta.1 | `firmware/vendor/esp-radio` | MIT OR Apache-2.0 | the esp-rs contributors |
-| esp-radio-rtos-driver 0.4.2 | `firmware/vendor/esp-radio-rtos-driver` | MIT OR Apache-2.0 | the esp-rs contributors |
+| esp-radio-rtos-driver 0.4.2, esp-println 0.18.0 | `firmware/vendor/<name>` | MIT OR Apache-2.0 | the esp-rs contributors |
 | mbedtls-rs 0.4.0 | `firmware/vendor/mbedtls-rs` | MIT OR Apache-2.0 | the mbedtls-rs contributors |
 | wasmi 2.0.5, wasmi_ir 2.0.5 | `firmware/vendor/wasmi`, `firmware/vendor/wasmi_ir` | MIT OR Apache-2.0 | Robin Freyler and the wasmi contributors |
 | wasmparser 0.228.0 | `firmware/vendor/wasmparser` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | the Bytecode Alliance contributors |

@@ -21,10 +21,17 @@ use embedded_graphics_core::{
     primitives::Rectangle,
 };
 
-/// A pixel in the panel's wire order (an RGB panel's stream takes the low byte first).
+/// The low byte first: an RGB or a DSI panel's image. (A shared image has one order for all its
+/// panels: `display_rgb` has LCD_CAM turn it.)
+const LOW_FIRST: bool = cfg!(all(
+    any(board_display = "rgb", board_display = "dsi"),
+    not(shared)
+));
+
+/// A pixel in the panel's wire order.
 #[inline(always)]
 pub const fn wire(v: u16) -> [u8; 2] {
-    if cfg!(any(board_display = "rgb", board_display = "dsi")) {
+    if LOW_FIRST {
         v.to_le_bytes()
     } else {
         v.to_be_bytes()
@@ -34,7 +41,7 @@ pub const fn wire(v: u16) -> [u8; 2] {
 /// A pixel from the panel's wire order.
 #[inline(always)]
 pub const fn from_wire(b: [u8; 2]) -> u16 {
-    if cfg!(any(board_display = "rgb", board_display = "dsi")) {
+    if LOW_FIRST {
         u16::from_le_bytes(b)
     } else {
         u16::from_be_bytes(b)

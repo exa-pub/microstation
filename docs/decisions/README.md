@@ -20,6 +20,7 @@ when it changes, the record is rewritten.
 | [esp-hal-pinned.md](esp-hal-pinned.md) | esp-hal stays at 1.2.3 with rustc 1.97 |
 | [vendored-crates.md](vendored-crates.md) | which upstream crates we patch, and why |
 | [board-descriptor.md](board-descriptor.md) | boards as data, drivers as crates, quirks only where data cannot say it |
+| [shared-images.md](shared-images.md) | one image for all boards of a chip and a UI; the board's id on the flash picks its description |
 | [rgb-panels.md](rgb-panels.md) | an RGB panel streams from bounce buffers in internal RAM, refilled from PSRAM by a second DMA channel |
 | [dsi-panels.md](dsi-panels.md) | a DSI panel streams the PSRAM framebuffer itself, one DMA transfer per frame; panels as data |
 | [ui-frames.md](ui-frames.md) | a UI frame is one step, then the audio runs; the limit every board is tested for |

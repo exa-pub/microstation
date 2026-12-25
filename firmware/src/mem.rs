@@ -691,3 +691,33 @@ pub mod tag {
         v
     }
 }
+
+/// `len` copies of `value` in internal RAM, for good: what a DMA or an interrupt handler uses,
+/// sized at start-up (panics when it does not fit: the board could not run).
+#[cfg(any(shared, board_display = "rgb"))]
+pub fn internal_slice<T: Copy>(len: usize, value: T) -> &'static mut [T] {
+    let mut v = allocator_api2::vec::Vec::new_in(esp_alloc::InternalMemory);
+    v.resize(len, value);
+    v.leak()
+}
+
+/// A DMA buffer of `len` bytes in internal RAM and its descriptors, one for `chunk` bytes, for
+/// good (as esp-hal's `dma_*_buffer!` make them in statics).
+#[cfg(shared)]
+pub fn dma_buffer(
+    len: usize,
+    chunk: usize,
+) -> (
+    esp_hal::dma::aligned::DmaAlignedMut<'static, [esp_hal::dma::DmaDescriptor]>,
+    esp_hal::dma::aligned::DmaAlignedMut<'static, [u8]>,
+) {
+    use esp_hal::dma::{DmaDescriptor, aligned::DmaAlignedMut};
+    let descriptors = internal_slice(len.div_ceil(chunk), DmaDescriptor::EMPTY);
+    let words = internal_slice(len.div_ceil(4), 0u32);
+    // SAFETY: the words' bytes
+    let bytes = unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), len) };
+    (
+        DmaAlignedMut::new(descriptors).unwrap(),
+        DmaAlignedMut::new(bytes).unwrap(),
+    )
+}

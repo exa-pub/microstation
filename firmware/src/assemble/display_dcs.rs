@@ -1,7 +1,10 @@
 //! A MIPI-DCS panel on SPI with DMA (`dcs-spi`), or on an 8-bit i80 bus through LCD_CAM
 //! (`dcs-i80`; chip select and D/C on GPIOs as on SPI), the controller's table and the glass
-//! from the descriptor (`desc::PANEL_TABLE`, `desc::PANEL`); and the crash screen.
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+//! from the descriptor (`table::Dcs`); and the crash screen. A shared image has both buses, and
+//! `Bus` picks one a transfer.
+#[cfg(not(shared))]
+use core::sync::atomic::AtomicU32;
+use core::sync::atomic::Ordering::Relaxed;
 
 use dcs_spi::DcsSpi;
 use embassy_time::{Duration, Instant};
@@ -10,9 +13,10 @@ use esp_hal::spi::master::{Spi, SpiDma};
 use esp_hal::{
     Async,
     gpio::{Level, Output, OutputConfig},
-    peripherals::Peripherals,
     time::Rate,
 };
+#[cfg(not(shared))]
+use esp_hal::peripherals::Peripherals;
 #[cfg(board_display = "dcs-i80")]
 use esp_hal::{
     dma::DmaTxBuf,
@@ -26,46 +30,79 @@ use station::platform::{Display, Rect};
 
 use crate::fb::FrameBuf;
 
-use super::{FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W, desc};
+#[allow(unused_imports)]
+use super::{
+    FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL,
+    desc::{self, board},
+    h,
+    table::{Dcs, Screen},
+    w,
+};
 
+#[cfg(not(shared))]
 pub type Panel = Lcd;
 
-/// The glass; the power-up sequence resets the controller (without a reset line the set-up
-/// starts with a software reset: `PANEL_SOFT_RESET`).
-const PANEL: dcs_spi::Panel = desc::PANEL;
-/// Its set-up, built at compile time.
-const SETUP_LEN: usize = dcs_spi::sequence_len(desc::PANEL_TABLE) + desc::PANEL_SOFT_RESET as usize;
-const SETUP: [dcs_spi::Cmd; SETUP_LEN] = {
-    let mut out = [dcs_spi::Cmd::new(0, &[]); SETUP_LEN];
-    let (reset, rest) = out.split_at_mut(desc::PANEL_SOFT_RESET as usize);
+/// The panel; the power-up sequence resets the controller (without a reset line the set-up
+/// starts with a software reset).
+#[inline(always)]
+const fn dcs_of(d: &'static super::table::Desc) -> &'static Dcs {
+    match &d.screen {
+        Screen::Dcs(d) => d,
+        #[cfg(shared)]
+        #[allow(unreachable_patterns)] // (an image of such panels only)
+        _ => panic!("no DCS panel"),
+    }
+}
+#[inline(always)]
+fn dcs() -> &'static Dcs {
+    dcs_of(board())
+}
+
+/// The length of a panel's set-up, and the set-up: a software reset where it has no reset line,
+/// the controller's table, the glass.
+const fn setup_len(d: &Dcs) -> usize {
+    dcs_spi::sequence_len(d.table) + d.soft_reset as usize
+}
+const fn write_setup(d: &'static Dcs, out: &mut [dcs_spi::Cmd]) {
+    let (reset, rest) = out.split_at_mut(d.soft_reset as usize);
     if let [first] = reset {
         *first = dcs_spi::Cmd::wait(dcs_spi::cmd::SWRESET, &[], dcs_spi::SWRESET_MS as u8);
     }
-    dcs_spi::write_sequence(desc::PANEL_TABLE, &PANEL, rest);
+    dcs_spi::write_sequence(d.table, &d.panel, rest);
+}
+
+/// Built at compile time where the board is known then.
+#[cfg(not(shared))]
+const SETUP: [dcs_spi::Cmd; setup_len(dcs_of(&desc::BOARD))] = {
+    let mut out = [dcs_spi::Cmd::new(0, &[]); setup_len(dcs_of(&desc::BOARD))];
+    write_setup(dcs_of(&desc::BOARD), &mut out);
     out
 };
 
 /// The panel's chip select: a GPIO, or none where the board ties it active or a line holds it
 /// (the panel alone on its bus: `board_screen_cs = "none"`).
-#[cfg(not(board_screen_cs = "none"))]
+#[cfg(not(any(board_screen_cs = "none", shared)))]
 pub type Cs = Output<'static>;
-#[cfg(board_screen_cs = "none")]
+#[cfg(all(board_screen_cs = "none", not(shared)))]
 pub type Cs = NoCs;
+/// (a shared image: either)
+#[cfg(shared)]
+pub type Cs = MaybeCs;
 
 /// The chip select of `pin`, inactive.
-#[cfg(not(board_screen_cs = "none"))]
+#[cfg(not(any(board_screen_cs = "none", shared)))]
 pub(super) fn cs(pin: impl esp_hal::gpio::OutputPin + 'static) -> Cs {
     Output::new(pin, Level::High, OutputConfig::default())
 }
 
 /// No chip select pin: the panel is selected whenever the bus carries anything.
-#[cfg(board_screen_cs = "none")]
+#[cfg(all(board_screen_cs = "none", not(shared)))]
 pub struct NoCs;
-#[cfg(board_screen_cs = "none")]
+#[cfg(all(board_screen_cs = "none", not(shared)))]
 impl embedded_hal::digital::ErrorType for NoCs {
     type Error = core::convert::Infallible;
 }
-#[cfg(board_screen_cs = "none")]
+#[cfg(all(board_screen_cs = "none", not(shared)))]
 impl embedded_hal::digital::OutputPin for NoCs {
     fn set_low(&mut self) -> Result<(), Self::Error> {
         Ok(())
@@ -75,12 +112,55 @@ impl embedded_hal::digital::OutputPin for NoCs {
     }
 }
 
+/// The chip select where the board has one.
+#[cfg(shared)]
+pub struct MaybeCs(Option<Output<'static>>);
+#[cfg(shared)]
+pub(super) fn cs(pin: u8) -> Cs {
+    MaybeCs(desc::opt_pin(pin).map(|p| Output::new(p, Level::High, OutputConfig::default())))
+}
+#[cfg(shared)]
+impl embedded_hal::digital::ErrorType for MaybeCs {
+    type Error = core::convert::Infallible;
+}
+#[cfg(shared)]
+impl embedded_hal::digital::OutputPin for MaybeCs {
+    fn set_low(&mut self) -> Result<(), Self::Error> {
+        if let Some(cs) = &mut self.0 {
+            cs.set_low();
+        }
+        Ok(())
+    }
+    fn set_high(&mut self) -> Result<(), Self::Error> {
+        if let Some(cs) = &mut self.0 {
+            cs.set_high();
+        }
+        Ok(())
+    }
+}
+
 /// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32): two descriptors
 const LCD_BOUNCE: usize = 2 * 4092;
 
+/// The buffer: a static, or in a shared image from the internal heap (its RGB panel has buffers
+/// of its own instead).
+#[cfg(not(shared))]
+macro_rules! bounce {
+    () => {
+        esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap()
+    };
+}
+#[cfg(shared)]
+macro_rules! bounce {
+    () => {{
+        let (descriptors, buffer) = crate::mem::dma_buffer(LCD_BOUNCE, 4092);
+        esp_hal::dma::DmaTxBuf::new(descriptors, buffer).unwrap()
+    }};
+}
+
 /// The panel on its SPI bus with DMA (the DMA buffers are statics in internal RAM), set up
 /// and black. It must be out of reset and supplied (the power-up sequence).
-#[cfg(board_display = "dcs-spi")]
+#[cfg(all(board_display = "dcs-spi", not(shared)))]
 pub(super) async fn init(
     spi: desc::ScreenPeriph,
     dma: desc::ScreenDma,
@@ -89,13 +169,52 @@ pub(super) async fn init(
     cs: Cs,
     dc: impl esp_hal::gpio::OutputPin + 'static,
 ) -> Lcd {
-    let (dma_rx, dma_tx) = (
-        esp_hal::dma_rx_buffer!(4).unwrap(),
-        esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap(),
-    );
+    let bus = spi_bus(spi, dma, sck, mosi);
+    let dc = Output::new(dc, Level::High, OutputConfig::default());
+    let mut lcd = Lcd::new(bus, cs, dc);
+    lcd.init().await;
+    lcd
+}
+
+/// The panel on the bus the board has it on, set up and black.
+#[cfg(shared)]
+pub(super) async fn init(dma: desc::ScreenDma) -> Lcd {
+    use super::table::ScreenWires;
+    let (bus, cs_pin, dc) = match *desc::screen_wires() {
+        #[cfg(board_display = "dcs-spi")]
+        ScreenWires::Spi { port, sclk, mosi, cs, dc } => (
+            Bus::Spi(spi_bus(desc::spi(port), dma, desc::pin(sclk), desc::pin(mosi))),
+            cs,
+            dc,
+        ),
+        #[cfg(board_display = "dcs-i80")]
+        ScreenWires::I80 { wr, data, cs, dc } => {
+            // SAFETY: the screen's, taken here only
+            let lcd_cam = unsafe { esp_hal::peripherals::LCD_CAM::steal() };
+            let bus = I80Bus::new(lcd_cam, dma, desc::pin(wr), data.map(desc::pin), dcs().hz);
+            (Bus::I80(bus), cs, dc)
+        }
+        #[allow(unreachable_patterns)]
+        _ => panic!("no DCS panel"),
+    };
+    let dc = Output::new(desc::pin(dc), Level::High, OutputConfig::default());
+    let mut lcd = Lcd::new(bus, cs(cs_pin), dc);
+    lcd.init().await;
+    lcd
+}
+
+#[cfg(board_display = "dcs-spi")]
+#[inline(always)]
+fn spi_bus(
+    spi: impl esp_hal::spi::master::Instance + 'static,
+    dma: desc::ScreenDma,
+    sck: impl esp_hal::gpio::OutputPin + 'static,
+    mosi: impl esp_hal::gpio::OutputPin + 'static,
+) -> LcdSpi {
+    let (dma_rx, dma_tx) = (esp_hal::dma_rx_buffer!(4).unwrap(), bounce!());
     let spi = Spi::new(
         spi,
-        esp_hal::spi::master::Config::default().with_frequency(Rate::from_hz(desc::SPI_HZ)),
+        esp_hal::spi::master::Config::default().with_frequency(Rate::from_hz(dcs().hz)),
     )
     .unwrap()
     .with_sck(sck)
@@ -103,20 +222,52 @@ pub(super) async fn init(
     .with_dma(dma)
     .with_buffers(dma_rx, dma_tx)
     .into_async();
-    let dc = Output::new(dc, Level::High, OutputConfig::default());
-    let mut lcd = Lcd {
-        drv: DcsSpi::new(LcdSpi(spi), cs, dc, &PANEL),
-        fb: FrameBuf::new(W, H),
-    };
-    lcd.init().await;
-    lcd
+    LcdSpi(spi)
 }
 
 /// The panel's bus.
-#[cfg(board_display = "dcs-spi")]
+#[cfg(all(board_display = "dcs-spi", not(shared)))]
 type Bus = LcdSpi;
-#[cfg(board_display = "dcs-i80")]
+#[cfg(all(board_display = "dcs-i80", not(shared)))]
 type Bus = I80Bus;
+#[cfg(shared)]
+pub(super) enum Bus {
+    #[cfg(board_display = "dcs-spi")]
+    Spi(LcdSpi),
+    #[cfg(board_display = "dcs-i80")]
+    I80(I80Bus),
+}
+
+#[cfg(shared)]
+impl embedded_hal_async::spi::ErrorType for Bus {
+    type Error = core::convert::Infallible;
+}
+
+#[cfg(shared)]
+impl embedded_hal_async::spi::SpiBus for Bus {
+    async fn write(&mut self, data: &[u8]) -> Result<(), Self::Error> {
+        match self {
+            #[cfg(board_display = "dcs-spi")]
+            Bus::Spi(b) => b.write(data).await,
+            #[cfg(board_display = "dcs-i80")]
+            Bus::I80(b) => b.write(data).await,
+        }
+    }
+    // (write-only: the panel is never read)
+    async fn read(&mut self, _: &mut [u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    async fn transfer(&mut self, _: &mut [u8], _: &[u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    async fn transfer_in_place(&mut self, _: &mut [u8]) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    /// (a write has completed when it returns)
+    async fn flush(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
 
 pub struct Lcd {
     pub(super) drv: DcsSpi<Bus, Cs, Output<'static>>,
@@ -139,7 +290,7 @@ pub struct Lcd {
 pub(super) struct LcdSpi(pub(super) SpiDma<'static, Async>);
 
 /// The panel on its i80 bus (LCD_CAM, eight data lines and WR), set up and black.
-#[cfg(board_display = "dcs-i80")]
+#[cfg(all(board_display = "dcs-i80", not(shared)))]
 pub(super) async fn init(
     lcd_cam: desc::ScreenPeriph,
     dma: desc::ScreenDma,
@@ -149,15 +300,8 @@ pub(super) async fn init(
     dc: impl esp_hal::gpio::OutputPin + 'static,
 ) -> Lcd {
     let dc = Output::new(dc, Level::High, OutputConfig::default());
-    let mut lcd = Lcd {
-        drv: DcsSpi::new(
-            I80Bus::new(lcd_cam, dma, wr, data, desc::SCREEN_HZ),
-            cs,
-            dc,
-            &PANEL,
-        ),
-        fb: FrameBuf::new(W, H),
-    };
+    let bus = I80Bus::new(lcd_cam, dma, wr, data, dcs().hz);
+    let mut lcd = Lcd::new(bus, cs, dc);
     lcd.init().await;
     lcd
 }
@@ -173,13 +317,13 @@ pub(super) struct I80Bus {
 #[cfg(board_display = "dcs-i80")]
 impl I80Bus {
     fn new(
-        lcd_cam: desc::ScreenPeriph,
+        lcd_cam: esp_hal::peripherals::LCD_CAM<'static>,
         dma: desc::ScreenDma,
         wr: AnyPin<'static>,
         data: [AnyPin<'static>; 8],
         hz: u32,
     ) -> Self {
-        let buf = esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap();
+        let buf = bounce!();
         let lcd = LcdCam::new(lcd_cam).into_async().lcd;
         let [d0, d1, d2, d3, d4, d5, d6, d7] = data;
         let i80 = I8080::new(
@@ -297,28 +441,49 @@ impl embedded_hal_async::spi::SpiBus for LcdSpi {
 
 /// Bring-up: SPI transfers to the panel, and the framebuffer bytes among them (the CPU copies
 /// them from PSRAM into the driver's DMA buffer).
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
 
 /// SPI transfers of the panel whose completion never arrived (see [`Lcd::send`]).
+#[cfg(not(shared))]
 pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
+#[cfg(shared)]
+use super::display::LCD_LOST;
+#[cfg(all(feature = "bringup", shared))]
+use super::display::{LCD_FB_BYTES, LCD_XFERS};
 
 impl Lcd {
+    /// The panel on `bus`, not yet set up.
+    #[inline(always)]
+    fn new(bus: Bus, cs: Cs, dc: Output<'static>) -> Lcd {
+        Lcd {
+            drv: DcsSpi::new(bus, cs, dc, &dcs().panel),
+            fb: FrameBuf::new(w(), h()),
+        }
+    }
+
     /// A new framebuffer, allocated by the core that calls (the APP core, at its start: then it
     /// is in the PSRAM half that the APP CPU's cache serves; `mem`). The picture is kept.
     pub fn renew_frame(&mut self) {
-        let mut fb = FrameBuf::new(W, H);
+        let mut fb = FrameBuf::new(w(), h());
         fb.copy_from(&self.fb);
         self.fb = fb;
     }
 
     /// The controller's set-up for the glass; black, then on.
     async fn init(&mut self) {
+        #[cfg(not(shared))]
         let _ = self.drv.init(&SETUP, &mut embassy_time::Delay).await;
+        #[cfg(shared)]
+        {
+            let mut setup = alloc::vec![dcs_spi::Cmd::new(0, &[]); setup_len(dcs())];
+            write_setup(dcs(), &mut setup);
+            let _ = self.drv.init(&setup, &mut embassy_time::Delay).await;
+        }
         // black before the panel is switched on (no flash of random memory)
-        self.flush_rect(0, 0, W, H).await;
+        self.flush_rect(0, 0, w(), h()).await;
         let _ = self.drv.display_on().await;
     }
 
@@ -331,11 +496,11 @@ impl Lcd {
             .drv
             .begin_pixels(x as u16, y as u16, w as u16, h as u16)
             .await;
-        if w == W {
+        if w == super::w() {
             // one slice: the bus sends it a DMA buffer at a time
             let _ = self
                 .drv
-                .pixels(&self.fb.rows(0, H)[y * W * 2..(y + h) * W * 2])
+                .pixels(&self.fb.rows(0, super::h())[y * w * 2..(y + h) * w * 2])
                 .await;
         } else {
             for row in y..y + h {
@@ -355,13 +520,13 @@ impl Lcd {
         match REQ.swap(0, Relaxed) {
             1 => {
                 crate::probe::lcd::draw(&mut self.fb);
-                self.flush_rect(0, 0, W, H).await;
+                self.flush_rect(0, 0, w(), h()).await;
                 HOLD.store(true, Relaxed);
                 log::info!("lcd: colour test on the panel (and in the framebuffer: `shot`)");
             }
             2 => {
                 HOLD.store(false, Relaxed);
-                self.flush_rect(0, 0, W, H).await;
+                self.flush_rect(0, 0, w(), h()).await;
                 log::info!("lcd: colour test ended");
             }
             3 => {
@@ -397,7 +562,7 @@ impl Display for Lcd {
         let t0 = Instant::now();
         let mut px = 0;
         for r in dirty {
-            let r = r.intersect(&Rect::new(0, 0, W as i32, H as i32));
+            let r = r.intersect(&Rect::new(0, 0, w() as i32, h() as i32));
             if !r.is_empty() {
                 px += r.area();
                 self.flush_rect(r.x as usize, r.y as usize, r.w as usize, r.h as usize)
@@ -408,7 +573,7 @@ impl Display for Lcd {
         FLUSH_COUNT.fetch_add(1, Relaxed);
         FLUSH_US_TOTAL.fetch_add(us, Relaxed);
         FLUSH_US_MAX.fetch_max(us, Relaxed);
-        if px as usize == W * H {
+        if px as usize == w() * h() {
             FLUSH_US_FULL.store(us, Relaxed);
         }
     }
@@ -422,18 +587,23 @@ impl Display for Lcd {
 /// allocates.
 pub fn crash_screen(title: &str, text: &str) {
     use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Rgb565, prelude::*};
-    #[cfg(board_screen_cs = "none")]
+    #[cfg(any(board_screen_cs = "none", shared))]
     use embedded_hal::digital::OutputPin as _;
     // a small strip framebuffer on the stack (big-endian RGB565, as the panel takes it), drawn
     // and sent band by band
-    const BAND: usize = 8;
+    // (a shared image's strip is as wide as its widest screen)
+    #[cfg(not(shared))]
+    use super::W as W_MAX;
+    #[cfg(shared)]
+    use desc::W_MAX;
+    const BAND: usize = if cfg!(shared) { 4 } else { 8 };
     struct Strip {
         y0: i32,
-        px: [u8; W * BAND * 2],
+        px: [u8; W_MAX * BAND * 2],
     }
     impl OriginDimensions for Strip {
         fn size(&self) -> Size {
-            Size::new(W as u32, H as u32)
+            Size::new(w() as u32, h() as u32)
         }
     }
     impl DrawTarget for Strip {
@@ -445,8 +615,8 @@ pub fn crash_screen(title: &str, text: &str) {
         ) -> Result<(), Self::Error> {
             for Pixel(p, c) in pixels {
                 let y = p.y - self.y0;
-                if p.x >= 0 && (p.x as usize) < W && y >= 0 && (y as usize) < BAND {
-                    let i = 2 * (y as usize * W + p.x as usize);
+                if p.x >= 0 && (p.x as usize) < w() && y >= 0 && (y as usize) < BAND {
+                    let i = 2 * (y as usize * w() + p.x as usize);
                     let v = embedded_graphics_core::pixelcolor::raw::RawU16::from(c).into_inner();
                     [self.px[i], self.px[i + 1]] = v.to_be_bytes();
                 }
@@ -454,19 +624,20 @@ pub fn crash_screen(title: &str, text: &str) {
             Ok(())
         }
     }
+    #[cfg(not(shared))]
     let p = unsafe { Peripherals::steal() };
-    #[cfg(board_display = "dcs-spi")]
+    #[cfg(all(board_display = "dcs-spi", not(shared)))]
     let Ok(spi) = Spi::new(
         desc::periph!(p, screen),
         esp_hal::spi::master::Config::default().with_frequency(Rate::from_mhz(20)),
     ) else {
         return;
     };
-    #[cfg(board_display = "dcs-spi")]
+    #[cfg(all(board_display = "dcs-spi", not(shared)))]
     let mut spi = spi
         .with_sck(desc::pin!(p, screen_sclk))
         .with_mosi(desc::pin!(p, screen_mosi));
-    #[cfg(board_display = "dcs-i80")]
+    #[cfg(all(board_display = "dcs-i80", not(shared)))]
     let mut spi = CrashI80 {
         i80: I8080::new(
             LcdCam::new(desc::periph!(p, screen)).lcd,
@@ -487,26 +658,32 @@ pub fn crash_screen(title: &str, text: &str) {
         }),
         buf: esp_hal::dma_tx_buffer!(1024).ok(),
     };
-    #[cfg(not(board_screen_cs = "none"))]
+    #[cfg(not(any(board_screen_cs = "none", shared)))]
     let mut cs = cs(desc::pin!(p, screen_cs));
-    #[cfg(board_screen_cs = "none")]
+    #[cfg(all(board_screen_cs = "none", not(shared)))]
     let mut cs = NoCs;
+    #[cfg(not(shared))]
     let mut dc = Output::new(
         desc::pin!(p, screen_dc),
         Level::High,
         OutputConfig::default(),
     );
+    #[cfg(shared)]
+    let Some((mut spi, mut cs, mut dc)) = CrashBus::new() else {
+        return;
+    };
     let mut strip = Strip {
         y0: 0,
-        px: [0; W * BAND * 2],
+        px: [0; W_MAX * BAND * 2],
     };
     // (plain blocking writes in the driver's order: no second instance of the async driver)
     use dcs_spi::cmd::{CASET, RAMWR, RASET};
-    for band in 0..H / BAND {
+    for band in 0..h() / BAND {
         strip.y0 = (band * BAND) as i32;
         crate::fb::draw_crash_text(&mut strip, title, text);
-        let (x0, x1) = (PANEL.x_offset as usize, PANEL.x_offset as usize + W - 1);
-        let y0 = PANEL.y_offset as usize + band * BAND;
+        let panel = &dcs().panel;
+        let (x0, x1) = (panel.x_offset as usize, panel.x_offset as usize + w() - 1);
+        let y0 = panel.y_offset as usize + band * BAND;
         let y1 = y0 + BAND - 1;
         let window = [
             (
@@ -531,10 +708,82 @@ pub fn crash_screen(title: &str, text: &str) {
         dc.set_low();
         let _ = spi.write(&[RAMWR]);
         dc.set_high();
-        for row in strip.px.chunks_exact(W * 2) {
+        for row in strip.px[..w() * BAND * 2].chunks_exact(w() * 2) {
             let _ = spi.write(row);
         }
         let _ = cs.set_high();
+    }
+}
+
+/// The panel's bus for the crash screen: blocking, on stolen peripherals.
+#[cfg(shared)]
+enum CrashBus {
+    #[cfg(board_display = "dcs-spi")]
+    Spi(Spi<'static, esp_hal::Blocking>),
+    #[cfg(board_display = "dcs-i80")]
+    I80(CrashI80),
+}
+
+#[cfg(shared)]
+impl CrashBus {
+    fn new() -> Option<(Self, Cs, Output<'static>)> {
+        use super::table::ScreenWires;
+        let (bus, cs_pin, dc) = match *desc::screen_wires() {
+            #[cfg(board_display = "dcs-spi")]
+            ScreenWires::Spi { port, sclk, mosi, cs, dc } => {
+                let spi = Spi::new(
+                    desc::spi(port),
+                    esp_hal::spi::master::Config::default().with_frequency(Rate::from_mhz(20)),
+                )
+                .ok()?;
+                let spi = spi.with_sck(desc::pin(sclk)).with_mosi(desc::pin(mosi));
+                (CrashBus::Spi(spi), cs, dc)
+            }
+            #[cfg(board_display = "dcs-i80")]
+            ScreenWires::I80 { wr, data, cs, dc } => {
+                // SAFETY: whatever state the driver left them in: nothing else runs any more
+                let (lcd_cam, dma) = unsafe {
+                    (
+                        esp_hal::peripherals::LCD_CAM::steal(),
+                        esp_hal::peripherals::DMA_CH2::steal(),
+                    )
+                };
+                let [d0, d1, d2, d3, d4, d5, d6, d7] = data.map(desc::pin);
+                let i80 = I8080::new(
+                    LcdCam::new(lcd_cam).lcd,
+                    dma,
+                    i8080::Config::default().with_frequency(Rate::from_mhz(10)),
+                )
+                .ok()?
+                .with_wrx(desc::pin(wr))
+                .with_data0(d0)
+                .with_data1(d1)
+                .with_data2(d2)
+                .with_data3(d3)
+                .with_data4(d4)
+                .with_data5(d5)
+                .with_data6(d6)
+                .with_data7(d7);
+                let buf = esp_hal::dma_tx_buffer!(256).ok();
+                (CrashBus::I80(CrashI80 { i80: Some(i80), buf }), cs, dc)
+            }
+            #[allow(unreachable_patterns)]
+            _ => return None,
+        };
+        let dc = Output::new(desc::pin(dc), Level::High, OutputConfig::default());
+        Some((bus, cs(cs_pin), dc))
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<(), ()> {
+        match self {
+            #[cfg(board_display = "dcs-spi")]
+            CrashBus::Spi(s) => s.write(data).map_err(|_| ()),
+            #[cfg(board_display = "dcs-i80")]
+            CrashBus::I80(b) => {
+                b.write(data);
+                Ok(())
+            }
+        }
     }
 }
 
@@ -548,7 +797,7 @@ struct CrashI80 {
 #[cfg(board_display = "dcs-i80")]
 impl CrashI80 {
     fn write(&mut self, data: &[u8]) {
-        for chunk in data.chunks(1024) {
+        for chunk in data.chunks(if cfg!(shared) { 256 } else { 1024 }) {
             let (Some(i80), Some(mut buf)) = (self.i80.take(), self.buf.take()) else {
                 return;
             };

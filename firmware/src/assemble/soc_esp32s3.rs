@@ -20,32 +20,63 @@ pub fn image_page() -> u32 {
 }
 
 /// The debug console's receiver.
-#[cfg(board_console = "usb-serial-jtag")]
+#[cfg(shared)]
+pub enum ConsoleRx {
+    Usb(esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>),
+    Uart(esp_hal::uart::UartRx<'static, esp_hal::Async>),
+}
+#[cfg(shared)]
+impl embedded_io_async::ErrorType for ConsoleRx {
+    type Error = embedded_io_async::ErrorKind;
+}
+#[cfg(shared)]
+impl embedded_io_async::Read for ConsoleRx {
+    async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+        use embedded_io_async::Error;
+        match self {
+            ConsoleRx::Usb(rx) => rx.read(buf).await.map_err(|e| e.kind()),
+            ConsoleRx::Uart(rx) => {
+                embedded_io_async::Read::read(rx, buf).await.map_err(|e| e.kind())
+            }
+        }
+    }
+}
+#[cfg(all(board_console = "usb-serial-jtag", not(shared)))]
 pub type ConsoleRx = esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>;
-#[cfg(board_console = "uart")]
+#[cfg(all(board_console = "uart", not(shared)))]
 pub type ConsoleRx = esp_hal::uart::UartRx<'static, esp_hal::Async>;
 
 /// Internal heap in `.bss`, in addition to the bootloader's reclaimed RAM. An LCD's DMA
-/// buffer (8 KiB, `display_dcs`, `display_qspi`; an RGB stream's bounce buffers,
-/// `display_rgb`) comes out of the heap's share, not the main stack's.
-#[cfg(not(any(
-    board_display = "dcs-spi",
-    board_display = "dcs-qspi",
-    board_display = "dcs-i80",
-    board_display = "rgb"
-)))]
+/// buffer (8 KiB, `display_dcs`, `display_qspi`) comes out of the heap's share, not the main
+/// stack's; an RGB stream's bounce buffers are allocated from it (`display_rgb`).
+#[cfg(all(
+    not(shared),
+    not(any(
+        board_display = "dcs-spi",
+        board_display = "dcs-qspi",
+        board_display = "dcs-i80"
+    ))
+))]
 const HEAP_STATIC: usize = 112 * 1024;
-#[cfg(any(
-    board_display = "dcs-spi",
-    board_display = "dcs-qspi",
-    board_display = "dcs-i80"
+#[cfg(all(
+    not(shared),
+    any(
+        board_display = "dcs-spi",
+        board_display = "dcs-qspi",
+        board_display = "dcs-i80"
+    )
 ))]
 const HEAP_STATIC: usize = 104 * 1024;
-#[cfg(board_display = "rgb")]
-const HEAP_STATIC: usize = (112 * 1024 - super::display::STATIC_BYTES) & !1023;
+/// A shared image takes these buffers, and the audio rings' 24 KiB, out of the heap: a board
+/// has as much left as in an image of its own.
+#[cfg(shared)]
+const HEAP_STATIC: usize = (112 + 24) * 1024;
 /// What a bring-up image leaves of it to the main stack, where the microphone on the speaker's
 /// port makes the audio rings' slots 32 bits: with the bench's own statics a call would not fit.
-const HEAP_BENCH: usize = if cfg!(all(feature = "bringup", board_mic_port = "speaker")) {
+const HEAP_BENCH: usize = if cfg!(all(
+    feature = "bringup",
+    any(board_mic_port = "speaker", shared)
+)) {
     8 * 1024
 } else {
     0
@@ -61,8 +92,13 @@ pub fn early_init() {}
 /// A reset drops the USB-Serial-JTAG port; give the host up to 2 s to see it again (its
 /// start-of-frame packets) and 0.4 s to open it, so that the boot lines are not lost.
 /// (USB_SERIAL_JTAG INT_RAW, bit 1 = SOF received; not on a charger without a host)
+/// (Nothing to wait for where the log is on a UART.)
 #[cfg(board_console = "usb-serial-jtag")]
 pub(super) fn before_heaps() {
+    #[cfg(shared)]
+    if super::uart_console() {
+        return;
+    }
     let d = esp_hal::delay::Delay::new();
     let mut sof = false;
     for _ in 0..200 {
@@ -78,7 +114,7 @@ pub(super) fn before_heaps() {
 }
 
 /// (nothing to wait for: the log is on a UART)
-#[cfg(board_console = "uart")]
+#[cfg(all(board_console = "uart", not(board_console = "usb-serial-jtag")))]
 pub(super) fn before_heaps() {}
 
 /// Heaps: reclaimed bootloader RAM + a static block (internal), then the PSRAM. Returns the
@@ -86,10 +122,14 @@ pub(super) fn before_heaps() {}
 pub(super) fn heaps(psram: PSRAM<'static>) -> usize {
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_RECLAIMED);
     esp_alloc::heap_allocator!(size: HEAP_STATIC - HEAP_BENCH);
+    #[cfg(not(shared))]
+    let octal = super::desc::PSRAM_OCTAL;
+    #[cfg(shared)]
+    let octal = super::desc::board().wires.psram_octal;
     let psram = Psram::new(
         psram,
         PsramConfig {
-            mode: if super::desc::PSRAM_OCTAL {
+            mode: if octal {
                 PsramMode::OctalSpi
             } else {
                 PsramMode::QuadSpi

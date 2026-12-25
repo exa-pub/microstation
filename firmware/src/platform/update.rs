@@ -94,6 +94,16 @@ impl Boot {
         }
     }
 
+    /// This image cannot run here: if it is on trial, the next reset starts the previous one
+    /// (false: it is not on trial).
+    #[cfg(shared)]
+    pub fn reject(&self) -> bool {
+        // SAFETY: as in `boot_check`
+        let mut flash = SafeFlash::new(unsafe { esp_hal::peripherals::FLASH::steal() });
+        let reason = fwupdate::RejectReason::Unhealthy;
+        fwupdate::otadata::reject(&mut flash, &self.layout, self.slot, reason).unwrap_or(false)
+    }
+
     /// What the station's update service needs (allocates the page buffer: call it when the
     /// heap exists).
     pub fn parts<P>(self) -> UpdateParts<P>
@@ -111,7 +121,7 @@ impl Boot {
             layout: self.layout,
             slot: self.slot,
             report: self.report,
-            board: assemble::CAPS.id,
+            board: assemble::caps().id,
             chip_id: assemble::CHIP_ID,
             version: FW_VERSION,
             version_text: FW_VERSION_TEXT,
@@ -137,7 +147,7 @@ pub fn config() -> station::UpdateConfig {
         // this board's manifest per channel (made once, for the life of the station)
         let manifest = |channel: Channel| -> &'static str {
             let mut url = alloc::string::String::new();
-            let _ = channel.manifest_url(releases, assemble::CAPS.id, &mut url);
+            let _ = channel.manifest_url(releases, assemble::caps().id, &mut url);
             alloc::boxed::Box::leak(url.into_boxed_str())
         };
         cfg.url = manifest(Channel::Stable);

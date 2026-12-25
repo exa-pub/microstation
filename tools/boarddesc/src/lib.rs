@@ -11,7 +11,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+mod desc;
 pub mod format;
+pub mod image;
 pub mod list;
 pub mod web;
 
@@ -511,9 +513,9 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_screen_scale", &["2"]),
     ("board_screen_supply", &["gpio"]),
     // an RGB panel's 3-wire set-up: on SoC pins or on a TCA9554's
-    ("board_panel_setup", &["gpio", "tca9554"]),
+    ("board_panel_setup", &["none", "gpio", "tca9554"]),
     ("board_screen_cs", &["none"]),
-    ("board_backlight", &["pmic-mv", "pwm", "expander-pwm", "line", "panel"]),
+    ("board_backlight", &["none", "pmic-mv", "pwm", "expander-pwm", "line", "panel"]),
     (
         "board_touch",
         &["ft6336u", "cst816", "gt911", "tt21100", "spd2010", "cst92xx", "axs15231b", "st77922", "cst3530"],
@@ -523,11 +525,11 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_touch_bus", &["own"]),
     // the OLED on an I2C bus of its own
     ("board_screen_bus", &["own"]),
-    ("board_keys", &["gpio", "gpio-expander", "gpio-ladder", "gpio-keypad"]),
+    ("board_keys", &["none", "gpio", "gpio-expander", "gpio-ladder", "gpio-keypad"]),
     // the input device: a touch panel, keys (and a knob), or both
     ("board_input", &["touch", "keys", "both"]),
     ("board_knob", &["gpio"]),
-    ("board_pmic", &["axp192", "axp2101", "m5pm1"]),
+    ("board_pmic", &["none", "axp192", "axp2101", "m5pm1"]),
     // the power key on the PMIC is a key the UI reads
     ("board_pmic_key", &["m5pm1"]),
     (
@@ -542,19 +544,16 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_rtc", &["bm8563", "pcf85063a"]),
     // the ESP32's PDM microphone and I2S amplifier, or the S3's I2S engine (codec or not)
     ("board_audio", &["pdm-i2s", "codec"]),
-    ("board_codec", &["es8311", "es8388", "es8389", "es8156"]),
-    // the codec's clock from BCLK: its I2S has no MCLK
-    ("board_codec_clock", &["bclk"]),
-    ("board_adc", &["es7210", "es7243e"]),
-    // an amplifier set up over I2C: on I2S (AW88298), or after the codec (AW87559)
-    ("board_amp", &["aw88298", "aw87559"]),
-    // the codecs' MCLK from a clock generator on the I2C bus
-    ("board_mclk", &["si5351"]),
-    // a microphone without a control bus on the engine: I2S MEMS or PDM
-    ("board_mic", &["i2s", "pdm"]),
-    // the microphone on an I2S port of its own, or an I2S microphone on the speaker's (32-bit
-    // slots both ways)
-    ("board_mic_port", &["own", "speaker"]),
+    ("board_codec", &["none", "es8311", "es8388", "es8389", "es8156"]),
+    // an amplifier set up over I2C: on I2S (AW88298), or after the codec (AW87559); else a line's
+    ("board_amp", &["line", "aw88298", "aw87559"]),
+    // the codecs' MCLK: the I2S's, their own from BCLK, or a clock generator's on the I2C bus
+    ("board_mclk", &["i2s", "bclk", "si5351"]),
+    // who hears: the codec, an ADC beside it, or a microphone without a control bus
+    ("board_mic", &["none", "codec", "es7210", "es7243e", "i2s", "pdm"]),
+    // the microphone's I2S port: the codec's, its own, or an I2S microphone on the speaker's
+    // (32-bit slots both ways)
+    ("board_mic_port", &["codec", "own", "speaker"]),
     ("board_i2c", &["none"]),
     ("board_battery", &["pmic", "adc"]),
     ("board_console", &["uart", "usb-serial-jtag"]),
@@ -1348,7 +1347,7 @@ impl Board {
                             if chip_of(c) != "es8311" || self.audio.mic.as_ref() != Some(c) {
                                 return Err("audio: a codec without MCLK is an ES8311 that also takes the microphone".into());
                             }
-                            out.push(("board_codec_clock", "bclk".into()));
+                            out.push(("board_mclk", "bclk".into()));
                         }
                     }
                     None if self.audio_bus().is_none() => {
@@ -1359,8 +1358,8 @@ impl Board {
                 let chip = chip_of(m);
                 let own = self.mic_bus().is_some_and(|b| Some(b) != self.audio_bus());
                 match chip_kind(&chip) {
-                    Some("codec") if self.audio.codec.as_ref() == Some(m) => {}
-                    Some("adc") => out.push(("board_adc", chip)),
+                    Some("codec") if self.audio.codec.as_ref() == Some(m) => out.push(("board_mic", "codec".into())),
+                    Some("adc") => out.push(("board_mic", chip)),
                     Some(k @ ("i2s-mic" | "pdm-mic")) => {
                         let bus = &self.bus[self.mic_bus().ok_or("audio.mic: no I2S bus")?];
                         let has = |pin: &str| bus.pins.iter().any(|(n, _, _)| *n == pin);
@@ -1423,6 +1422,25 @@ impl Board {
             out.push(("board_console", "usb-serial-jtag".into()));
         }
         out.push(("ui_profile", self.ui_profile()?.into()));
+        // what the board does without, by name: each of these flags has one value on a board, so
+        // a shared image's enums have the values of all its boards (`desc::Desc`)
+        for (name, without) in [
+            ("board_backlight", "none"),
+            ("board_pmic", "none"),
+            ("board_keys", "none"),
+            ("board_codec", "none"),
+            ("board_mic", "none"),
+            ("board_mic_port", "codec"),
+            ("board_amp", "line"),
+            ("board_mclk", "i2s"),
+        ] {
+            if !out.iter().any(|(k, _)| *k == name) {
+                out.push((name, without.into()));
+            }
+        }
+        if out.contains(&("board_display", "rgb".into())) && s.setup.is_none() {
+            out.push(("board_panel_setup", "none".into()));
+        }
         for (k, v) in &out {
             let known = CFG_VALUES
                 .iter()
@@ -1709,10 +1727,10 @@ impl Board {
         let w = &mut o;
         let _ = writeln!(
             w,
-            "// Generated by firmware/build.rs from boards/{}/board.toml: do not edit.\n#[allow(unused_imports)]\nuse super::lines::{{At, Expander, ExpChip, PowerOp, Remote}};",
+            "// Generated by firmware/build.rs from boards/{}/board.toml: do not edit.\n#[allow(unused_imports)]\nuse super::{{lines::{{At, Expander, ExpChip, PowerOp, Remote}}, table::*}};\n#[allow(unused_imports)]\nuse station::platform::Key;",
             self.station.id
         );
-        let _ = writeln!(w, "\n/// What the station learns about the board.\npub const CAPS: station::platform::BoardCaps = {};", self.caps("station::platform"));
+        let _ = writeln!(w, "\n/// The board.\npub const BOARD: Desc = {};\n#[inline(always)]\npub const fn board() -> &'static Desc {{\n    &BOARD\n}}\n/// What the station learns about it.\npub const CAPS: station::platform::BoardCaps = BOARD.caps;", self.desc(false)?);
         let _ = writeln!(
             w,
             "/// The PSRAM is an octal part.\npub const PSRAM_OCTAL: bool = {};",
@@ -1751,23 +1769,6 @@ impl Board {
         if part.chip == "st7305" {
             let _ = writeln!(w, "/// The reflective LCD: the glass as the board mounts it, its set-up.\npub const RLCD: st7305::Panel = st7305::Panel {{ width: {}, height: {}, col_offset: {}, row_offset: {}, swap_xy: {}, mirror_x: {}, mirror_y: {}, invert: {} }};\npub const RLCD_SETUP: [st7305::Cmd; st7305::SEQUENCE_LEN] = st7305::sequence(&RLCD);",
                 s.pixels[0], s.pixels[1], s.offset[0], s.offset[1], s.swap_xy, s.mirror_x, s.mirror_y, s.invert);
-        }
-        if let Some(table) = dcs_table(&part.chip) {
-            let mut madctl = Vec::new();
-            for (on, bit) in [
-                (s.mirror_y, "MY"),
-                (s.mirror_x, "MX"),
-                (s.swap_xy, "MV"),
-                (s.bgr, "BGR"),
-            ] {
-                if on {
-                    madctl.push(format!("dcs_spi::madctl::{bit}"));
-                }
-            }
-            let _ = writeln!(w, "/// The panel: its controller's set-up table and the glass.\npub const PANEL_TABLE: &[dcs_spi::Cmd] = dcs_spi::init::{table};\npub const PANEL: dcs_spi::Panel = dcs_spi::Panel {{ width: {}, height: {}, x_offset: {}, y_offset: {}, madctl: {}, invert: {} }};\n/// No reset line: a software reset first.\npub const PANEL_SOFT_RESET: bool = {};",
-                s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
-                if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
-                s.invert, part.reset.is_none());
         }
         let dsi_bus = part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "dsi");
         if dsi_bus {
@@ -1823,47 +1824,8 @@ pub const PANEL_SOFT_RESET: bool = {};",
                 s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
                 if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
                 s.invert, part.reset.is_none());
-        } else if let Some((ctl, default)) = rgb_chip(&part.chip) {
-            let timing = s.timing.as_deref().ok_or("station.screen.timing: an RGB panel's stream (rgb_panel::timing)")?;
-            let table = match s.table.as_deref().or(default) {
-                Some(t) => format!("rgb_panel::init::{t}"),
-                None => "&[]".into(),
-            };
-            let colmod = match s.colmod {
-                16 => "rgb_panel::COLMOD_16",
-                18 => "rgb_panel::COLMOD_18",
-                c => return Err(format!("station.screen.colmod {c}: 16 or 18")),
-            };
-            if s.bounce_lines == 0 || s.pixels[1] % s.bounce_lines != 0 {
-                return Err(format!("station.screen.bounce_lines {}: a divisor of the height", s.bounce_lines));
-            }
-            if s.rddid.is_some() || s.offset != [0, 0] || s.swap_xy || s.mirror_x || s.mirror_y || s.bgr || s.invert {
-                return Err("station.screen: an RGB panel takes no rddid, offset, mirror, swap, bgr or invert (its table sets them)".into());
-            }
-            let madctl = if ctl == "Gc9503" { "rgb_panel::GC9503_MADCTL_DEFAULT" } else { "0" };
-            let _ = writeln!(w, "/// The RGB panel: its controller, set-up table and stream.
-pub const PANEL: rgb_panel::Panel = rgb_panel::Panel {{ controller: rgb_panel::Controller::{ctl}, madctl: {madctl}, colmod: {colmod}, timing: rgb_panel::timing::{timing} }};
-pub const PANEL_TABLE: &[rgb_panel::Cmd] = {table};
-/// Lines in each internal-RAM bounce buffer of the stream.
-pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
-            if let Some(setup) = &s.setup {
-                if let SetupLine::At(at) = &setup.cs {
-                    let (exp, _) = at.split_once('.').unwrap();
-                    let addr = self.part[exp].addr.ok_or("screen: the set-up expander needs its address")?;
-                    let bit = |l: &SetupLine| -> Result<u8, String> {
-                        match l {
-                            SetupLine::At(a) => a
-                                .split_once('.')
-                                .and_then(|(_, p)| p.strip_prefix('p')?.parse::<u8>().ok())
-                                .filter(|&n| n < 8)
-                                .ok_or_else(|| format!("screen: {a:?} is not p0..p7")),
-                            SetupLine::Soc(_) => unreachable!(),
-                        }
-                    };
-                    let _ = writeln!(w, "/// The 3-wire set-up on a TCA9554: its address, the bits of CS, SCL and SDA.\npub const PANEL_SETUP: (u8, u8, u8, u8) = ({addr:#04x}, {}, {}, {});",
-                        bit(&setup.cs)?, bit(&setup.scl)?, bit(&setup.sda)?);
-                }
-            }
+        } else if rgb_chip(&part.chip).is_some() {
+            // (its `Desc`)
         } else if s.table.is_some() || s.rddid.is_some() {
             return Err("station.screen: table and rddid are a quad SPI panel's".into());
         }
@@ -1871,35 +1833,6 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             || rgb_chip(&part.chip).is_none() && !dsi_bus && s.timing.is_some()
         {
             return Err("station.screen.timing: an RGB panel's".into());
-        }
-        if let Some(b) = &s.backlight {
-            let line = &self.line[b];
-            if line.pin.is_some() {
-                let _ = writeln!(w, "/// The backlight's PWM pin: high = lit.\npub const SCREEN_BACKLIGHT_HIGH: bool = {};", line.active_high());
-            } else {
-                let _ = writeln!(w, "/// The backlight's line.\npub const SCREEN_BACKLIGHT: Remote = LINE_{};", b.to_uppercase());
-            }
-            if let Some([lo, hi]) = line.mv {
-                let (part, pin) = self
-                    .line_at(line)
-                    .ok_or("screen.backlight: a voltage range on a SoC pin")?;
-                let _ = writeln!(w, "/// The backlight rail's range, mV.\npub const BACKLIGHT_MV: (u16, u16) = ({lo}, {hi});");
-                match line_host(&part.chip) {
-                    Some("axp192") => {
-                        let dcdc = rail(pin);
-                        if !dcdc.starts_with("Dcdc") {
-                            return Err(format!(
-                                "line.{b}: a voltage range on {pin}: only DC-DC rails"
-                            ));
-                        }
-                        let _ = writeln!(w, "pub const BACKLIGHT_DCDC: axp192::Dcdc = axp192::Dcdc::{dcdc};");
-                    }
-                    Some("axp2101") => {
-                        let _ = writeln!(w, "pub const BACKLIGHT_RAIL: axp2101::Rail = axp2101::Rail::{};", rail(pin));
-                    }
-                    _ => return Err(format!("line.{b}: a voltage range on a {:?}", part.chip)),
-                }
-            }
         }
         // ---- buses
         for (name, bus) in &self.bus {
@@ -1933,10 +1866,7 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
             }
         }
         for (role, part) in [
-            ("PMIC", &self.power.pmic),
             ("TOUCH", &self.input.touch),
-            ("CODEC", &self.audio.codec),
-            ("MIC", &self.audio.mic),
         ] {
             if let Some(a) = part.as_ref().and_then(|p| self.part[p].addr) {
                 let _ = writeln!(w, "pub const {role}_ADDR: u8 = {a:#04x};");
@@ -1960,49 +1890,14 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         if let Some(Battery::Adc { divider, .. }) = &self.power.battery {
             let _ = writeln!(w, "/// The battery's voltage is this many times the ADC pin's.\npub const BATTERY_DIVIDER: u32 = {divider};");
         }
-        if let Some(p) = &self.power.pmic {
-            let pmic = &self.part[p];
-            let bits: Vec<String> = match line_host(&pmic.chip) {
-                Some("axp192") => self
-                    .power
-                    .keep_on
-                    .iter()
-                    .map(|r| format!("axp192::Output::{} as u8", rail(r)))
-                    .collect(),
-                Some("axp2101") => self
-                    .power
-                    .keep_on
-                    .iter()
-                    .map(|r| format!("axp2101::Rail::{}.enable().1", rail(r)))
-                    .collect(),
-                Some("m5pm1") => self
-                    .power
-                    .keep_on
-                    .iter()
-                    .map(|r| format!("m5pm1::Switch::{}.bit()", rail(r)))
-                    .collect(),
-                _ => return Err(format!("power.pmic: {:?} is not a PMIC", pmic.chip)),
-            };
-            let _ = writeln!(
-                w,
-                "/// Output bits of the PMIC no change clears.\npub const PMIC_KEEP_ON: u8 = {};",
-                if bits.is_empty() {
-                    "0".into()
-                } else {
-                    bits.join(" | ")
-                }
-            );
-        }
         // lines on parts: where they are and their "on" level
         for (name, line) in &self.line {
             if line.pin.is_none() {
                 let _ = writeln!(
                     w,
-                    "/// `{name}`.\npub const LINE_{}: Remote = Remote {{ at: {}, high: {}, bus: {} }};",
+                    "/// `{name}`.\npub const LINE_{}: Remote = {};",
                     name.to_uppercase(),
-                    self.remote_at(name, line)?,
-                    line.active_high(),
-                    self.line_bus(self.line_at(line).unwrap().0)
+                    self.remote(name, line)?
                 );
             } else {
                 let _ = writeln!(
@@ -2013,97 +1908,7 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
                 );
             }
         }
-        // the expanders, set up with every output line at its "off" level
-        let exps = self.expanders();
-        let mut exp_items = Vec::new();
-        for (ename, part) in &exps {
-            let (mut outputs, mut levels) = (0u16, 0u16);
-            for line in self.line.values() {
-                if let Some((p, pin)) = self.line_at(line) {
-                    if std::ptr::eq(p, *part) {
-                        if let Some(n) = pin.strip_prefix('p').and_then(|n| n.parse::<u8>().ok()) {
-                            outputs |= 1 << n;
-                            if !line.active_high() {
-                                levels |= 1 << n;
-                            }
-                        }
-                    }
-                }
-            }
-            let addr = part
-                .addr
-                .ok_or_else(|| format!("part.{ename}: an expander needs its address"))?;
-            let chip = match (part.chip.as_str(), line_host(&part.chip)) {
-                ("pca9557", _) => "ExpChip::Tca9554(tca9554::Variant::Pca9557)",
-                ("tca9554" | "pca9554", _) => "ExpChip::Tca9554(tca9554::Variant::Tca9554)",
-                (_, Some("tca9555")) => "ExpChip::Tca9555",
-                (_, Some("aw9523b")) => "ExpChip::Aw9523b",
-                (_, Some("pi4ioe5v6408")) => "ExpChip::Pi4ioe",
-                (_, Some("m5ioe1")) => "ExpChip::M5ioe1",
-                (_, Some("m5pm1")) => "ExpChip::M5pm1",
-                (_, Some("lp5562")) => "ExpChip::Lp5562",
-                _ => "ExpChip::Ch32v003",
-            };
-            exp_items.push(format!(
-                "Expander {{ chip: {chip}, addr: {addr:#04x}, outputs: {outputs:#06x}, levels: {levels:#06x}, bus: {} }}",
-                self.line_bus(part)
-            ));
-        }
-        let _ = writeln!(w, "/// The IO expanders.\npub const EXPANDERS: &[Expander] = &[{}];", exp_items.join(", "));
-        // the power-up sequence: register steps to the PMIC, lines on parts, SoC lines after
-        // their first level, an expander's set-up before its first line
         let soc_lines = self.soc_lines();
-        let mut ops = Vec::new();
-        let mut first_seen: Vec<&str> = Vec::new();
-        let mut exp_done = vec![false; exps.len()];
-        // (an M5PM1 first: its set-up wakes it from its idle sleep before the register steps)
-        if let Some(k) = exps.iter().position(|(n, p)| Some(*n) == self.power.pmic.as_ref() && p.chip == "m5pm1") {
-            exp_done[k] = true;
-            ops.push(format!("PowerOp::Expander({k})"));
-        }
-        for step in &self.power.up {
-            match step {
-                PowerStep::Write { reg, write, .. } => {
-                    ops.push(format!("PowerOp::Write({reg:#04x}, {write:#04x})"))
-                }
-                PowerStep::Modify {
-                    reg, clear, set, ..
-                } => ops.push(format!(
-                    "PowerOp::Modify({reg:#04x}, {clear:#04x}, {set:#04x})"
-                )),
-                PowerStep::Delay { delay_ms } => ops.push(format!("PowerOp::DelayMs({delay_ms})")),
-                PowerStep::Line { line: name, on } => {
-                    let line = &self.line[name];
-                    if line.pin.is_some() {
-                        let level = *on == line.active_high();
-                        let i = soc_lines
-                            .iter()
-                            .position(|(n, _, _)| n == name)
-                            .ok_or_else(|| format!("power.up: {name:?} is the PWM backlight"))?;
-                        if first_seen.contains(&name.as_str()) {
-                            ops.push(format!("PowerOp::Soc({i}, {level})"));
-                        } else {
-                            first_seen.push(name);
-                        }
-                    } else {
-                        let (part, _) = self.line_at(line).unwrap();
-                        if let Some(k) = exps.iter().position(|(_, p)| std::ptr::eq(*p, part)) {
-                            if !exp_done[k] {
-                                exp_done[k] = true;
-                                ops.push(format!("PowerOp::Expander({k})"));
-                            }
-                        }
-                        ops.push(format!("PowerOp::Line(LINE_{}, {on})", name.to_uppercase()));
-                    }
-                }
-            }
-        }
-        for (k, done) in exp_done.iter().enumerate() {
-            if !done {
-                ops.push(format!("PowerOp::Expander({k})"));
-            }
-        }
-        let _ = writeln!(w, "/// The power-up sequence, in order (the SoC's lines are at their first level before it).\npub const POWER_UP: &[PowerOp] = &[\n{}];", ops.iter().map(|o| format!("    {o},\n")).collect::<String>());
         let mut types_roles: Vec<String> = Vec::new();
         // the SoC's lines, made at their first level
         let _ = writeln!(
@@ -2164,111 +1969,11 @@ pub const BOUNCE_LINES: usize = {};", s.bounce_lines);
         // ---- the keys the UI reads (A, B, C; a knob's push is B), the power key
         let keys = &self.input.keys;
         if !keys.is_empty() || self.input.knob.is_some() {
-            let list = |f: &dyn Fn(usize, &Key) -> String| {
-                keys.iter().enumerate().map(|(i, k)| f(i, k)).collect::<Vec<_>>().join(", ")
-            };
-            let knob = self.input.knob.is_some();
-            let power = self.power.off_key.as_ref().and_then(|o| keys.iter().position(|k| &k.id == o));
-            let _ = writeln!(w, "\n/// The keys the UI reads: how many, pressed high (else low, with the SoC's pull-up), the key each is.\npub const KEYS: usize = {};\npub const KEY_HIGH: [bool; KEYS] = [{}];\npub const KEY_OF: [station::platform::Key; KEYS] = [{}];\n/// The key whose hold drops the battery latch, after this long.\npub const KEY_POWER: Option<usize> = {power:?};\npub const POWER_OFF_MS: u32 = {};\n/// The keys' pins.\nmacro_rules! key_pins {{\n    ($p:ident) => {{ [{}] }};\n}}\npub(crate) use key_pins;",
-                keys.len(),
-                list(&|_, k| k.high.to_string()),
-                list(&|i, _| format!("station::platform::Key::{}", if knob { "B" } else { ["A", "B", "C"][i] })),
-                self.power.off_ms.unwrap_or(0),
+            let _ = writeln!(w, "\n/// The keys' pins.\nmacro_rules! key_pins {{\n    ($p:ident) => {{ [{}] }};\n}}\npub(crate) use key_pins;",
                 keys.iter().filter_map(|k| k.pin).map(|p| format!("esp_hal::gpio::AnyPin::from($p.GPIO{p})")).collect::<Vec<_>>().join(", "));
-            let mut on_parts = Vec::new();
-            for k in keys.iter().filter(|k| k.at.is_some()) {
-                let at = k.at.as_ref().unwrap();
-                let line = Line { pin: None, at: Some(at.clone()), high: k.high, mv: None };
-                on_parts.push(self.remote_at(&format!("key {}", k.id), &line)?);
-            }
-            let _ = writeln!(w, "/// The keys on SoC pins (the first), and those on an expander's inputs after them (polled).\npub const SOC_KEYS: usize = {};\npub const EXP_KEYS: [At; {}] = [{}];\n/// The PMIC's power key (its clicks, polled), the last.\npub const PMIC_KEY: Option<usize> = {:?};",
-                keys.iter().filter(|k| k.pin.is_some()).count(), on_parts.len(), on_parts.join(", "),
-                keys.iter().position(|k| k.pmic));
-            if let Some(pad) = self.keypad() {
-                let cells: Vec<String> = keys.iter().filter_map(|k| k.keypad.as_ref()).map(|(_, [r, c])| format!("({r}, {c})")).collect();
-                let _ = writeln!(w, "/// The keypad's address and the cells (row, column) of the keys after the SoC's (polled).\npub const KEYPAD_ADDR: u8 = {:#04x};\npub const KEYPAD_CELLS: [(u8, u8); {}] = [{}];",
-                    self.part[pad].addr.ok_or("keypad: no address")?, cells.len(), cells.join(", "));
-            }
-            let windows = self.ladder_windows()?;
-            if !windows.is_empty() {
-                let _ = writeln!(w, "/// The keys on the resistor ladder after them (polled): the pad's millivolts while each is held, from and below.\npub const LADDER_KEYS: [(u16, u16); {}] = [{}];",
-                    windows.len(), windows.iter().map(|(lo, hi)| format!("({lo}, {hi})")).collect::<Vec<_>>().join(", "));
-            }
-        }
-        // ---- audio: the captured frame and the station's tuning
-        if self.engine() {
-            let (slots, mic, reference) = self.echo_slots()?;
-            let _ = writeln!(w, "\n/// The captured frame: slots, the microphone's, the reference's.\npub const ECHO_SLOTS: (u8, u8, u8) = ({slots}, {mic}, {reference});");
-            let m = &self.part[self.audio.mic.as_ref().unwrap()];
-            let _ = writeln!(w, "/// An I2S microphone's L/R strap: it answers in the right slot.\npub const MIC_SLOT_RIGHT: bool = {};", m.channel.as_deref() == Some("right"));
-            if self.station.codec.is_none() {
-                return Err("station.codec: the I2S rate and the microphone's levels".into());
-            }
-        }
-        if let Some(sp) = self.audio.speaker.as_ref().filter(|s| i2c_amp(&self.part[*s].chip)) {
-            let p = &self.part[sp];
-            let addr = p.addr.ok_or("audio.speaker: an amplifier on I2C needs its address")?;
-            let _ = writeln!(w, "/// The amplifier set up over I2C.\npub const AMP_ADDR: u8 = {addr:#04x};");
-            if p.chip == "aw87559" {
-                let g = self.station.codec.as_ref().and_then(|c| c.amp_gain_half_db).ok_or("station.codec.amp_gain_half_db: an AW87559's gain")?;
-                let _ = writeln!(w, "pub const AMP_GAIN_HALF_DB: u8 = {g};");
-            }
-        } else if self.station.codec.as_ref().is_some_and(|c| c.amp_gain_half_db.is_some()) {
-            return Err("station.codec.amp_gain_half_db: an AW87559's".into());
-        }
-        if let Some(m) = &self.audio.mclk {
-            let (part, out) = m.split_once('.').ok_or("station.audio.mclk: \"<part>.clk<n>\"")?;
-            let p = self.part.get(part).filter(|p| p.chip == "si5351").ok_or("station.audio.mclk: an si5351's output")?;
-            let n: u8 = out.strip_prefix("clk").and_then(|n| n.parse().ok()).filter(|n| *n < 3).ok_or("station.audio.mclk: clk0..clk2")?;
-            if p.bus.as_ref() != self.main_i2c() {
-                return Err("station.audio.mclk: the clock generator on the board's I2C bus".into());
-            }
-            if self.audio_bus().is_some_and(|b| self.bus[b].pins.iter().any(|(n, _, _)| *n == "mclk")) {
-                return Err("station.audio.mclk: the I2S bus has an MCLK pin already".into());
-            }
-            let xtal = self.audio.mclk_xtal_hz.ok_or("station.audio.mclk_xtal_hz: the clock generator's crystal")?;
-            let _ = writeln!(w, "/// The codecs' MCLK: the clock generator's address, output and crystal.\npub const MCLK_CLOCK: (u8, u8, u32) = ({:#04x}, {n}, {xtal});", p.addr.ok_or("station.audio.mclk: the clock's address")?);
-        }
-        if let Some(c) = self.audio.codec.as_ref().map(|c| &self.part[c]).filter(|c| c.chip == "es8388") {
-            let out = match c.variant.as_deref() {
-                None | Some("out1") => "Out1",
-                Some("out2") => "Out2",
-                Some("both") => "Both",
-                Some(v) => return Err(format!("audio.codec: an es8388's variant {v:?}: out1, out2 or both")),
-            };
-            let _ = writeln!(w, "/// The ES8388's output pair the amplifier hangs on.\npub const CODEC_OUTPUT: es8388::Output = es8388::Output::{out};");
         }
         if let Some(c) = &self.station.codec {
-            let _ = writeln!(w, "\n/// The codec's one rate (Hz), its DAC level, the microphone's settling time.\npub const CODEC_RATE: u32 = {};\npub const DAC_ATT_HALF_DB: u8 = {};\npub const MIC_SETTLE_MS: u32 = {};", c.rate, c.dac_att_half_db, c.mic_settle_ms);
-            // (the ES8311's microphone has an analog PGA in front of the gain the firmware switches)
-            let es8311_mic = self.audio.codec.is_some()
-                && self.audio.codec == self.audio.mic
-                && self.part[self.audio.codec.as_ref().unwrap()].chip == "es8311";
-            match (c.mic_pga_db, c.mic_adc_db, c.mic_adc_loud_db, &self.station.adc) {
-                (pga, Some(adc), Some(loud), None) if pga.is_some() == es8311_mic => {
-                    if let Some(pga) = pga {
-                        let _ = writeln!(w, "/// The codec's analog microphone gain.\npub const MIC_PGA_DB: u8 = {pga};");
-                    }
-                    let _ = writeln!(w, "/// The microphone's gain, and for a loud source.\npub const MIC_ADC_DB: u8 = {adc};\npub const MIC_ADC_LOUD_DB: u8 = {loud};");
-                }
-                (None, None, None, Some(a)) => {
-                    let mic = self.audio.mic.as_ref().ok_or("station.adc: no audio.mic")?;
-                    let (mut mics, mut refs) = (0u8, 0u8);
-                    for (k, what) in self.part[mic].inputs.iter().enumerate() {
-                        match what.as_str() {
-                            "mic" => mics |= 1 << k,
-                            "ref" => refs |= 1 << k,
-                            _ => {}
-                        }
-                    }
-                    let _ = writeln!(w, "/// The ADC: its inputs (bit n = MIC n+1) and gains.\npub const ADC_MIC_INPUTS: u8 = {mics:#04x};\npub const ADC_REF_INPUTS: u8 = {refs:#04x};\npub const ADC_MIC_DB: u8 = {};\npub const ADC_MIC_LOUD_DB: u8 = {};\npub const ADC_REF_DB: u8 = {};", a.mic_db, a.mic_loud_db, a.ref_db);
-                }
-                _ => {
-                    return Err(
-                        "station: the microphone's gains (codec.mic_adc_db, mic_adc_loud_db; mic_pga_db with an ES8311's microphone) or an ADC's (station.adc), not both".into(),
-                    )
-                }
-            }
+            let _ = writeln!(w, "\n/// The audio engine's one rate (Hz).\npub const CODEC_RATE: u32 = {};", c.rate);
         }
         // ---- pins and peripherals: macros, so that each is the typed esp-hal peripheral
         let mut pins: Vec<(String, u8)> = Vec::new();

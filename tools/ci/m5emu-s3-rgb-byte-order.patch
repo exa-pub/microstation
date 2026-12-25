@@ -1,0 +1,18 @@
+--- a/crates/soc/esp32s3/src/bus/dma.rs
++++ b/crates/soc/esp32s3/src/bus/dma.rs
+@@ -895,7 +895,14 @@
+         for _ in 0..n { let b = self.periph.lcd_cam.lcd_fifo.pop_front().unwrap(); self.periph.lcd_cam.lcd_line.push(b); }
+         if self.periph.lcd_cam.lcd_line.len() >= frame_bytes {
+             let frame = std::mem::take(&mut self.periph.lcd_cam.lcd_line);
+-            self.board.lcd_frame(ha, va, &frame[..frame_bytes]);
++            // LCD_USER's byte and bit order act on the RGB interface as on i80 (`lcd_words`)
++            let user = self.periph.lcd_cam.lcd_user;
++            if user & (1 << 23) != 0 && user & (1 << 19 | 1 << 21 | 1 << 22) != 0 {
++                let lines: Vec<u8> = lcd_words(user, frame[..frame_bytes].to_vec()).iter().flat_map(|w| w.to_le_bytes()).collect();
++                self.board.lcd_frame(ha, va, &lines);
++            } else {
++                self.board.lcd_frame(ha, va, &frame[..frame_bytes]);
++            }
+             self.periph.lcd_cam.lcd_blank = blank_cycles;
+             self.periph.lcd_cam.lcd_frames += 1;
+             self.periph.lcd_cam.int_raw |= 1 << 0;                                    // LCD_VSYNC_INT
