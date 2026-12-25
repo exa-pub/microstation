@@ -8,6 +8,16 @@ use core::{
 /// How long the crash screen stays before the reboot.
 const HOLD_MS: u32 = 8000;
 
+/// The RTC watchdog's registers: WDTCONFIG0 (bit 31: on), WDTCONFIG1 (stage 0's time-out in
+/// cycles of the slow clock), WDTFEED (bit 31), WDTWPROTECT (takes the key). Another chip's
+/// addresses fault, and a fault in the panic handler is a silent reset loop.
+#[cfg(feature = "chip-esp32")]
+const RWDT: [usize; 4] = [0x3FF4_808C, 0x3FF4_8090, 0x3FF4_80A0, 0x3FF4_80A4];
+#[cfg(feature = "soc-esp32s3")]
+const RWDT: [usize; 4] = [0x6000_8098, 0x6000_809C, 0x6000_80AC, 0x6000_80B0];
+#[cfg(feature = "chip-esp32p4")]
+const RWDT: [usize; 4] = [0x5011_6000, 0x5011_6004, 0x5011_6014, 0x5011_6018];
+
 static PANICKING: AtomicBool = AtomicBool::new(false);
 
 /// A fixed-size text sink that silently truncates (no allocation in the panic path).
@@ -48,29 +58,15 @@ fn panic(info: &PanicInfo) -> ! {
     // off for it (a hang in here — the panel's SPI, the UART — would then be a dead station
     // until the power key): its time-out is doubled and it is fed once, so that the screen
     // has its time and a hang still ends in a reset.
-    // (RTC_CNTL: write-protect key; WDTCONFIG0.en; WDTCONFIG1 = stage 0 time-out in cycles of
-    // the slow clock; WDTFEED). ESP32 addresses: on the S3 they fault, and the fault inside
-    // this handler ended in a silent reset loop.
-    #[cfg(feature = "chip-esp32")]
+    // SAFETY: registers of the chip this image is for
     unsafe {
-        (0x3FF4_80A4 as *mut u32).write_volatile(0x50D8_3AA1);
-        if (0x3FF4_808C as *const u32).read_volatile() & (1 << 31) != 0 {
-            let hold = 0x3FF4_8090 as *mut u32;
+        let [config0, hold, feed, protect] = RWDT.map(|at| at as *mut u32);
+        protect.write_volatile(0x50D8_3AA1);
+        if config0.read_volatile() & (1 << 31) != 0 {
             hold.write_volatile(hold.read_volatile().saturating_mul(2));
-            (0x3FF4_80A0 as *mut u32).write_volatile(1 << 31);
+            feed.write_volatile(1 << 31);
         }
-        (0x3FF4_80A4 as *mut u32).write_volatile(0);
-    }
-    // (the same registers in the P4's LP_WDT)
-    #[cfg(feature = "chip-esp32p4")]
-    unsafe {
-        (0x5011_6018 as *mut u32).write_volatile(0x50D8_3AA1);
-        if (0x5011_6000 as *const u32).read_volatile() & (1 << 31) != 0 {
-            let hold = 0x5011_6004 as *mut u32;
-            hold.write_volatile(hold.read_volatile().saturating_mul(2));
-            (0x5011_6014 as *mut u32).write_volatile(1 << 31);
-        }
-        (0x5011_6018 as *mut u32).write_volatile(0);
+        protect.write_volatile(0);
     }
     esp_println::println!();
     esp_println::println!("====================== PANIC ======================");
