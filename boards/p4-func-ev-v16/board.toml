@@ -89,12 +89,13 @@ console = "uart"
 [station.bus]
 i2c = { khz = 400 }
 
-# esp-bsp's 1 Gbps lanes, the EK79007's own 60 Hz stream.
-# The glass and its touch panel are mounted half a turn from the EK79007's scan, as esp-bsp turns
-# both (not tried on hardware; m5emu does not model the EK79007's scan bits).
+# esp-bsp's 1 Gbps lanes, the EK79007's own table and 60 Hz stream.
+# The glass and its touch panel are mounted half a turn from the EK79007's usual scan. The touch is
+# turned here; the picture is left to the LCD sub-board, whose straps on the scan pins reverse both
+# directions. (The pins should rule while PINCTL is high, its default; 36h, which esp-bsp sends,
+# would then do nothing. Not tried on hardware.)
 [station.screen]
 part = "lcd"
-table = "EK79007_FUNCTION_EV"
 pixels = [1024, 600]
 color = "rgb565"
 refresh = "fast"

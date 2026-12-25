@@ -64,7 +64,6 @@ fn every_table_wakes_the_glass() {
     // (sleep out, from the table or the prefix; the EK79007 shows the stream without DISPON)
     for (name, table, c) in [
         ("EK79007", init::EK79007, Controller::Ek79007),
-        ("EK79007_FUNCTION_EV", init::EK79007_FUNCTION_EV, Controller::Ek79007),
         ("ILI9881C_TAB5", init::ILI9881C_TAB5, Controller::Ili9881c),
         ("ILI9881C_WAVESHARE_7", init::ILI9881C_WAVESHARE_7, Controller::Ili9881c),
         ("JD9365_WAVESHARE_10_1", init::JD9365_WAVESHARE_10_1, Controller::Jd9365),
@@ -91,9 +90,6 @@ fn the_tables_are_the_sources_byte_for_byte_at_their_ends() {
     // spot checks against the C sources
     assert_eq!(init::EK79007[0], Cmd::new(0x80, &[0x8B]));
     assert_eq!(*init::EK79007.last().unwrap(), Cmd::wait(0x11, &[], 120));
-    // (the Function-EV's glass: the same and both scan directions reversed)
-    let (turn, same) = init::EK79007_FUNCTION_EV.split_last().unwrap();
-    assert_eq!((same, *turn), (init::EK79007, Cmd::new(0x36, &[0x03])));
     assert_eq!(init::HX8394_WAVESHARE_5[0], Cmd::new(0xB9, &[0xFF, 0x83, 0x94]));
     assert_eq!(*init::HX8394_WAVESHARE_5.last().unwrap(), Cmd::wait(0x29, &[], 80));
     assert_eq!(init::ST7102_COREP4X[0], Cmd::new(0x99, &[0x71, 0x02, 0xA2]));
