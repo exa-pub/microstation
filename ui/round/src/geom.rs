@@ -98,14 +98,16 @@ pub fn arc(
     let from = from.rem_euclid(360);
     // in 1/16 px: the outer and inner edges
     let (ro, ri) = (r * 16, (r - width) * 16);
-    // the squares of the distances that touch the ring: a root for its pixels only, not for the
-    // whole disc inside
+    // the squares of the distances that touch the ring: a root for its pixels only
     let touching = (ri - 7).max(0).pow(2)..(ro + 8).pow(2);
     for y in clip.y..clip.bottom() {
         let dy = y - cy;
         // the row's span inside the outer circle
         let half = chord(r + 1, dy);
         let (x0, x1) = ((cx - half).max(clip.x), (cx + half + 1).min(clip.right()));
+        // ... and, passed over at once, its middle inside the ring (a pixel less on each side)
+        let inside = touching.start - (dy * 16 + 8).pow(2);
+        let hole = isqrt(inside.max(0) as u32) as i32 / 16 - 1;
         let mut run: Option<(i32, Color)> = None;
         let mut x = x0;
         while x < x1 {
@@ -140,7 +142,12 @@ pub fn arc(
                 (None, Some(p)) => run = Some((x, p)),
                 (None, None) => {}
             }
-            x += 1;
+            // (a pixel of the middle has just ended the run)
+            x = if (-hole..hole).contains(&dx) {
+                cx + hole
+            } else {
+                x + 1
+            };
         }
         if let Some((sx, rc)) = run {
             c.fill(Rect::new(sx, y, x1 - sx, 1), rc);
@@ -199,6 +206,65 @@ pub fn radial_meter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every pixel of a frame, filled by [`arc`].
+    struct Paint(alloc::vec::Vec<Color>, i32);
+    impl uikit::canvas::Surface for Paint {
+        fn fill(&mut self, r: Rect, c: Color) {
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    self.0[(y * self.1 + x) as usize] = c;
+                }
+            }
+        }
+        fn run(&mut self, _: i32, _: i32, _: &[Color]) {}
+    }
+
+    #[test]
+    fn an_arc_colours_the_pixels_at_its_radius_wherever_the_clip_cuts_it() {
+        let (n, th) = (130, &uikit::color::DARK);
+        let (col, bg, none) = (Color(0xFFFF), Color(0), Color(0x1234));
+        for (r, width, sweep) in [
+            (60, 3, 360),
+            (60, 3, 60),
+            (40, 12, 200),
+            (9, 9, 360),
+            (5, 8, 360),
+        ] {
+            for clip in [Rect::new(0, 0, n, n), Rect::new(50, 61, 40, 9)] {
+                let mut p = Paint(alloc::vec![none; (n * n) as usize], n);
+                arc(
+                    &mut Canvas::new(&mut p, clip, th),
+                    65,
+                    65,
+                    r,
+                    width,
+                    30,
+                    sweep,
+                    col,
+                    bg,
+                );
+                for (i, &px) in p.0.iter().enumerate() {
+                    let (x, y) = (i as i32 % n, i as i32 / n);
+                    let (fx, fy) = ((x - 65) * 16 + 8, (y - 65) * 16 + 8);
+                    let d = isqrt((fx * fx + fy * fy) as u32) as i32;
+                    let cov = (r * 16 + 8 - d)
+                        .clamp(0, 16)
+                        .min((d - (r - width) * 16 + 8).clamp(0, 16));
+                    let there = clip.contains(x, y)
+                        && cov > 0
+                        && (x - 65).abs() <= chord(r + 1, y - 65)
+                        && (sweep >= 360 || (angle(x - 65, y - 65) - 30).rem_euclid(360) < sweep);
+                    let want = if there {
+                        bg.mix(col, cov as u32 * 2)
+                    } else {
+                        none
+                    };
+                    assert_eq!(px, want, "r {r} width {width} sweep {sweep}: {x} {y}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn sines_and_angles_agree() {
