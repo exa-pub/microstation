@@ -554,7 +554,7 @@ pub async fn exec(line: &str) -> bool {
         "callcap" => match w.next() {
             Some("on") => {
                 let secs = dec(w.next()).unwrap_or(30).clamp(1, 120) as usize;
-                let caps = &assemble::CAPS;
+                let caps = assemble::caps();
                 let call = crate::probe::callcap::Call {
                     mic_rate: 16_000,
                     speaker_rate: 24_000,
@@ -945,10 +945,7 @@ pub async fn exec(line: &str) -> bool {
         }
         // Waveshare: `micgain PGA ADC [LOUD]`: the microphone's gains from the codec's next
         // start (LOUD: the digital gain for a loud source, the sound receiver's)
-        #[cfg(all(
-            board_codec = "es8311",
-            not(any(board_adc = "es7210", board_adc = "es7243e"))
-        ))]
+        #[cfg(all(board_codec = "es8311", board_mic = "codec"))]
         "micgain" => {
             use assemble::audio::{MIC_ADC_DB, MIC_ADC_LOUD_DB, MIC_PGA_DB};
             if let (Some(pga), Some(adc)) = (dec(w.next()), dec(w.next())) {
@@ -1493,12 +1490,12 @@ async fn rec(secs: u32) {
 }
 
 async fn shot() {
-    let scr = CrossCoreScreen::new(assemble::W, assemble::H);
+    let scr = CrossCoreScreen::new(assemble::w(), assemble::h());
     scr.freeze();
     let mut out = HexOut::new("#S");
-    let mut row = [0u16; assemble::W];
+    let mut row = alloc::vec![0u16; assemble::w()];
     let mut cur: Option<(u16, u8)> = None;
-    for y in 0..assemble::H {
+    for y in 0..assemble::h() {
         scr.read(0, y as u16, &mut row);
         for &p in &row {
             cur = match cur {

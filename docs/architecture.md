@@ -39,7 +39,8 @@ People read the board's name (`BoardCaps.name`).
 
 A board is data: its descriptor ([format](decisions/board-descriptor.md)) becomes Rust
 constants and cfg flags at build time, and `firmware/src/assemble` builds buses, drivers and
-the power-up from them with static dispatch. One image per board.
+the power-up from them with static dispatch. One image per board; one for all boards of a chip
+and a UI is in the works ([shared-images.md](decisions/shared-images.md)).
 
 ## Principles
 

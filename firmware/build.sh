@@ -11,6 +11,9 @@
 #                                   # development table (partitions-8mb-dev.csv: one 7 MB slot)
 #   STATION_TIME_HOST=172.17.0.1 STATION_TIME_PORT=18180 ./build.sh    # test build (see README.md)
 #   OUT=/path/image.bin ./build.sh  # another output file (and /path/image.app.bin)
+#   ./build.sh s3-compact           # a shared image: all ESP32-S3 boards of the compact UI
+#                                   # (docs/decisions/shared-images.md) -> target/s3-compact-8mb.bin, -16mb.bin,
+#                                   # without a board id (tools/boarddesc/board_id.py writes it)
 #   PADDING=no ./build.sh           # the merged image without the empty rest of the flash
 #                                   # (what a release ships: firmware/release.sh)
 # Also written: the application image alone, as it sits in an OTA slot, for `fwpack pack`
@@ -34,10 +37,20 @@ case "$1" in
     *) BOARD=$1; shift ;;
 esac
 DESC=../boards/$BOARD/board.toml
-[ -f "$DESC" ] || { echo "build.sh: no board $BOARD (boards/<id>/board.toml)" >&2; exit 2; }
-# the chip and the flash size from the descriptor's [chip]
-SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
-FLASH_MB=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC")
+SHARED=
+if [ -f "$DESC" ]; then
+    # the chip and the flash size from the descriptor's [chip]
+    SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")
+    FLASH_MB=$(sed -n 's/^flash_mb *= *\([0-9]*\).*/\1/p' "$DESC")
+else
+    # a shared image, `<chip>-<ui>` (tools/boarddesc/src/image.rs)
+    SHARED=1
+    case $BOARD in
+        s3-*) SOC=esp32s3 FLASH_MB=${FLASH_MB:-8 16} ;;
+        *) echo "build.sh: no board $BOARD (boards/<id>/board.toml), no image of that name" >&2; exit 2 ;;
+    esac
+    export STATION_IMAGE=$BOARD
+fi
 case $SOC in
     # DIO at 80 MHz in the S3's image header; the second-stage bootloader switches to QIO
     # itself. esp-hal's PSRAM set-up assumes 80 MHz flash (`PsramConfig::flash_frequency`).
@@ -55,12 +68,15 @@ case $SOC in
     *) TARGET=xtensa-$SOC-none-elf ;;
 esac
 # (a bring-up image does not fit a slot of the 8 MB production table; the P4's slots are larger)
-case $SOC/$FLASH_MB in
-    esp32p4/16|esp32p4/32) TABLE=partitions-p4.csv ;;
-    */16|*/32) TABLE=partitions.csv ;;
-    */8) case "$*" in *bringup*) TABLE=partitions-8mb-dev.csv ;; *) TABLE=partitions-8mb.csv ;; esac ;;
-    *) echo "build.sh: $BOARD: $FLASH_MB MB of flash" >&2; exit 2 ;;
-esac
+table() {
+    case $SOC/$1 in
+        esp32p4/16|esp32p4/32) echo partitions-p4.csv ;;
+        */16|*/32) echo partitions.csv ;;
+        */8) case "$2" in *bringup*) echo partitions-8mb-dev.csv ;; *) echo partitions-8mb.csv ;; esac ;;
+        *) echo "build.sh: $BOARD: $1 MB of flash" >&2; exit 2 ;;
+    esac
+}
+ARGS=$*
 OUT=${OUT:-target/$BOARD.bin}
 # the application image alone, as it sits in an OTA slot: what `fwpack pack` makes an update
 # package of
@@ -70,7 +86,9 @@ if [ "$BOARD" = core2-v13 ]; then
 else
     # (its own target directory, apart from the Core2 v1.3's)
     export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/$BOARD}
-    cargo build --release --config "$REMAP" --no-default-features --features board-$BOARD \
+    FEATURE=board-$BOARD
+    [ -z "$SHARED" ] || FEATURE=image-$SOC
+    cargo build --release --config "$REMAP" --no-default-features --features $FEATURE \
         --target $TARGET "$@"
 fi
 ELF=${CARGO_TARGET_DIR:-target}/$TARGET/release/$BIN
@@ -83,9 +101,16 @@ if [ "$SOC" != esp32p4 ]; then
         exit 1
     fi
 fi
-espflash save-image --chip "$SOC" --merge $PAD --flash-size ${FLASH_MB}mb --flash-mode dio --flash-freq $FREQ \
-    --partition-table $TABLE "$ELF" "$OUT" >/dev/null
-[ "$FLASH_MB" = 8 ] && echo "$TABLE" > "$OUT.table"
-espflash save-image --chip "$SOC" --flash-size ${FLASH_MB}mb --flash-mode dio --flash-freq $FREQ \
+for MB in $FLASH_MB; do
+    TABLE=$(table "$MB" "$ARGS")
+    FILE=$OUT
+    [ -z "$SHARED" ] || FILE=${OUT%.bin}-${MB}mb.bin
+    espflash save-image --chip "$SOC" --merge $PAD --flash-size ${MB}mb --flash-mode dio --flash-freq $FREQ \
+        --partition-table $TABLE "$ELF" "$FILE" >/dev/null
+    [ "$MB" = 8 ] && echo "$TABLE" > "$FILE.table"
+    ls -l "$FILE"
+done
+# (the flash size in an application image's header is not read: the bootloader has its own)
+espflash save-image --chip "$SOC" --flash-size ${MB}mb --flash-mode dio --flash-freq $FREQ \
     "$ELF" "$APP" >/dev/null
-ls -l "$OUT" "$APP"
+ls -l "$APP"

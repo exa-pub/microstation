@@ -44,8 +44,12 @@ impl Ledc {
     }
 }
 
-/// The LEDC's clocks and timer 0 set up, channel 0 on `pin`, dark.
-pub fn backlight(_ledc: LEDC<'static>, pin: impl esp_hal::gpio::OutputPin + 'static) -> Ledc {
+/// The LEDC's clocks and timer 0 set up, channel 0 on `pin` (`high`: lit while high), dark.
+pub fn backlight(
+    _ledc: LEDC<'static>,
+    pin: impl esp_hal::gpio::OutputPin + 'static,
+    high: bool,
+) -> Ledc {
     let c = HP_SYS_CLKRST::regs();
     c.soc_clk_ctrl3().modify(|_, w| w.ledc_apb_clk_en().set_bit());
     // SAFETY: XTAL is source 0
@@ -70,7 +74,7 @@ pub fn backlight(_ledc: LEDC<'static>, pin: impl esp_hal::gpio::OutputPin + 'sta
         w.rst().clear_bit();
         w.para_up().set_bit()
     });
-    let level = if super::desc::SCREEN_BACKLIGHT_HIGH {
+    let level = if high {
         esp_hal::gpio::Level::Low
     } else {
         esp_hal::gpio::Level::High
@@ -78,7 +82,7 @@ pub fn backlight(_ledc: LEDC<'static>, pin: impl esp_hal::gpio::OutputPin + 'sta
     let n = esp_hal::gpio::Pin::number(&pin) as usize;
     let out = esp_hal::gpio::Output::new(pin, level, esp_hal::gpio::OutputConfig::default());
     let mut ledc = Ledc { _pin: out };
-    let _ = ledc.set_duty(if super::desc::SCREEN_BACKLIGHT_HIGH { 0 } else { 100 });
+    let _ = ledc.set_duty(if high { 0 } else { 100 });
     // the pin from the GPIO's own output to the LEDC's signal
     // SAFETY: the signal number within OUT_SEL
     GPIO::regs()

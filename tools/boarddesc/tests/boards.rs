@@ -211,7 +211,7 @@ fn caps_and_choices_follow_the_wiring() {
     assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp192Gpio(4), high: false, bus: 0 }"));
     assert!(
         fw.contains(
-            "PowerOp::Line(LINE_LCD_RESET, true),\n    PowerOp::DelayMs(20),\n    PowerOp::Line(LINE_LCD_RESET, false)"
+            "PowerOp::Line(Remote { at: At::Axp192Gpio(4), high: false, bus: 0 }, true),\n        PowerOp::DelayMs(20),\n        PowerOp::Line(Remote { at: At::Axp192Gpio(4), high: false, bus: 0 }, false)"
         ),
         "{fw}"
     );
@@ -226,8 +226,7 @@ fn caps_and_choices_follow_the_wiring() {
     assert!(fw.contains("($p:ident, i2s dma) => { $p.DMA_CH0 }"));
     assert!(fw.contains("($p:ident, key_pwr) => { $p.GPIO18 }"));
     // BOOT is A, PWR B and the power key
-    assert!(fw.contains("pub const KEY_OF: [station::platform::Key; KEYS] = [station::platform::Key::A, station::platform::Key::B];"), "{fw}");
-    assert!(fw.contains("pub const KEY_POWER: Option<usize> = Some(1);"));
+    assert!(fw.contains("Keys { count: 2, soc: 2, high: [false, false, false], of: [Key::A, Key::B, Key::C], power: Some(1), off_ms:"), "{fw}");
     assert!(fw.contains("($l:ident, latch) => { $crate::assemble::desc::take_line!($l, latch) }"));
 }
 
@@ -340,10 +339,10 @@ fn a_pmic_swap_is_data() {
         "LINE_SPEAKER: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo3), high: true, bus: 0 }"
     ));
     assert!(fw.contains("LINE_LCD_RESET: Remote = Remote { at: At::Axp2101Rail(axp2101::Rail::Aldo2), high: false, bus: 0 }"));
-    assert!(fw.contains("pub const BACKLIGHT_RAIL: axp2101::Rail = axp2101::Rail::Bldo1;"));
-    assert!(fw.contains("PMIC_KEEP_ON: u8 = axp2101::Rail::Dcdc1.enable().1;"));
+    assert!(fw.contains("Backlight::PmicMv(MvRail::Rail(axp2101::Rail::Bldo1), "), "{fw}");
+    assert!(fw.contains("keep_on: axp2101::Rail::Dcdc1.enable().1 }"));
     // a source in place in the power-up: the 5 V boost
-    assert!(fw.contains("PowerOp::Line(LINE_PMIC_BLDO2, true)"), "{fw}");
+    assert!(fw.contains("PowerOp::Line(Remote { at: At::Axp2101Rail(axp2101::Rail::Bldo2), high: true, bus: 0 }, true)"), "{fw}");
 }
 
 #[test]
@@ -385,21 +384,18 @@ fn a_board_loopback_reference_and_its_slots() {
         ("board_touch_int", "gpio"),
         ("board_backlight", "pwm"),
         ("board_audio", "codec"),
-        ("board_adc", "es7210"),
+        ("board_mic", "es7210"),
     ] {
         assert!(
             cfgs.iter().any(|(k, v)| (*k, v.as_str()) == want),
             "{want:?}"
         );
     }
-    assert!(
-        !cfgs.iter().any(|(k, _)| *k == "board_keys"),
-        "a touch board's keys are not the UI's"
-    );
+    assert!(cfgs.contains(&("board_keys", "none".into())), "a touch board's keys are not the UI's");
     let fw = b.firmware().unwrap();
-    assert!(fw.contains("pub const ECHO_SLOTS: (u8, u8, u8) = (4, 0, 1);"));
+    assert!(fw.contains("slots: (4, 0, 1)"));
     assert!(
-        fw.contains("pub const ADC_MIC_INPUTS: u8 = 0x03;\npub const ADC_REF_INPUTS: u8 = 0x04;")
+        fw.contains("mic: Mic::Es7210(0x40, 0x03, 0x04, ")
     );
     assert!(fw.contains("madctl: dcs_spi::madctl::MY | dcs_spi::madctl::MX | dcs_spi::madctl::BGR"));
     // INT low while the shared reset ends: 0x5D
@@ -410,7 +406,7 @@ fn a_board_loopback_reference_and_its_slots() {
     ));
     assert!(
         fw.contains(
-            "PowerOp::DelayMs(20),\n    PowerOp::Soc(1, false),\n    PowerOp::DelayMs(120),"
+            "PowerOp::DelayMs(20),\n        PowerOp::Soc(1, false),\n        PowerOp::DelayMs(120),"
         ),
         "{fw}"
     );
@@ -445,7 +441,7 @@ fn lines_on_an_expander() {
     assert!(fw.contains("Expander { chip: ExpChip::Tca9554(tca9554::Variant::Tca9554), addr: 0x20, outputs: 0x0002, levels: 0x0000, bus: 0 }"));
     // set up before its first line in the power-up
     assert!(
-        fw.contains("PowerOp::Expander(0),\n    PowerOp::Line(LINE_SPEAKER, false),"),
+        fw.contains("PowerOp::Expander(0),\n        PowerOp::Line(Remote { at: At::Tca9554(0x20, 1), high: true, bus: 0 }, false),"),
         "{fw}"
     );
     let e = Board::parse(&t.replacen("\"io.p1\"", "\"io.p9\"", 1))
@@ -537,7 +533,7 @@ fn a_knob_is_the_knob_class_and_its_push_is_b() {
     let b = Board::parse(&t).unwrap();
     assert!(b.caps("p").contains("keys: p::KeyClass::Knob"));
     let fw = b.firmware().unwrap();
-    assert!(fw.contains("KEY_OF: [station::platform::Key; KEYS] = [station::platform::Key::B]"));
+    assert!(fw.contains("count: 1, soc: 1, high: [false, false, false], of: [Key::B, Key::B, Key::B]"));
     assert!(fw.contains("($p:ident, knob_a) => { $p.GPIO1 }"));
     assert!(b.cfgs().unwrap().contains(&("board_knob", "gpio".into())));
     // a knob with more than its push
@@ -555,12 +551,12 @@ fn a_knob_with_touch_and_a_push_on_an_expander() {
         ("board_keys", "gpio-expander"),
         ("board_knob", "gpio"),
         ("board_touch", "spd2010"),
-        ("board_adc", "es7243e"),
+        ("board_mic", "es7243e"),
     ] {
         assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
     }
     let fw = w.firmware().unwrap();
-    assert!(fw.contains("pub const EXP_KEYS: [At; 1] = [At::Tca9555(0x21, 3)];"));
+    assert!(fw.contains("polled: Polled::Expander(&[At::Tca9555(0x21, 3)])"));
 }
 
 #[test]
@@ -614,7 +610,7 @@ fn the_console_on_uart0_of_an_s3() {
 #[test]
 fn an_es8311_without_mclk_is_clocked_from_bclk() {
     let b = board("atk-s3-box0");
-    assert!(b.cfgs().unwrap().contains(&("board_codec_clock", "bclk".into())));
+    assert!(b.cfgs().unwrap().contains(&("board_mclk", "bclk".into())));
     assert!(!board("aicoders3").cfgs().unwrap().iter().any(|(k, _)| *k == "board_codec_clock"));
     // only an ES8311 that also takes the microphone (32 bit clocks a frame)
     let t = text("touch-lcd-1in83").replace("mclk = 16, ", "");
@@ -636,12 +632,12 @@ fn keys_of_a_keypad_and_the_knob_of_two_encoders() {
     // the T-Deck's Enter and Space, read from its keyboard beside the touch panel
     let b = board("t-deck");
     let cfgs = b.cfgs().unwrap();
-    for want in [("board_keys", "gpio-keypad"), ("board_input", "both"), ("board_adc", "es7210"), ("board_mic_port", "own")] {
+    for want in [("board_keys", "gpio-keypad"), ("board_input", "both"), ("board_mic", "es7210"), ("board_mic_port", "own")] {
         assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
     }
     assert!(b.caps("p").contains("keys: p::KeyClass::Two"));
     let fw = b.firmware().unwrap();
-    assert!(fw.contains("pub const KEYPAD_CELLS: [(u8, u8); 2] = [(3, 3), (5, 0)];"), "{fw}");
+    assert!(fw.contains("&[(3, 3), (5, 0)])"), "{fw}");
     // the Muse Radio's Tune encoder, Volume not read
     let r = board("muse-radio");
     assert!(r.firmware().unwrap().contains("($p:ident, knob_a) => { $p.GPIO7 }"));
@@ -655,12 +651,12 @@ fn keys_on_a_resistor_ladder() {
     assert_eq!(b.ui_profile().unwrap(), "compact");
     assert!(b.caps("p").contains("keys: p::KeyClass::Three"));
     let cfgs = b.cfgs().unwrap();
-    for want in [("board_keys", "gpio-ladder"), ("board_codec", "es8156"), ("board_adc", "es7243e")] {
+    for want in [("board_keys", "gpio-ladder"), ("board_codec", "es8156"), ("board_mic", "es7243e")] {
         assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
     }
     let fw = b.firmware().unwrap();
     // next 0.82 V, enter 1.98 V, prev 2.41 V, the pad at rest 3.3 V: halfway between neighbours
-    assert!(fw.contains("pub const LADDER_KEYS: [(u16, u16); 3] = [(0, 1400), (1400, 2195), (2195, 2855)];"), "{fw}");
+    assert!(fw.contains("Polled::Ladder(&[(0, 1400), (1400, 2195), (2195, 2855)])"), "{fw}");
     assert!(fw.contains("($p:ident, ladder) => { $p.GPIO1 }"));
     assert!(fw.contains("($p:ident, adc) => { $p.ADC1 }"));
     // a SoC key first, then the ladder's
@@ -697,13 +693,12 @@ fn audio_without_a_codec_and_the_es8388() {
     ] {
         assert!(cfgs.contains(&(want.0, want.1.into())), "{want:?}");
     }
-    assert!(!cfgs.iter().any(|(k, _)| *k == "board_codec"));
+    assert!(cfgs.contains(&("board_codec", "none".into())));
     let fw = bread.firmware().unwrap();
     assert!(fw.contains("($p:ident, mic) => { $p.I2S0 }"), "{fw}");
     assert!(fw.contains("($p:ident, audio) => { $p.I2S1 }"));
     assert!(fw.contains("($p:ident, mic_bclk) => { Some(esp_hal::gpio::AnyPin::from($p.GPIO5)) }"));
-    assert!(fw.contains("pub const MIC_ADC_DB: u8 = 24;"));
-    assert!(!fw.contains("MIC_PGA_DB"));
+    assert!(fw.contains("mic_pga_db: 0, mic_db: 24,"));
     // a PDM microphone; the amplifier switched by its supply
     let pdm = board("t-circle-s3-v11");
     assert!(pdm.cfgs().unwrap().contains(&("board_mic", "pdm".into())));
@@ -728,12 +723,12 @@ fn audio_without_a_codec_and_the_es8388() {
     assert!(es.cfgs().unwrap().contains(&("board_codec", "es8388".into())));
     assert!(es.caps("p").contains("echo_ref: true"));
     let fw = es.firmware().unwrap();
-    assert!(fw.contains("CODEC_OUTPUT: es8388::Output = es8388::Output::Out1;"));
-    assert!(fw.contains("ECHO_SLOTS: (u8, u8, u8) = (2, 0, 1);"));
+    assert!(fw.contains("es8388::Output::Out1)"));
+    assert!(fw.contains("slots: (2, 0, 1)"));
     // an ES7243E without a codec: the NS4168 plays on its port
     let k10 = board("unihiker-k10").cfgs().unwrap();
-    assert!(k10.contains(&("board_adc", "es7243e".into())));
-    assert!(!k10.iter().any(|(k, _)| *k == "board_codec" || *k == "board_mic_port"));
+    assert!(k10.contains(&("board_mic", "es7243e".into())));
+    assert!(k10.contains(&("board_codec", "none".into())) && k10.contains(&("board_mic_port", "codec".into())));
     let left = text("yunliao-s3").replace("echo_inputs = [2]", "echo_inputs = [1]");
     assert!(Board::parse(&left).unwrap_err().contains("mic_slot and ref_slot"));
 }
@@ -747,18 +742,18 @@ fn rgb_and_i80_panels() {
     assert!(cfgs.contains(&("board_panel_setup", "tca9554".into())));
     let fw = ev.firmware().unwrap();
     assert!(fw.contains("timing: rgb_panel::timing::RGB_480X480"), "{fw}");
-    assert!(fw.contains("PANEL_SETUP: (u8, u8, u8, u8) = (0x20, 1, 2, 3);"));
+    assert!(fw.contains("RgbSetup::Tca9554(0x20, 1, 2, 3)"));
     assert!(fw.contains("($p:ident, screen) => { $p.LCD_CAM }"));
     assert!(fw.contains("($p:ident, screen_d15) => { $p.GPIO1 }"));
     assert!(fw.contains("($p:ident, screen copy) => { $p.DMA_CH2 }"));
     // expander pins written as m5emu's lines from 100 on
-    assert!(board("touch-lcd-4b").firmware().unwrap().contains("PANEL_SETUP: (u8, u8, u8, u8) = (0x20, 0, 2, 1);"));
+    assert!(board("touch-lcd-4b").firmware().unwrap().contains("RgbSetup::Tca9554(0x20, 0, 2, 1)"));
     // set-up pins the stream takes over afterwards: shared on purpose
     let yy = board("yuying-313lcd");
     assert!(yy.cfgs().unwrap().contains(&("board_panel_setup", "gpio".into())));
     assert!(yy.firmware().unwrap().contains("($p:ident, setup_scl) => { $p.GPIO17 }"));
     // a strapped ST7262: no set-up
-    assert!(!board("touch-lcd-4in3c").cfgs().unwrap().iter().any(|(k, _)| *k == "board_panel_setup"));
+    assert!(board("touch-lcd-4in3c").cfgs().unwrap().contains(&("board_panel_setup", "none".into())));
     // the 3-wire lines on two parts, a mirror the table owns, a height the buffers do not divide
     let t = text("lcd-ev-board");
     let split = t.replace("mosi = { from = \"io.p3\"", "mosi = { from = \"gpio4\"");
@@ -772,7 +767,7 @@ fn rgb_and_i80_panels() {
     assert!(box_.cfgs().unwrap().contains(&("board_display", "dcs-i80".into())));
     let fw = box_.firmware().unwrap();
     assert!(fw.contains("($p:ident, screen_wr) => { $p.GPIO42 }"));
-    assert!(fw.contains("SCREEN_HZ: u32 = 20000000;"));
+    assert!(fw.contains("Dcs { hz: 20000000"));
 }
 
 #[test]
@@ -850,4 +845,50 @@ fn the_mono_glasses_take_the_e_paper_profile() {
     assert!(Board::parse(&t).unwrap_err().contains("an e-paper's"));
     let t = text("maza-ai-s3").replace("rotation = 270", "rotation = 45");
     assert!(Board::parse(&t).is_err());
+}
+
+#[test]
+fn every_board_has_one_value_of_each_choice() {
+    // a shared image's enums have the values of all its boards: `none` must be one by name
+    for (id, b) in boards() {
+        let cfgs = b.cfgs().unwrap();
+        for flag in [
+            "board_backlight", "board_pmic", "board_keys", "board_codec", "board_mic", "board_mic_port",
+            "board_amp", "board_mclk", "ui_profile",
+        ] {
+            assert_eq!(cfgs.iter().filter(|(k, _)| *k == flag).count(), 1, "{id}: {flag}");
+        }
+    }
+}
+
+#[test]
+fn an_image_holds_the_boards_of_its_chip_and_ui() {
+    use boarddesc::image::{self, Image};
+    let all = boards();
+    // every board has an image, and its id fits an update package's 16 bytes
+    let mut images: Vec<String> = all.iter().map(|(_, b)| Image::of(b).unwrap()).collect();
+    images.sort();
+    images.dedup();
+    assert_eq!(
+        images,
+        ["esp32-touch-rect", "p4-round", "p4-touch-rect", "s3-compact", "s3-epaper", "s3-oled", "s3-round", "s3-touch-rect"]
+    );
+    assert!(images.iter().all(|i| i.len() <= 16));
+    let compact = Image::parse("s3-compact").unwrap().boards(&all);
+    assert!(compact.iter().any(|b| b.station.id == "sticks3"));
+    assert!(!compact.iter().any(|b| b.station.id == "esp32-s3-box-3"));
+    let both = Image::parse("s3-compact+oled").unwrap().boards(&all);
+    assert!(both.len() > compact.len());
+    for bad in ["s3", "s3-", "c6-compact", "s3-watch", "sticks3"] {
+        assert!(Image::parse(bad).is_err(), "{bad}");
+    }
+    // the flags of all of them, each once
+    let cfgs = image::cfgs(&compact).unwrap();
+    for want in [("board_console", "uart"), ("board_console", "usb-serial-jtag"), ("board_codec", "none"), ("board_codec", "es8311")] {
+        assert_eq!(cfgs.iter().filter(|c| (c.0, c.1.as_str()) == want).count(), 1, "{want:?}");
+    }
+    let fw = image::firmware(&compact).unwrap();
+    assert!(fw.contains(&format!("BOARDS: [Desc; {}]", compact.len())));
+    // pins and peripherals as numbers: an MCLK-less codec on the second I2C bus's board
+    assert!(fw.contains("i2c: I2cWires { port: 0, sda: 38, scl: 39, khz: 400 }, i2caux: I2cWires { port: 1, sda: 45, scl: 0, khz: 400 }"), "{fw}");
 }

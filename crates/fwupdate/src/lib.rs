@@ -16,6 +16,7 @@
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
+pub mod board;
 pub mod channel;
 pub mod crc;
 pub mod health;
@@ -34,6 +35,7 @@ pub mod status;
 pub mod updater;
 pub mod version;
 
+pub use board::{BOARD_AT, BOARD_LEN, board_record, read_board};
 pub use channel::{Channel, RC_RELEASE};
 pub use health::{HealthConfig, HealthMonitor, Level, Verdict};
 pub use install::{FlashOp, NoPacing, Pacer, PageBuf, Step};

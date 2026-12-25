@@ -1,0 +1,90 @@
+//! The panels of a shared image behind one: which it is, is asked once a flush.
+use core::sync::atomic::AtomicU32;
+
+use station::platform::{Display, Rect};
+
+#[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+use super::dcs;
+#[cfg(board_display = "rgb")]
+use super::rgb;
+use super::{I2cBus, desc, desc::board, table::Screen};
+use crate::fb::FrameBuf;
+
+pub enum Panel {
+    #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+    Dcs(dcs::Lcd),
+    #[cfg(board_display = "rgb")]
+    Rgb(rgb::Lcd),
+}
+
+/// Transfers lost (`display_dcs`), copies not finished in time (`display_rgb`).
+pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
+/// Bring-up: transfers to the panel, and the framebuffer bytes among them.
+#[cfg(feature = "bringup")]
+pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "bringup")]
+pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
+#[cfg(all(feature = "bringup", board_display = "rgb"))]
+pub use rgb::LCD_BOUNCE_CYCLES;
+
+/// The board's panel, set up and black. (Not boxed: the SPI driver's DMA descriptors are in its
+/// future, and a box this large would be in PSRAM.)
+pub(super) async fn init(
+    #[allow(unused)] bus: &'static I2cBus,
+    dma: desc::ScreenDma,
+    #[allow(unused)] copy: desc::ScreenCopyDma,
+) -> Panel {
+    match &board().screen {
+        #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+        Screen::Dcs(_) => Panel::Dcs(dcs::init(dma).await),
+        #[cfg(board_display = "rgb")]
+        Screen::Rgb(r) => Panel::Rgb(rgb::start(r, bus, dma, copy).await),
+    }
+}
+
+/// The panel's picture from the panic handler.
+pub fn crash_screen(title: &str, text: &str) {
+    if !desc::chosen() {
+        return;
+    }
+    match &board().screen {
+        #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+        Screen::Dcs(_) => dcs::crash_screen(title, text),
+        #[cfg(board_display = "rgb")]
+        Screen::Rgb(_) => rgb::crash_screen(title, text),
+    }
+}
+
+impl Panel {
+    /// A new framebuffer, allocated by the core that calls.
+    pub fn renew_frame(&mut self) {
+        match self {
+            #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+            Panel::Dcs(p) => p.renew_frame(),
+            #[cfg(board_display = "rgb")]
+            Panel::Rgb(p) => p.renew_frame(),
+        }
+    }
+}
+
+impl Display for Panel {
+    type Frame = FrameBuf;
+
+    fn frame(&mut self) -> &mut FrameBuf {
+        match self {
+            #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+            Panel::Dcs(p) => p.frame(),
+            #[cfg(board_display = "rgb")]
+            Panel::Rgb(p) => p.frame(),
+        }
+    }
+
+    async fn flush(&mut self, dirty: &[Rect]) {
+        match self {
+            #[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+            Panel::Dcs(p) => p.flush(dirty).await,
+            #[cfg(board_display = "rgb")]
+            Panel::Rgb(p) => p.flush(dirty).await,
+        }
+    }
+}

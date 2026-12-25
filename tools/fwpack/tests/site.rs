@@ -336,8 +336,8 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     let firmware = read("firmware/src/platform/update.rs");
     assert!(
         firmware.contains(&format!("pub const RELEASES: &str = \"{REPO}\";"))
-            && firmware.contains("channel.manifest_url(releases, assemble::CAPS.id, &mut url)")
-            && firmware.contains("board: assemble::CAPS.id,"),
+            && firmware.contains("channel.manifest_url(releases, assemble::caps().id, &mut url)")
+            && firmware.contains("board: assemble::caps().id,"),
         "firmware/src/platform/update.rs: the manifest and the packages by the board's id"
     );
     let script = read("firmware/release.sh");

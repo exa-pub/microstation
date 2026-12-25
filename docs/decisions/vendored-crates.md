@@ -37,6 +37,11 @@
   [receive-window.md](receive-window.md)).
 - A zero-copy frame API for our TCP; counters for the `RADIO` log line; bring-up tracing.
 
+## esp-println 0.18.0
+
+On the ESP32-S3 `auto` prints to the port the firmware names at start-up instead of guessing: a
+shared image has boards with the log on USB and on UART0 ([shared-images.md](shared-images.md)).
+
 ## mbedtls-rs 0.4.0
 
 Per-session suite list, key export and `into_stream()` for `tlsrec`, and sessions built from

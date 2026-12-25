@@ -1,7 +1,7 @@
 # firmware/vendor
 
-Published crates the firmware patches: esp-hal, esp-radio, esp-radio-rtos-driver, mbedtls-rs,
-wasmparser, wasmi, wasmi_ir.
+Published crates the firmware patches: esp-hal, esp-radio, esp-radio-rtos-driver, esp-println,
+mbedtls-rs, wasmparser, wasmi, wasmi_ir.
 
 **Not here:** anything not in a `<crate>.patch`: the rest is the published crate file for file.
 

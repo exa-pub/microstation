@@ -25,6 +25,7 @@ TABLE='
 esp-hal.patch     esp-hal     esp-hal-1.2.3       29af83596922b5e0b27aa1498951a6e8e22587b832ca7d1375a8eaaf3f53e5c9  whole
 esp-radio.patch   esp-radio   esp-radio-1.0.0-beta.1  50247f4e91000fc87661e77254126c74acc4535f822ee247f7778807202dc938  whole
 esp-radio-rtos-driver.patch  esp-radio-rtos-driver  esp-radio-rtos-driver-0.4.2  27d3ad9d7ed96260566acd1a69a908ff805cfaa73a936ae445c1252e1ec983be  whole
+esp-println.patch  esp-println  esp-println-0.18.0  ebf772a41bc642b57399632aa06ab55391de35b2b8fcbb1b270d282fbd0fe5ff  whole
 mbedtls-rs.patch  mbedtls-rs  mbedtls-rs-0.4.0    bfbde06c2a4001377fdda0b9ab44b27d69dc01e7dea225c1ba7df7aff0ef0d96  whole
 wasmparser.patch  wasmparser  wasmparser-0.228.0  4abf1132c1fdf747d56bbc1bb52152400c70f336870f968b85e89ea422198ae3  kept
 wasmi.patch       wasmi       wasmi-2.0.5         406e07c65b4c51dfeea29dda06f71ea75e1ae25b94bace2796c49ccfac6e09fe  kept

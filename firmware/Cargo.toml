@@ -290,6 +290,9 @@ board-freenove-3in5 = ["chip-esp32s3-uart", "audiokit/ram-hot"]
 board-t-cameraplus-v11 = ["chip-esp32s3", "audiokit/ram-hot"]
 # Labplus Ledong V2 (ESP32-S3): compact, quad PSRAM, ES8388. Emulator-verified only.
 board-ledong-v2 = ["chip-esp32s3", "audiokit/ram-hot"]
+# ---- shared images: one for all boards of a chip and a UI, named by $STATION_IMAGE
+# (`./build.sh s3-compact`; docs/decisions/shared-images.md)
+image-esp32s3 = ["chip-esp32s3-any", "dep:nb", "audiokit/ram-hot"]
 # ---- chips: the HAL crates' chip, the console's output, and this crate's chip-only code
 # (src/chip/, the linker script in build.rs, the panic handler's watchdog). Selected by a board.
 # ESP32: the log on UART0.
@@ -304,6 +307,8 @@ chip-esp32s3 = ["soc-esp32s3", "esp-println/jtag-serial"]
 # ESP32-S3 with the log on UART0: a board whose `[station] console` is "uart" (its GPIO19 and
 # GPIO20 are not the USB port).
 chip-esp32s3-uart = ["soc-esp32s3", "esp-println/uart"]
+# ESP32-S3, a shared image: the log's port is the board's, chosen at boot.
+chip-esp32s3-any = ["soc-esp32s3", "esp-println/auto"]
 # (the S3's crates, without the log's port: a chip feature above selects it)
 soc-esp32s3 = [
     "esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3", "esp-alloc/esp32s3",
@@ -523,6 +528,8 @@ esp-hal = { path = "vendor/esp-hal" }
 # the radio driver and its glue to the scheduler, for the same reason:
 esp-radio = { path = "vendor/esp-radio" }
 esp-radio-rtos-driver = { path = "vendor/esp-radio-rtos-driver" }
+# the log's port chosen at run time (a shared image):
+esp-println = { path = "vendor/esp-println" }
 # the TLS sessions: a cipher suite list per connection (vendor/README.md)
 mbedtls-rs = { path = "vendor/mbedtls-rs" }
 
