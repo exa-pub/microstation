@@ -62,7 +62,7 @@ def publish():
     os.makedirs(release)
     os.makedirs(latest)
     pkg = os.path.join(release, f"{ID}-{NEW}.gbfw")
-    fwpack("pack", "--image", os.path.join(OUT, f"{NEW}.app.bin"), "--chip", board.SOC, "--board", ID, "--build", NEW, "-o", pkg)
+    fwpack("pack", "--image", os.path.join(OUT, f"{NEW}.app.bin"), "--chip", board.SOC, "--for", ID, "--build", NEW, "-o", pkg)
     manifest = os.path.join(latest, f"manifest-{ID}.json")
     fwpack("manifest", "--base-url", f"http://{HOST}:{PORT}/releases/download/v{NEW}", "-o", manifest, pkg)
     with open(manifest) as f:

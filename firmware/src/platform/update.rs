@@ -19,8 +19,8 @@ pub const FW_VERSION_TEXT: &str = env!("STATION_FW_VERSION");
 pub const FW_VERSION: Version = Version::parse_or_panic(FW_VERSION_TEXT);
 
 /// Where updates come from: the project's GitHub Releases (docs/decisions/firmware-updates.md),
-/// the latest one or the rolling `rc` by channel (`fwupdate::Channel`). Each board's manifest is
-/// the release asset `manifest-<board id>.json`; it names its package by the release's
+/// the latest one or the rolling `rc` by channel (`fwupdate::Channel`). Each image's manifest is
+/// the release asset `manifest-<image>.json`; it names its package by the release's
 /// versioned download URL (firmware/release.sh).
 pub const RELEASES: &str = "https://github.com/exa-pub/microstation/releases";
 
@@ -121,6 +121,7 @@ impl Boot {
             layout: self.layout,
             slot: self.slot,
             report: self.report,
+            image: image(),
             board: assemble::caps().id,
             chip_id: assemble::CHIP_ID,
             version: FW_VERSION,
@@ -128,6 +129,16 @@ impl Boot {
             device_id,
         }
     }
+}
+
+/// The id of this image, by which it finds its updates: the shared image's name, or the board's id.
+#[cfg(shared)]
+fn image() -> &'static str {
+    env!("STATION_IMAGE")
+}
+#[cfg(not(shared))]
+fn image() -> &'static str {
+    assemble::caps().id
 }
 
 fn seconds(text: &str) -> Option<u32> {
@@ -144,10 +155,10 @@ pub fn config() -> station::UpdateConfig {
         url => Some(url),
     };
     if let Some(releases) = releases {
-        // this board's manifest per channel (made once, for the life of the station)
+        // this image's manifest per channel (made once, for the life of the station)
         let manifest = |channel: Channel| -> &'static str {
             let mut url = alloc::string::String::new();
-            let _ = channel.manifest_url(releases, assemble::caps().id, &mut url);
+            let _ = channel.manifest_url(releases, image(), &mut url);
             alloc::boxed::Box::leak(url.into_boxed_str())
         };
         cfg.url = manifest(Channel::Stable);

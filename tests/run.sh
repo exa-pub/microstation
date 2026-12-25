@@ -75,7 +75,7 @@ if [ "$1" = update ]; then
                 STATION_UPDATE_FIRST_S=5 STATION_UPDATE_HEALTH_S=60 STATION_TEST_CRASH_ON_TRIAL="$crash" STATION_DIM=off \
                 OUT="target/firmware-upd-$ver.bin" ./build.sh)
             cp "$ROOT/firmware/target/xtensa-esp32-none-elf/release/station-fw" "$UPD/station-fw-$ver.elf"
-            "$FWPACK" pack --image "$ROOT/firmware/target/firmware-upd-$ver.app.bin" --board core2-v13 \
+            "$FWPACK" pack --image "$ROOT/firmware/target/firmware-upd-$ver.app.bin" --for core2-v13 \
                 --build "update test $ver" -o "$UPD/core2-v13-$ver.gbfw"
             "$FWPACK" verify "$UPD/core2-v13-$ver.gbfw" >/dev/null
             "$FWPACK" manifest -o "$UPD/manifest-$ver.json" "$UPD/core2-v13-$ver.gbfw" >/dev/null

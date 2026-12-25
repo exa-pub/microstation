@@ -75,7 +75,7 @@ fn pack_verify_manifest() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -93,7 +93,7 @@ fn pack_verify_manifest() {
             "pack",
             "--image",
             "app2.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -112,7 +112,7 @@ fn pack_verify_manifest() {
     let pkg = std::fs::read(dir.join("core2-v13-1.4.0.gbfw")).unwrap();
     let header = Header::parse(&pkg).unwrap();
     assert_eq!(header.version, Version::new(1, 4, 0));
-    assert_eq!(header.board.as_str(), "core2-v13");
+    assert_eq!(header.image.as_str(), "core2-v13");
     assert_eq!(header.image_len as usize, image.len());
     assert_eq!(&pkg[128..], &image[..]);
     assert_eq!(header.build_str(), "1.4.0");
@@ -124,7 +124,7 @@ fn pack_verify_manifest() {
 
     let out = ok(&dir, &["verify", "next.gbfw"]);
     for line in [
-        "board: core2-v13",
+        "for: core2-v13",
         "version: 1.5.0",
         "min_from: 1.4.0",
         "build: 1.5.0+gabc123 nightly",
@@ -138,13 +138,13 @@ fn pack_verify_manifest() {
         &[
             "verify",
             "next.gbfw",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
         ],
     );
-    let err = fails(&dir, &["verify", "next.gbfw", "--board", "epaper-1in54-v2"]);
+    let err = fails(&dir, &["verify", "next.gbfw", "--for", "epaper-1in54-v2"]);
     assert!(err.contains("not epaper-1in54-v2"), "{err}");
     let err = fails(&dir, &["verify", "next.gbfw", "--chip", "esp32s3"]);
     assert!(err.contains("the image is for ESP32"), "{err}");
@@ -170,6 +170,7 @@ fn pack_verify_manifest() {
     assert!(text.contains("\"rollout\": 25") && text.contains("fixes \\\"quotes\\\""));
     let pick = |running: Version, origin| {
         let me = Identity {
+            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running,
@@ -207,10 +208,16 @@ fn pack_verify_manifest() {
             "abs.json",
             "--base-url",
             "https://microstation.example/fw/core2-v13/",
+            "--boards",
+            "core2-v11 core2-v13",
             "next.gbfw",
         ],
     );
     let abs = std::fs::read_to_string(dir.join("abs.json")).unwrap();
+    assert!(
+        abs.contains("\"boards\": [\"core2-v11\", \"core2-v13\"]"),
+        "{abs}"
+    );
     assert!(
         abs.contains("\"url\": \"https://microstation.example/fw/core2-v13/next.gbfw\""),
         "{abs}"
@@ -228,7 +235,7 @@ fn refusals() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -249,7 +256,7 @@ fn refusals() {
             "pack",
             "--image",
             "s3.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -264,7 +271,7 @@ fn refusals() {
             "pack",
             "--image",
             "s3.bin",
-            "--board",
+            "--for",
             "epaper-1in54-v2",
             "--chip",
             "esp32s3",
@@ -279,7 +286,7 @@ fn refusals() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "toaster",
             "--version",
             "1.0.0",
@@ -292,7 +299,7 @@ fn refusals() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "toaster",
             "--version",
             "1.0.0",
@@ -321,7 +328,7 @@ fn refusals() {
             "pack",
             "--image",
             "bad.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -336,7 +343,7 @@ fn refusals() {
             "pack",
             "--image",
             "bad.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -362,7 +369,7 @@ fn refusals() {
             "pack",
             "--image",
             "merged.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -380,7 +387,7 @@ fn refusals() {
             "pack",
             "--image",
             "two.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -397,7 +404,7 @@ fn refusals() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -425,14 +432,14 @@ fn refusals() {
     std::fs::write(dir.join("text.gbfw"), b"not a package at all, but long enough to hold a header: 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789").unwrap();
     assert!(fails(&dir, &["verify", "text.gbfw"]).contains("not a firmware package"));
 
-    // manifest: mixed boards, duplicates, unknown versions in options, damaged packages
+    // manifest: mixed images, duplicates, unknown versions in options, damaged packages
     ok(
         &dir,
         &[
             "pack",
             "--image",
             "s3.bin",
-            "--board",
+            "--for",
             "epaper-1in54-v2",
             "--chip",
             "esp32s3",
@@ -443,7 +450,7 @@ fn refusals() {
         ],
     );
     let err = fails(&dir, &["manifest", "-o", "m.json", "good.gbfw", "s3.gbfw"]);
-    assert!(err.contains("one manifest per board"), "{err}");
+    assert!(err.contains("one manifest per image"), "{err}");
     let err = fails(
         &dir,
         &["manifest", "-o", "m.json", "good.gbfw", "good.gbfw"],
@@ -503,7 +510,7 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -516,7 +523,7 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -530,7 +537,7 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -545,7 +552,7 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "pack",
             "--image",
             "app.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -567,7 +574,7 @@ fn the_version_comes_from_the_image_and_must_agree_with_it() {
             "pack",
             "--image",
             "plain.bin",
-            "--board",
+            "--for",
             "core2-v13",
             "--chip",
             "esp32",
@@ -599,7 +606,7 @@ fn a_manifest_that_would_not_fit_the_stations_buffer_is_refused() {
                 "pack",
                 "--image",
                 "app.bin",
-                "--board",
+                "--for",
                 "core2-v13",
                 "--chip",
                 "esp32",

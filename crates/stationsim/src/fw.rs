@@ -37,7 +37,7 @@ pub struct FwWorld {
     pub flash: fwupdate::sim::SimFlash,
     /// Where the slots are (read from the partition table in the chip).
     pub layout: Layout,
-    /// The board id packages must carry.
+    /// The id packages must carry: here the board's (firmware/images.txt has the real images).
     pub board: &'static str,
     /// The chip id images must carry.
     pub chip_id: u16,
@@ -57,7 +57,7 @@ pub fn fw_version(text: &str) -> Option<Version> {
     Version::parse(text).filter(|v| !v.is_none())
 }
 
-/// The board id of a preset (`fwpack pack --board`).
+/// The board id of a preset.
 pub fn board_id(caps: &BoardCaps) -> &'static str {
     caps.id
 }
@@ -208,6 +208,7 @@ impl World {
             layout: fw.layout,
             slot: boot.slot,
             report: boot.report,
+            image: fw.board,
             board: fw.board,
             chip_id: fw.chip_id,
             version: boot.version,

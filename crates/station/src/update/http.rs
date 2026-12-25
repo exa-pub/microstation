@@ -765,6 +765,7 @@ mod tests {
         let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).unwrap();
         let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
         let mut cfg = Config::new(Identity {
+            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running: Version::new(0, 1, 0),
@@ -867,6 +868,7 @@ mod tests {
         let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).unwrap();
         let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
         let cfg = Config::new(Identity {
+            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: CHIP_ESP32,
             running: Version::new(0, 1, 0),

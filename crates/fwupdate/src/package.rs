@@ -11,7 +11,8 @@
 //!   9     3    reserved, 0
 //!  12     4    trailer length T (0 today; at most 65536): T bytes of extension records
 //!              between header and image, skipped by this reader
-//!  16    16    board id, ASCII, NUL padded ("core2-v13")
+//!  16    16    image id, ASCII, NUL padded ("s3-compact"; the board's, "core2-v13", for the
+//!              stations from when each board had its own image)
 //!  32     4    version (major << 24 | minor << 16 | patch)
 //!  36     4    minimum version this package may be installed from (0 = any)
 //!  40     4    image length in bytes
@@ -47,7 +48,7 @@ pub const MAX_TRAILER: u32 = 65536;
 /// File name extension the tools use.
 pub const EXTENSION: &str = "gbfw";
 
-/// Up to 16 ASCII bytes, NUL padded.
+/// A board's or an image's id: up to 16 ASCII bytes, NUL padded.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BoardId(pub [u8; 16]);
 
@@ -101,7 +102,8 @@ fn tag_str(bytes: &[u8]) -> &str {
 /// The parsed package header.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Header {
-    pub board: BoardId,
+    /// Which image this is (a station takes its own only).
+    pub image: BoardId,
     pub version: Version,
     /// The package may only be installed over this version or a newer one (`Version::NONE` =
     /// over anything). For releases that need an intermediate step (a data migration).
@@ -127,7 +129,7 @@ pub enum HeaderError {
     UnsupportedFormat(u16),
     /// A compression method this firmware does not know.
     UnsupportedCompression(u8),
-    /// Impossible lengths or an unusable board id.
+    /// Impossible lengths or an unusable image id.
     Malformed,
 }
 
@@ -180,12 +182,12 @@ impl Header {
         }
         let trailer_len = le32(b, 12);
         let image_len = le32(b, 40);
-        let mut board = [0u8; 16];
-        board.copy_from_slice(&b[16..32]);
-        let board = BoardId(board);
+        let mut image = [0u8; 16];
+        image.copy_from_slice(&b[16..32]);
+        let image = BoardId(image);
         if trailer_len > MAX_TRAILER
             || image_len == 0
-            || BoardId::new(board.as_str()) != Some(board)
+            || BoardId::new(image.as_str()) != Some(image)
         {
             return Err(HeaderError::Malformed);
         }
@@ -194,7 +196,7 @@ impl Header {
         let mut build = [0u8; 32];
         build.copy_from_slice(&b[80..112]);
         Ok(Header {
-            board,
+            image,
             version: Version::from_parts(le32(b, 32), !b[44]),
             min_from: Version::from_parts(le32(b, 36), !b[45]),
             image_len,
@@ -211,7 +213,7 @@ impl Header {
         b[4..6].copy_from_slice(&FORMAT.to_le_bytes());
         b[6..8].copy_from_slice(&(HEADER_LEN as u16).to_le_bytes());
         b[12..16].copy_from_slice(&self.trailer_len.to_le_bytes());
-        b[16..32].copy_from_slice(&self.board.0);
+        b[16..32].copy_from_slice(&self.image.0);
         b[32..36].copy_from_slice(&self.version.numbers().to_le_bytes());
         b[36..40].copy_from_slice(&self.min_from.numbers().to_le_bytes());
         b[40..44].copy_from_slice(&self.image_len.to_le_bytes());
@@ -261,9 +263,9 @@ impl Header {
 pub enum Origin {
     /// The periodic check: only ever moves forward.
     Auto,
-    /// The owner, at the device ("Check now", a local console): any version for this board.
+    /// The owner, at the device ("Check now", a local console): any version of this image.
     Owner,
-    /// A command the bot ran (`fwupdate FILE`): any version for this board, after the
+    /// A command the bot ran (`fwupdate FILE`): any version of this image, after the
     /// on-device confirmation ([`crate::ConfirmInstall`]).
     Bot,
 }
@@ -289,8 +291,8 @@ impl Relation {
 /// Why a well-formed package is not installed on this station.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refusal {
-    /// Built for another board.
-    WrongBoard(BoardId),
+    /// Another image.
+    WrongImage(BoardId),
     /// The image does not fit the application slot (image length, slot length).
     TooLarge(u32, u32),
     /// The automatic path never installs the running version or an older one.
@@ -307,7 +309,7 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::WrongBoard(b) => write!(f, "package is for board \"{b}\", not this one"),
+            Refusal::WrongImage(i) => write!(f, "package is for \"{i}\", not this station"),
             Refusal::TooLarge(len, slot) => {
                 write!(f, "image of {len} bytes does not fit the {slot}-byte slot")
             }
@@ -326,6 +328,9 @@ impl fmt::Display for Refusal {
 /// What a station is, for the purpose of accepting packages.
 #[derive(Clone, Copy, Debug)]
 pub struct Identity {
+    /// The running image: the one it takes packages of.
+    pub image: BoardId,
+    /// Which of the image's boards this is.
     pub board: BoardId,
     /// The chip id in the application image header ([`crate::image::CHIP_ESP32`], ...).
     pub chip_id: u16,
@@ -336,13 +341,13 @@ pub struct Identity {
 impl Header {
     /// The acceptance rule, applied before the first byte is erased.
     ///
-    /// * board must match, the image must fit the slot;
+    /// * the image must match, the image must fit the slot;
     /// * `min_from` must not be above the running version;
     /// * [`Origin::Auto`] only moves forward: the version must be greater than the running
     ///   one. [`Origin::Owner`] and [`Origin::Bot`] may install any version.
     pub fn check(&self, me: &Identity, slot_len: u32, origin: Origin) -> Result<(), Refusal> {
-        if self.board != me.board {
-            return Err(Refusal::WrongBoard(self.board));
+        if self.image != me.image {
+            return Err(Refusal::WrongImage(self.image));
         }
         if self.image_len > slot_len {
             return Err(Refusal::TooLarge(self.image_len, slot_len));
@@ -363,7 +368,7 @@ mod tests {
 
     fn header() -> Header {
         Header {
-            board: BoardId::new("core2-v13").unwrap(),
+            image: BoardId::new("core2-v13").unwrap(),
             version: Version::new(1, 4, 0),
             min_from: Version::new(1, 0, 0),
             image_len: 1000,
@@ -452,6 +457,7 @@ mod tests {
     fn acceptance_rule() {
         let h = header();
         let me = |running| Identity {
+            image: BoardId::new("core2-v13").unwrap(),
             board: BoardId::new("core2-v13").unwrap(),
             chip_id: 0,
             running,
@@ -469,7 +475,7 @@ mod tests {
         // by hand: the same or an older version is fine
         assert_eq!(h.check(&me(v(1, 4, 0)), 4096, Origin::Owner), Ok(()));
         assert_eq!(h.check(&me(v(1, 5, 0)), 4096, Origin::Bot), Ok(()));
-        // but never across the step, another board or a slot that is too small
+        // but never across the step, another image or a slot that is too small
         for origin in [Origin::Auto, Origin::Owner, Origin::Bot] {
             assert_eq!(
                 h.check(&me(v(0, 9, 0)), 4096, origin),
@@ -480,12 +486,12 @@ mod tests {
                 Err(Refusal::TooLarge(1000, 999))
             );
             let other = Identity {
-                board: BoardId::new("epaper-1in54-v2").unwrap(),
+                image: BoardId::new("epaper-1in54-v2").unwrap(),
                 ..me(v(1, 3, 0))
             };
             assert_eq!(
                 h.check(&other, 4096, origin),
-                Err(Refusal::WrongBoard(h.board))
+                Err(Refusal::WrongImage(h.image))
             );
         }
         assert!(BoardId::new("").is_none());

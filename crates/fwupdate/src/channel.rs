@@ -33,15 +33,15 @@ impl Channel {
         }
     }
 
-    /// The manifest of `board` under `releases` (`https://github.com/OWNER/REPO/releases`).
+    /// The manifest of `image` (or of a board with its own) under `releases` (`https://github.com/OWNER/REPO/releases`).
     pub fn manifest_url(
         self,
         releases: &str,
-        board: &str,
+        image: &str,
         out: &mut impl fmt::Write,
     ) -> fmt::Result {
         let releases = releases.strip_suffix('/').unwrap_or(releases);
-        write!(out, "{releases}/{}/manifest-{board}.json", self.path())
+        write!(out, "{releases}/{}/manifest-{image}.json", self.path())
     }
 
     /// For `fwupdate status`.

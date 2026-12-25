@@ -3,14 +3,19 @@
 //! ```json
 //! {
 //!   "format": 1,
-//!   "board": "core2-v13",
+//!   "board": "s3-compact",
 //!   "releases": [
-//!     { "version": "1.4.0", "url": "core2-v13-1.4.0.gbfw", "size": 3145932,
-//!       "sha256": "9f2c...", "min_from": "1.2.0", "rollout": 25, "notes": "..." }
+//!     { "version": "1.4.0", "url": "s3-compact-1.4.0.gbfw", "size": 3145932,
+//!       "sha256": "9f2c...", "boards": ["sticks3", "cores3"], "min_from": "1.2.0",
+//!       "rollout": 25, "notes": "..." }
 //!   ]
 //! }
 //! ```
 //!
+//! * `board`: the image the packages are of (the key is from when each board had its own).
+//! * `boards` (optional): the boards this release is for. A station on another one is not offered
+//!   it. A board that moved to another image finds that image here, packed for this one, in a
+//!   release of its own (docs/decisions/firmware-updates.md).
 //! * `url`: absolute, or relative to the manifest's own URL.
 //! * `size`: length of the package file. `sha256`: of the application image inside (the same
 //!   value as in the package header). The station compares both with the package it gets.
@@ -27,7 +32,7 @@ use core::fmt;
 
 use crate::Version;
 use crate::crc::{crc32, rom_crc32_le};
-use crate::package::{Identity, Origin};
+use crate::package::{BoardId, Identity, Origin};
 
 pub const MANIFEST_FORMAT: u64 = 1;
 /// Longest URL (after resolving against the manifest's).
@@ -40,8 +45,8 @@ pub enum ManifestError {
     Syntax(usize),
     /// `format` is newer than this firmware.
     UnsupportedFormat,
-    /// The manifest is for another board.
-    WrongBoard,
+    /// The manifest is another image's.
+    WrongImage,
     /// A release lacks a field or has an unusable value (index of the release).
     BadRelease(usize),
     /// A URL longer than [`MAX_URL`].
@@ -57,7 +62,7 @@ impl fmt::Display for ManifestError {
             ManifestError::UnsupportedFormat => {
                 f.write_str("update manifest needs a newer firmware")
             }
-            ManifestError::WrongBoard => f.write_str("update manifest is for another board"),
+            ManifestError::WrongImage => f.write_str("update manifest is for another image"),
             ManifestError::BadRelease(i) => {
                 write!(f, "update manifest: release {i} is incomplete")
             }
@@ -194,7 +199,7 @@ pub struct Chooser<'a> {
 
 impl Chooser<'_> {
     fn eligible(&self, r: &Raw) -> bool {
-        if r.min_from > self.me.running {
+        if !r.for_me || r.min_from > self.me.running {
             return false;
         }
         match self.origin {
@@ -231,15 +236,15 @@ pub fn choose(json: &[u8], chooser: &Chooser<'_>) -> Result<Option<Release>, Man
             }
             b"board" => {
                 let (start, end) = p.string()?;
-                if json[start..end] != *chooser.me.board.as_str().as_bytes() {
-                    return Err(ManifestError::WrongBoard);
+                if json[start..end] != *chooser.me.image.as_str().as_bytes() {
+                    return Err(ManifestError::WrongImage);
                 }
             }
             b"releases" => {
                 let mut index = 0;
                 let mut first = true;
                 while p.item(&mut first)? {
-                    let r = release(&mut p, index)?;
+                    let r = release(&mut p, index, &chooser.me.board)?;
                     index += 1;
                     if chooser.eligible(&r) && best.is_none_or(|b| r.version > b.version) {
                         best = Some(r);
@@ -282,6 +287,8 @@ struct Raw {
     sha256: [u8; 32],
     url: (usize, usize),
     rollout: u8,
+    /// It names this station's board, or none.
+    for_me: bool,
 }
 
 fn hex_digit(c: u8) -> Option<u8> {
@@ -293,7 +300,7 @@ fn hex_digit(c: u8) -> Option<u8> {
     }
 }
 
-fn release(p: &mut Scanner<'_>, index: usize) -> Result<Raw, ManifestError> {
+fn release(p: &mut Scanner<'_>, index: usize, me: &BoardId) -> Result<Raw, ManifestError> {
     let bad = ManifestError::BadRelease(index);
     let mut r = Raw {
         version: Version::NONE,
@@ -302,6 +309,7 @@ fn release(p: &mut Scanner<'_>, index: usize) -> Result<Raw, ManifestError> {
         sha256: [0; 32],
         url: (0, 0),
         rollout: 100,
+        for_me: true,
     };
     let mut have_hash = false;
     let mut first = true;
@@ -322,6 +330,13 @@ fn release(p: &mut Scanner<'_>, index: usize) -> Result<Raw, ManifestError> {
             }
             b"url" => r.url = p.string()?,
             b"rollout" => r.rollout = u8::try_from(p.number()?).map_err(|_| bad)?,
+            b"boards" => {
+                r.for_me = false;
+                let mut first = true;
+                while p.item(&mut first)? {
+                    r.for_me |= p.text()? == me.as_str();
+                }
+            }
             _ => p.skip(0)?,
         }
     }
@@ -529,13 +544,13 @@ impl<'a> Scanner<'a> {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::package::BoardId;
     use std::format;
     use std::string::String;
 
     fn me(running: Version) -> Identity {
         Identity {
-            board: BoardId::new("core2-v13").unwrap(),
+            image: BoardId::new("core2-v13").unwrap(),
+            board: BoardId::new("core2-v11").unwrap(),
             chip_id: 0,
             running,
         }
@@ -574,6 +589,23 @@ mod tests {
     }
 
     const V: fn(u8, u8, u16) -> Version = Version::new;
+
+    #[test]
+    fn only_releases_for_this_board() {
+        // this image's next release without the station's board, which moved to another image
+        let m = manifest(&[
+            entry("1.6.0", r#","boards":["core2-v13"]"#),
+            entry("1.5.0", r#", "boards" : [ "core2-v10", "core2-v11" ]"#),
+            entry("1.7.0", r#","boards":[]"#),
+        ]);
+        for origin in [Origin::Auto, Origin::Owner] {
+            assert_eq!(pick(&m, V(1, 0, 0), origin), Some(V(1, 5, 0)));
+        }
+        assert_eq!(pick(&m, V(1, 5, 0), Origin::Auto), None);
+        // (a part of an id is not the id)
+        let m = manifest(&[entry("1.6.0", r#","boards":["core2-v1","core2-v110"]"#)]);
+        assert_eq!(pick(&m, V(1, 0, 0), Origin::Owner), None);
+    }
 
     #[test]
     fn automatic_only_moves_forward() {
@@ -732,7 +764,7 @@ mod tests {
         );
         assert_eq!(
             run(r#"{"format":1,"board":"epaper-1in54-v2","releases":[]}"#),
-            Err(ManifestError::WrongBoard)
+            Err(ManifestError::WrongImage)
         );
         let good = entry("1.1.0", "");
         for (broken, what) in [
