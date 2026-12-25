@@ -439,9 +439,7 @@ impl<F: MultiwriteNorFlash, S: StateStore> Updater<F, S> {
             let n = read_full(&mut resp.body, &mut buf.0)
                 .await
                 .map_err(transfer)?;
-            manifest
-                .feed(&buf.0[..n])
-                .map_err(UpdateError::Manifest)?;
+            manifest.feed(&buf.0[..n]).map_err(UpdateError::Manifest)?;
             if n < PAGE {
                 break;
             }

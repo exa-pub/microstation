@@ -7,9 +7,9 @@ use common::*;
 use fwupdate::otadata::OtaData;
 use fwupdate::sim::{self, SimFlash, SimStore, block_on};
 use fwupdate::{
-    Approved, BoardId, BootReport, ConfirmInstall, FlashOp, Header, HeaderError, InstallRequest, Level,
-    ManifestError, NoPacing, Origin, Pacer, PageBuf, Phase, Refusal, RejectReason, Relation, Slot,
-    Step, UpdateError, Updater, Version, boot_check,
+    Approved, BoardId, BootReport, ConfirmInstall, FlashOp, Header, HeaderError, InstallRequest,
+    Level, ManifestError, NoPacing, Origin, Pacer, PageBuf, Phase, Refusal, RejectReason, Relation,
+    Slot, Step, UpdateError, Updater, Version, boot_check,
 };
 
 /// A station that has booted `first` once, plus an updater on it.
@@ -293,17 +293,33 @@ fn a_package_that_is_not_what_the_manifest_announced() {
 }
 
 /// The manifest and its package: `image` for `boards`, the package saying `holds` (or nothing).
-fn moved(site: &mut Site, image: &str, boards: &str, holds: Option<&str>, version: Version, app: &[u8]) {
+fn moved(
+    site: &mut Site,
+    image: &str,
+    boards: &str,
+    holds: Option<&str>,
+    version: Version,
+    app: &[u8],
+) {
     let trailer = holds.map_or(Vec::new(), sim::boards_trailer);
     let pkg = sim::package_with_trailer(image, version, Version::NONE, app, &trailer);
-    let sha: String = Header::parse(&pkg).unwrap().sha256.iter().map(|b| format!("{b:02x}")).collect();
+    let sha: String = Header::parse(&pkg)
+        .unwrap()
+        .sha256
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let boards = boards.replace(' ', "\",\"");
     let manifest = format!(
         r#"{{"format":1,"releases":[{{"image":"{image}","boards":["{boards}"],"version":"{version}","url":"{image}.gbfw","size":{},"sha256":"{sha}"}}]}}"#,
         pkg.len()
     );
-    site.files.insert(MANIFEST_URL.into(), manifest.into_bytes());
-    site.files.insert(format!("https://microstation.example/fw/core2-v13/{image}.gbfw"), pkg);
+    site.files
+        .insert(MANIFEST_URL.into(), manifest.into_bytes());
+    site.files.insert(
+        format!("https://microstation.example/fw/core2-v13/{image}.gbfw"),
+        pkg,
+    );
 }
 
 #[test]
@@ -311,12 +327,26 @@ fn a_board_that_moved_to_another_image_finds_it() {
     let mut st = Station::new(v(1, 0, 0));
     let mut site = Site::new();
     let new = st.add_image(v(1, 1, 0), Behaviour::Good);
-    moved(&mut site, "esp32-new", "core2-v11 core2-v13", Some("core2-v11 core2-v13"), v(1, 1, 0), &new);
+    moved(
+        &mut site,
+        "esp32-new",
+        "core2-v11 core2-v13",
+        Some("core2-v11 core2-v13"),
+        v(1, 1, 0),
+        &new,
+    );
     assert_eq!(st.run(&mut site, 4), Outcome::Settled);
     st.assert_settled_on(v(1, 1, 0));
     // and to yet another one: what runs now plays no part
     let newer = st.add_image(v(1, 2, 0), Behaviour::Good);
-    moved(&mut site, "esp32", "core2-v13", Some("core2-v13"), v(1, 2, 0), &newer);
+    moved(
+        &mut site,
+        "esp32",
+        "core2-v13",
+        Some("core2-v13"),
+        v(1, 2, 0),
+        &newer,
+    );
     assert_eq!(st.run(&mut site, 4), Outcome::Settled);
     st.assert_settled_on(v(1, 2, 0));
 }
@@ -327,7 +357,14 @@ fn a_board_the_manifest_does_not_name_is_offered_nothing() {
     let mut site = Site::new();
     let new = st.add_image(v(1, 1, 0), Behaviour::Good);
     // (the station's own image, without its board)
-    moved(&mut site, BOARD, "core2-v10 core2-v11", None, v(1, 1, 0), &new);
+    moved(
+        &mut site,
+        BOARD,
+        "core2-v10 core2-v11",
+        None,
+        v(1, 1, 0),
+        &new,
+    );
     assert_eq!(st.run(&mut site, 1), Outcome::Settled);
     assert_eq!((st.last_error, site.requests.len()), (None, 1));
     st.assert_settled_on(v(1, 0, 0));
@@ -339,16 +376,35 @@ fn an_image_without_the_board_does_not_stay() {
     let mut st = Station::new(v(1, 0, 0));
     let mut site = Site::new();
     let bad = st.add_image(v(1, 1, 0), Behaviour::NoBoard);
-    moved(&mut site, "s3-oled", "core2-v13", Some("bread-s3-oled64"), v(1, 1, 0), &bad);
+    moved(
+        &mut site,
+        "s3-oled",
+        "core2-v13",
+        Some("bread-s3-oled64"),
+        v(1, 1, 0),
+        &bad,
+    );
     assert_eq!(st.run(&mut site, 1), Outcome::Settled);
     let refused = Refusal::WrongBoard(BoardId::new("s3-oled").unwrap());
     assert_eq!(st.last_error, Some(UpdateError::Refused(refused)));
     assert_eq!(st.flash.stats.erases, 0);
     // the package is wrong too: the image gives itself up at its first boot, and is not tried again
-    moved(&mut site, "s3-oled", "core2-v13", Some("core2-v13"), v(1, 1, 0), &bad);
+    moved(
+        &mut site,
+        "s3-oled",
+        "core2-v13",
+        Some("core2-v13"),
+        v(1, 1, 0),
+        &bad,
+    );
     assert_eq!(st.run(&mut site, 3), Outcome::Settled);
     st.assert_settled_on(v(1, 0, 0));
-    let packages = |site: &Site| site.requests.iter().filter(|r| r.0.ends_with(".gbfw")).count();
+    let packages = |site: &Site| {
+        site.requests
+            .iter()
+            .filter(|r| r.0.ends_with(".gbfw"))
+            .count()
+    };
     let (boots, asked) = (st.boots.len(), packages(&site));
     for _ in 0..5 {
         assert_eq!(st.run(&mut site, 1), Outcome::Settled);
@@ -357,7 +413,14 @@ fn an_image_without_the_board_does_not_stay() {
     assert_eq!((st.boots.len(), packages(&site)), (boots + 5, asked));
     // the corrected release
     let good = st.add_image(v(1, 1, 1), Behaviour::Good);
-    moved(&mut site, "core2", "core2-v13", Some("core2-v13"), v(1, 1, 1), &good);
+    moved(
+        &mut site,
+        "core2",
+        "core2-v13",
+        Some("core2-v13"),
+        v(1, 1, 1),
+        &good,
+    );
     assert_eq!(st.run(&mut site, 4), Outcome::Settled);
     st.assert_settled_on(v(1, 1, 1));
 }

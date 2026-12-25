@@ -118,10 +118,7 @@ impl Site {
                 pkg,
             );
         }
-        let manifest = format!(
-            r#"{{"format":1,"releases":[{}]}}"#,
-            entries.join(",")
-        );
+        let manifest = format!(r#"{{"format":1,"releases":[{}]}}"#, entries.join(","));
         self.files
             .insert(MANIFEST_URL.to_string(), manifest.into_bytes());
     }

@@ -24,8 +24,8 @@ newer release still finds its file. The owner's choice: nothing to run beside th
 - **A board on no list is offered nothing.**
 - **One file for all boards** (about 6 kB), so a release cannot disagree with itself. The station
   reads it piece by piece: its length is not bounded by memory.
-- **It can grow, but not change:** stations ignore keys they do not know, and releases for other
-  boards whatever their shape. A higher `format` stops every station in the field: what they could
+- **It can grow, but not change:** stations ignore keys they do not know, releases for other
+  boards whatever their shape, and those for their own beside one they understand. A higher `format` stops every station in the field: what they could
   not read gets another file name beside this one.
 - **What still protects a station** from an image without its board: the manifest's word, the
   package's own list of boards, the chip, size and SHA-256; then the image itself, which looks for

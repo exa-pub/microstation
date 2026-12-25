@@ -21,8 +21,8 @@
 //! * `min_from` (optional): releases that cannot be installed over older versions.
 //! * `rollout` (optional, 0..=100, default 100): share of stations the *automatic* check
 //!   offers this release to, see [`rollout_bucket`].
-//! * Unknown keys are ignored, and a release for other boards may look as it likes, so the file
-//!   can grow. A `format` above 1 is refused by every station in the field: a change they cannot
+//! * Unknown keys are ignored. A release for other boards may look as it likes, and one for this
+//!   board too beside one that the station understands: so the file can grow. A `format` above 1 is refused by every station in the field: a change they cannot
 //!   read needs another file name beside this one.
 //!
 //! The manifest is trusted as far as the HTTPS connection it came over is (see README,
@@ -233,6 +233,9 @@ pub struct Reader<'a> {
     field: Field,
     index: usize,
     entry: Entry,
+    /// A release for the board was understood; else why the first one was not.
+    understood: bool,
+    bad: Option<ManifestError>,
     best: Option<Release>,
 }
 
@@ -263,7 +266,7 @@ struct Entry {
     release: Release,
     for_me: bool,
     have_hash: bool,
-    /// The first unusable value: an error only if the release is for this board.
+    /// The first unusable value.
     bad: Option<ManifestError>,
 }
 
@@ -301,6 +304,8 @@ impl<'a> Reader<'a> {
             field: Field::Other,
             index: 0,
             entry: Entry::new(),
+            understood: false,
+            bad: None,
             best: None,
         }
     }
@@ -328,8 +333,9 @@ impl<'a> Reader<'a> {
 
     /// The file is over. `Ok(None)`: nothing to do.
     pub fn finish(self) -> Result<Option<Release>, ManifestError> {
-        match self.json.state {
-            Expect::End => Ok(self.best),
+        match (self.json.state, self.bad) {
+            (Expect::End, Some(why)) if !self.understood => Err(why),
+            (Expect::End, _) => Ok(self.best),
             _ => Err(ManifestError::Syntax(self.json.at)),
         }
     }
@@ -386,22 +392,24 @@ impl<'a> Reader<'a> {
             // the end of a release
             (LIST, Token::Close) => {
                 let e = &self.entry;
-                if e.for_me {
-                    if let Some(why) = e.bad {
-                        return Err(why);
+                let r = &e.release;
+                let whole = r.image.0[0] != 0
+                    && !r.version.is_none()
+                    && r.size != 0
+                    && e.have_hash
+                    && !r.url.as_str().is_empty();
+                match e.bad {
+                    _ if !e.for_me => {}
+                    None if whole => {
+                        self.understood = true;
+                        let better = self.best.as_ref().is_none_or(|b| r.version > b.version);
+                        if better && self.chooser.eligible(r) {
+                            self.best = Some(*r);
+                        }
                     }
-                    let r = &e.release;
-                    if r.image.0[0] == 0
-                        || r.version.is_none()
-                        || r.size == 0
-                        || !e.have_hash
-                        || r.url.as_str().is_empty()
-                    {
-                        return Err(ManifestError::BadRelease(self.index));
-                    }
-                    let better = self.best.as_ref().is_none_or(|b| r.version > b.version);
-                    if better && self.chooser.eligible(r) {
-                        self.best = Some(*r);
+                    why => {
+                        let why = why.unwrap_or(ManifestError::BadRelease(self.index));
+                        self.bad.get_or_insert(why);
                     }
                 }
                 self.index += 1;
@@ -521,7 +529,9 @@ enum Expect {
 /// What was read; the words are in [`Json::text`].
 #[derive(Clone, Copy, PartialEq)]
 enum Token {
-    Open { object: bool },
+    Open {
+        object: bool,
+    },
     /// (the depth is the outer one's again)
     Close,
     Key,
@@ -562,11 +572,21 @@ impl Json {
     /// One byte: the token it ends, and whether it was used up (else it is to be given again).
     fn byte(&mut self, c: u8) -> Result<(Option<Token>, bool), ManifestError> {
         let wrong = Err(ManifestError::Syntax(self.at));
-        let after = |depth: u8| if depth == 0 { Expect::End } else { Expect::Comma };
+        let after = |depth: u8| {
+            if depth == 0 {
+                Expect::End
+            } else {
+                Expect::Comma
+            }
+        };
         match self.state {
             Expect::Text { key } => match c {
                 b'"' => {
-                    self.state = if key { Expect::Colon } else { after(self.depth) };
+                    self.state = if key {
+                        Expect::Colon
+                    } else {
+                        after(self.depth)
+                    };
                     return Ok((Some(if key { Token::Key } else { Token::Text }), true));
                 }
                 b'\\' => self.state = Expect::Escape { key },
@@ -724,7 +744,8 @@ mod tests {
         // the board's release, whatever its image is called and wherever it is in the file
         let m = manifest(&[
             entry_for(r#""sticks3","core2-v1","core2-v110""#, "1.7.0", ""),
-            entry_for(r#" "core2-v10" , "core2-v11" "#, "1.5.0", "").replace("\"core2\"", "\"esp32-new\""),
+            entry_for(r#" "core2-v10" , "core2-v11" "#, "1.5.0", "")
+                .replace("\"core2\"", "\"esp32-new\""),
             entry_for("", "1.8.0", ""),
         ]);
         let id = me(V(1, 0, 0));
@@ -743,6 +764,18 @@ mod tests {
         let strange = r#"{"boards":["sticks4"],"version":{"major":2},"size":"big","url":7,"parts":[[1],{"a":{"b":[]}}]}"#;
         let m = manifest(&[strange.into(), entry("1.5.0", "")]);
         assert_eq!(pick(&m, V(1, 0, 0), Origin::Auto), Some(V(1, 5, 0)));
+        // and one for this board, beside one it knows; alone it is an error, not "up to date"
+        let strange = strange.replace("sticks4", "core2-v11");
+        let m = manifest(&[strange.clone(), entry("1.5.0", ""), strange.clone()]);
+        assert_eq!(pick(&m, V(1, 0, 0), Origin::Auto), Some(V(1, 5, 0)));
+        assert_eq!(pick(&m, V(1, 5, 0), Origin::Auto), None);
+        assert_eq!(
+            choose(
+                manifest(&[entry_for("", "1.5.0", ""), strange]).as_bytes(),
+                &c_for(&id)
+            ),
+            Err(ManifestError::BadRelease(1))
+        );
     }
 
     #[test]
