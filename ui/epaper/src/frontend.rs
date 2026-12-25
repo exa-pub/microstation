@@ -8,12 +8,11 @@ use uimodel::{Action, AppAreas, AppSurface, Dirty, Event, Frontend, Qr, Route, S
 
 use crate::{Glass, Paper};
 
-impl<G: Glass> Frontend for Paper<G> {
+impl Frontend for Paper {
     fn new(screen: &ScreenDesc) -> Self {
-        debug_assert_eq!((screen.width as i32, screen.height as i32), (G::W, G::H));
         Paper {
             keys: screen.key_names,
-            ..Paper::on_glass()
+            ..Paper::on_glass(Glass::of(screen))
         }
     }
 
@@ -51,15 +50,16 @@ impl<G: Glass> Frontend for Paper<G> {
 
     /// A foreground app between the status bar and the hint bar; the home app in the strip
     /// above Home's rows.
-    fn app_areas(_screen: &ScreenDesc) -> AppAreas {
+    fn app_areas(screen: &ScreenDesc) -> AppAreas {
+        let g = Glass::of(screen);
         AppAreas {
-            window: G::APP_WINDOW,
-            home: Some(G::HOME_STRIP),
+            window: g.content(),
+            home: Some(g.home_strip()),
         }
     }
 
-    fn sonic_qr(url: &str, _screen: &ScreenDesc) -> Option<Qr> {
-        crate::screens::sonic_qr::<G>(url)
+    fn sonic_qr(url: &str, screen: &ScreenDesc) -> Option<Qr> {
+        crate::screens::sonic_qr(Glass::of(screen), url)
     }
 
     /// The sign-in page encodes its own code, for its own box.

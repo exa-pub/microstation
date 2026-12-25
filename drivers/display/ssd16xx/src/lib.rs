@@ -23,7 +23,7 @@ pub mod panel;
 pub mod policy;
 pub mod ssd2683;
 
-pub use convert::{BeBytes, Glass, LeBytes, Mono, Rgb565Frame, Rotation, Window, Words};
+pub use convert::{BeWords, Glass, LeBytes, Mono, Rgb565Frame, Rotation, Window, Words};
 pub use epd::{Spec, SSD1681_200X200};
 pub use panel::{FlushReport, OldRam, Panel, PanelConfig, PanelError, PartialPower};
 pub use policy::{Decision, IdleAction, PolicyConfig, RefreshKind, RefreshPolicy};

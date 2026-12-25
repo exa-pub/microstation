@@ -13,7 +13,7 @@ use uikit::text::Align;
 use uimodel::{BotItem, Listing, LoadFail, Rect, SessionItem, SessionKind};
 
 use crate::kit::{self, Hint, Right, INK, M, PAPER, ROW1, ROW2};
-use crate::{Glass, Paper};
+use crate::Paper;
 
 
 /// Top of Home's first row and the row height.
@@ -21,21 +21,22 @@ const HOME_ROWS_Y: i32 = 64;
 const HOME_ROW_H: i32 = 28;
 
 /// Home: the clock (or a home app's strip) and four rows.
-pub fn home<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
+pub fn home(c: &mut Canvas<'_>, p: &Paper, focus: usize) {
+    let g = p.glass;
     let d = &p.data;
     let st = &d.status;
-    if d.home.app.is_some() || G::BAR {
+    if d.home.app.is_some() || g.bar() {
         // The app draws the strip; the time moves to the status bar (as on a bar, which has
         // no room for the clock).
-        kit::status_bar::<G>(c, d, "", Right::Time);
+        kit::status_bar(g, c, d, "", Right::Time);
         if d.home.app.is_some() {
-            c.fill(Rect::new(0, G::CONTENT.y + G::HOME_STRIP_H, G::W, 1), INK);
+            c.fill(Rect::new(0, g.content().y + g.home_strip_h(), g.w, 1), INK);
         }
     } else {
-        kit::status_bar::<G>(c, d, "", Right::Icons);
+        kit::status_bar(g, c, d, "", Right::Icons);
         if let Some((h, m)) = st.time {
             let s = format!("{h}:{m:02}");
-            kit::line(c, Rect::new(M, G::DY + 21, 120, 40), &s, &CODE, Align::Left);
+            kit::line(c, Rect::new(M, g.dy() + 21, 120, 40), &s, &CODE, Align::Left);
         }
         if let Some((wd, day, month)) = st.date {
             let s = format!(
@@ -46,7 +47,7 @@ pub fn home<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
             // On the clock's baseline.
             kit::line(
                 c,
-                Rect::new(G::W - M - 90, G::DY + 39, 90, 20),
+                Rect::new(g.w - M - 90, g.dy() + 39, 90, 20),
                 &s,
                 &SMALL,
                 Align::Right,
@@ -69,26 +70,26 @@ pub fn home<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize) {
         (Icon::Settings, "Settings", "", true),
     ];
     // (on a bar two by two, under the app's strip or centred)
-    let top = match (G::BAR, d.home.app.is_some()) {
+    let top = match (g.bar(), d.home.app.is_some()) {
         // (the clock and the rows centred on a taller glass)
-        (false, false) => G::DY + HOME_ROWS_Y,
+        (false, false) => g.dy() + HOME_ROWS_Y,
         (false, true) => HOME_ROWS_Y,
-        (true, true) => G::CONTENT.y + G::HOME_STRIP_H + 1,
-        (true, false) => G::CONTENT.y + (G::CONTENT.h - 2 * HOME_ROW_H) / 2,
+        (true, true) => g.content().y + g.home_strip_h() + 1,
+        (true, false) => g.content().y + (g.content().h - 2 * HOME_ROW_H) / 2,
     };
     for (i, (ic, label, value, chevron)) in rows.iter().enumerate() {
-        let r = if G::BAR {
-            let w = (G::W - 4) / 2;
+        let r = if g.bar() {
+            let w = (g.w - 4) / 2;
             let (col, row) = (i as i32 % 2, i as i32 / 2);
             Rect::new(2 + col * w, top + row * HOME_ROW_H, w, HOME_ROW_H)
         } else {
-            Rect::new(2, top + i as i32 * HOME_ROW_H, G::W - 4, HOME_ROW_H)
+            Rect::new(2, top + i as i32 * HOME_ROW_H, g.w - 4, HOME_ROW_H)
         };
         // (a bar's half-width rows have no room for the chevrons)
-        kit::row1(c, r, Some(*ic), label, value, *chevron && !G::BAR, i == focus);
+        kit::row1(c, r, Some(*ic), label, value, *chevron && !g.bar(), i == focus);
     }
     let sel = if focus == 0 { "Call" } else { "Open" };
-    kit::hint_bar::<G>(c, d, Hint::Hold("Talk"), Hint::Double(sel));
+    kit::hint_bar(g, c, d, Hint::Hold("Talk"), Hint::Double(sel));
 }
 
 /// The rows of Chats and Messages: (bot, the thread's session or `None` for the bot's row,
@@ -127,27 +128,28 @@ impl Entry<'_> {
 }
 
 /// Chats (`reading == false`: select calls) or Messages (select opens the chat).
-pub fn chats<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize, reading: bool) {
+pub fn chats(c: &mut Canvas<'_>, p: &Paper, focus: usize, reading: bool) {
+    let g = p.glass;
     let d = &p.data;
     let title = if reading { "Messages" } else { "Chats" };
     let bots = match &d.bots {
         Some(Listing::Items(b)) => b,
         Some(Listing::Failed(why)) => {
-            kit::status_bar::<G>(c, d, title, Right::Time);
+            kit::status_bar(g, c, d, title, Right::Time);
             let t = match why {
                 LoadFail::Offline => "No connection.",
                 LoadFail::Timeout => "The server did not answer.",
                 LoadFail::Unauthorized => "Sign in again in Settings.",
                 LoadFail::Server => "The server had a problem.",
             };
-            kit::dialog::<G>(c, "Could not load the chats", t, &SMALL, &["Retry"], 0);
-            kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double("Retry"));
+            kit::dialog(g, c, "Could not load the chats", t, &SMALL, &["Retry"], 0);
+            kit::hint_bar(g, c, d, Hint::Double("Back"), Hint::Double("Retry"));
             return;
         }
         _ => {
-            kit::status_bar::<G>(c, d, title, Right::Time);
-            kit::state::<G>(c, G::CONTENT, Some(Icon::Sync), "Loading…", "");
-            kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::None);
+            kit::status_bar(g, c, d, title, Right::Time);
+            kit::state(g, c, g.content(), Some(Icon::Sync), "Loading…", "");
+            kit::hint_bar(g, c, d, Hint::Double("Back"), Hint::None);
             return;
         }
     };
@@ -160,7 +162,7 @@ pub fn chats<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize, reading: 
         }
     }
     // Pages of whole rows; the focus decides the page.
-    let room = G::CONTENT.h - 2;
+    let room = g.content().h - 2;
     let mut pages: Vec<usize> = Vec::from([0]);
     let mut used = 0;
     for (i, e) in entries.iter().enumerate() {
@@ -172,10 +174,10 @@ pub fn chats<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize, reading: 
     }
     let page = pages.iter().rposition(|&s| s <= focus).unwrap_or(0);
     let end = pages.get(page + 1).copied().unwrap_or(entries.len());
-    kit::status_bar::<G>(c, d, title, Right::Page(page, pages.len()));
-    let mut y = G::CONTENT.y + 1;
+    kit::status_bar(g, c, d, title, Right::Page(page, pages.len()));
+    let mut y = g.content().y + 1;
     for (i, e) in entries.iter().enumerate().take(end).skip(pages[page]) {
-        let r = Rect::new(2, y, G::W - 4, e.h());
+        let r = Rect::new(2, y, g.w - 4, e.h());
         let focused = i == focus;
         match e {
             Entry::Bot(b) => bot_row(c, p, r, b, focused, reading),
@@ -184,7 +186,7 @@ pub fn chats<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, focus: usize, reading: 
         y += e.h();
     }
     let sel = if reading { "Open" } else { "Call" };
-    kit::hint_bar::<G>(c, d, Hint::Double("Back"), Hint::Double(sel));
+    kit::hint_bar(g, c, d, Hint::Double("Back"), Hint::Double(sel));
 }
 
 /// The right end of a focused row: what select does there.
@@ -221,7 +223,7 @@ fn dot(c: &mut Canvas<'_>, right: i32, cy: i32) -> i32 {
 }
 
 /// A bot: avatar (or "…" while it works), name, last message.
-fn bot_row<G: Glass>(c: &mut Canvas<'_>, p: &Paper<G>, r: Rect, b: &BotItem, focused: bool, reading: bool) {
+fn bot_row(c: &mut Canvas<'_>, p: &Paper, r: Rect, b: &BotItem, focused: bool, reading: bool) {
     if focused {
         kit::focus(c, r);
     }

@@ -549,6 +549,13 @@ opt-level = 3
 [profile.release.package.esp-hal]
 opt-level = 3
 
+# (RGB565 to one bit, a whole screen at a time beside the audio: docs/decisions/ui-frames.md)
+[profile.release.package.ssd16xx]
+opt-level = 3
+
+[profile.release.package.st7305]
+opt-level = 3
+
 # the DSP of the acoustic receiver and the renderer are the hot paths
 [profile.release.package.sonic]
 opt-level = 3

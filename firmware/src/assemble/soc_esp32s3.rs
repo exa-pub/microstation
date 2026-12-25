@@ -23,6 +23,7 @@ pub fn image_page() -> u32 {
 #[cfg(shared)]
 pub enum ConsoleRx {
     Usb(esp_hal::usb::usb_serial_jtag::UsbSerialJtagRx<'static, esp_hal::Async>),
+    #[cfg(board_console = "uart")]
     Uart(esp_hal::uart::UartRx<'static, esp_hal::Async>),
 }
 #[cfg(shared)]
@@ -35,6 +36,7 @@ impl embedded_io_async::Read for ConsoleRx {
         use embedded_io_async::Error;
         match self {
             ConsoleRx::Usb(rx) => rx.read(buf).await.map_err(|e| e.kind()),
+            #[cfg(board_console = "uart")]
             ConsoleRx::Uart(rx) => {
                 embedded_io_async::Read::read(rx, buf).await.map_err(|e| e.kind())
             }

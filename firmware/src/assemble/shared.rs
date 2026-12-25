@@ -14,7 +14,7 @@ use esp_hal::{
 };
 
 use super::{
-    desc::BOARDS,
+    desc::{BOARDS, WITHOUT_ID},
     lines::{Remote, Switch},
     table::{Desc, LineAt, NO_PIN, ScreenWires},
 };
@@ -58,14 +58,18 @@ pub fn choose(flash: &mut impl ReadNorFlash) -> Result<(), Unknown> {
     let id = match flash.read(fwupdate::BOARD_AT, &mut record) {
         Ok(()) => fwupdate::read_board(&record),
         Err(_) => None,
-    }
-    .ok_or(Unknown::NoId)?;
-    let b = BOARDS
-        .iter()
-        .find(|b| b.caps.id == id.as_str())
-        .ok_or(Unknown::NotHere(id))?;
+    };
+    let b = match (&id, WITHOUT_ID) {
+        (Some(id), _) => BOARDS
+            .iter()
+            .find(|b| b.caps.id == id.as_str())
+            .ok_or(Unknown::NotHere(*id))?,
+        // (released before there were ids: the one board of the image with this flash)
+        (None, Some((i, bytes))) if flash.capacity() == bytes => &BOARDS[i],
+        _ => return Err(Unknown::NoId),
+    };
     if !fits(b) {
-        return Err(Unknown::WrongChip(id));
+        return Err(id.map_or(Unknown::NoId, Unknown::WrongChip));
     }
     BOARD.store(b as *const Desc as *mut Desc, Ordering::Relaxed);
     Ok(())
@@ -160,7 +164,9 @@ pub fn adc_pad(n: u8) -> Option<AdcRead> {
 // DMA channels by role, the same on every board.
 pub type AudioPeriph = AnyI2s<'static>;
 pub type AudioDma = esp_hal::peripherals::DMA_CH0<'static>;
+#[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicPeriph = AnyI2s<'static>;
+#[allow(dead_code)] // (a microphone on a port of its own)
 pub type MicDma = esp_hal::peripherals::DMA_CH1<'static>;
 pub type ScreenDma = esp_hal::peripherals::DMA_CH2<'static>;
 #[allow(dead_code)]
@@ -238,6 +244,8 @@ pub type AudioSupplyLine = AnyLine;
 pub type VibrationLine = AnyLine;
 pub type LedLine = AnyLine;
 pub type LatchLine = AnyLine;
+#[allow(dead_code)] // (an e-paper's)
+pub type ScreenSupplyLine = AnyLine;
 
 /// The SoC's power lines, each at its first level.
 macro_rules! power_lines {

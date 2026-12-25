@@ -33,6 +33,6 @@
 - On a P4 chip painting PSRAM through the caches and writing them back takes longer than in
   m5emu; the rest of the 128 ms is for that. A board's `mic:` log line says how long the engine
   waited.
-- One-bit panels (e-paper, the RLCD) are measured, not held to the limit: their flush turns the
-  whole picture to bits in one step, up to 0.6 s on the ePaper-3.97. A call loses sound there.
+- A one-bit panel's flush turns the whole picture to bits, a glass row at a time without a call
+  a pixel; pure black and white, nearly all of it, skip the luminance.
 - A larger S3 screen, or a P4 board beyond the limit, needs the bands.

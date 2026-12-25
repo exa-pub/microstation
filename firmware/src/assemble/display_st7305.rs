@@ -7,42 +7,59 @@
 //! with the first picture.
 use core::sync::atomic::Ordering::Relaxed;
 
-use embassy_time::{Delay, Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use esp_hal::{
-    Async, Blocking,
-    gpio::{Level, Output, OutputConfig},
+    Blocking,
+    gpio::{AnyPin, Level, Output, OutputConfig},
     spi::master::{Config as SpiConfig, Spi},
     time::Rate,
 };
 use station::platform::{Display, Rect};
 
-use super::{FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W, desc};
+use super::{
+    FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL,
+    desc::{self, board},
+    h,
+    panel_bus::{PanelBus, PanelDelay},
+    table::{self, Screen},
+    w,
+};
 use crate::fb::FrameBuf;
 
+#[cfg(not(shared))]
 pub type Panel = Rlcd;
 
 /// (the Core2's count of SPI transfers whose completion was lost; none here)
+#[cfg(not(shared))]
 pub static LCD_LOST: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 /// (the panel transfer counters; this panel has none)
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_XFERS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_FB_BYTES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
-/// Bytes of the 1-bit picture.
-const BITS: usize = W.div_ceil(8) * H;
+/// The board's LCD.
+#[inline(always)]
+fn rlcd() -> &'static table::Rlcd {
+    match &board().screen {
+        Screen::Rlcd(r) => r,
+        #[cfg(shared)]
+        #[allow(unreachable_patterns)] // (an image of these only)
+        _ => panic!("no reflective LCD"),
+    }
+}
 
 /// The crash picture's buffer, set aside at start-up (the panic handler does not allocate).
 static CRASH_BITS: core::sync::atomic::AtomicPtr<u8> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
-type Driver = st7305::St7305<Spi<'static, Async>, Output<'static>, Output<'static>>;
+type Driver = st7305::St7305<PanelBus, Output<'static>, Output<'static>>;
 
 pub struct Rlcd {
     lcd: Driver,
     fb: FrameBuf,
-    /// The 1-bit picture, rows of `W / 8` bytes, 1 = white.
-    bits: alloc::boxed::Box<[u8; BITS]>,
+    /// The 1-bit picture, rows of `w() / 8` bytes, 1 = white.
+    bits: alloc::boxed::Box<[u8]>,
     /// The display is on (after the first picture).
     on: bool,
 }
@@ -59,7 +76,7 @@ async fn reset(rst: &mut Output<'static>) {
 
 /// The controller reset and set up, the display still off.
 pub(super) async fn init(
-    spi: desc::ScreenPeriph,
+    spi: impl esp_hal::spi::master::Instance + 'static,
     sck: impl esp_hal::gpio::OutputPin + 'static,
     mosi: impl esp_hal::gpio::OutputPin + 'static,
     cs: impl esp_hal::gpio::OutputPin + 'static,
@@ -69,7 +86,7 @@ pub(super) async fn init(
     let spi = Spi::new(
         spi,
         SpiConfig::default()
-            .with_frequency(Rate::from_hz(desc::SCREEN_HZ))
+            .with_frequency(Rate::from_hz(rlcd().hz))
             .with_mode(esp_hal::spi::Mode::_0),
     )
     .unwrap()
@@ -81,32 +98,23 @@ pub(super) async fn init(
     reset(&mut rst).await;
     // (the reset line stays high for good)
     core::mem::forget(rst);
-    let mut lcd = st7305::St7305::new(
-        spi,
+    let mut lcd = Driver::new(
+        PanelBus::Run(spi),
         Output::new(cs, Level::High, out),
         Output::new(dc, Level::High, out),
-        &desc::RLCD,
+        &rlcd().panel,
     );
-    if let Err(e) = lcd.init(&desc::RLCD_SETUP, &mut Delay).await {
+    if let Err(e) = lcd.init(rlcd().setup, &mut PanelDelay::Run).await {
         log::warn!("rlcd: set-up: {e:?}");
     }
-    CRASH_BITS.store(alloc::vec![0u8; BITS].leak().as_mut_ptr(), Relaxed);
+    let len = rlcd().panel.framebuffer_len();
+    CRASH_BITS.store(alloc::vec![0u8; len].leak().as_mut_ptr(), Relaxed);
     Rlcd {
         lcd,
-        fb: FrameBuf::new(W, H),
-        bits: alloc::boxed::Box::new([0xFF; BITS]),
+        fb: FrameBuf::new(w(), h()),
+        bits: alloc::vec![0xFF; len].into_boxed_slice(),
         on: false,
     }
-}
-
-/// An RGB565 pixel is white: light, by its luminance.
-fn white(p: u16) -> bool {
-    let (r, g, b) = (
-        (p >> 11) as u32 * 8,
-        ((p >> 5) & 0x3F) as u32 * 4,
-        (p & 0x1F) as u32 * 8,
-    );
-    (77 * r + 150 * g + 29 * b) >> 8 >= 128
 }
 
 impl Rlcd {
@@ -126,21 +134,18 @@ impl Display for Rlcd {
             return;
         };
         let t0 = Instant::now();
-        let stride = W.div_ceil(8);
-        let (x0, x1) = (b.x.max(0) as usize, (b.right() as usize).min(W));
-        let (y0, y1) = (b.y.max(0) as usize, (b.bottom() as usize).min(H));
+        let stride = rlcd().panel.stride();
+        let (x0, x1) = (b.x.max(0) as usize, (b.right() as usize).min(w()));
+        let (y0, y1) = (b.y.max(0) as usize, (b.bottom() as usize).min(h()));
         if x0 >= x1 || y0 >= y1 {
             return;
         }
         for y in y0..y1 {
-            for x in x0..x1 {
-                let (i, m) = (y * stride + x / 8, 0x80u8 >> (x % 8));
-                if white(self.fb.pixel(x, y)) {
-                    self.bits[i] |= m;
-                } else {
-                    self.bits[i] &= !m;
-                }
-            }
+            st7305::pack_row(
+                &self.fb.pixels()[y * w() + x0..][..x1 - x0],
+                &mut self.bits[y * stride..][..stride],
+                x0,
+            );
         }
         let r = self
             .lcd
@@ -163,7 +168,7 @@ impl Display for Rlcd {
         FLUSH_COUNT.fetch_add(1, Relaxed);
         FLUSH_US_TOTAL.fetch_add(us, Relaxed);
         FLUSH_US_MAX.fetch_max(us, Relaxed);
-        if x1 - x0 == W && y1 - y0 == H {
+        if x1 - x0 == w() && y1 - y0 == h() {
             FLUSH_US_FULL.store(us, Relaxed);
         }
     }
@@ -177,7 +182,7 @@ struct Bits<'a>(&'a mut [u8]);
 
 impl embedded_graphics_core::geometry::OriginDimensions for Bits<'_> {
     fn size(&self) -> embedded_graphics_core::geometry::Size {
-        embedded_graphics_core::geometry::Size::new(W as u32, H as u32)
+        embedded_graphics_core::geometry::Size::new(w() as u32, h() as u32)
     }
 }
 
@@ -189,16 +194,16 @@ impl embedded_graphics_core::draw_target::DrawTarget for Bits<'_> {
         I: IntoIterator<Item = embedded_graphics_core::Pixel<Self::Color>>,
     {
         use embedded_graphics_core::pixelcolor::raw::{RawData, RawU16};
-        let stride = W.div_ceil(8);
+        let stride = rlcd().panel.stride();
         for embedded_graphics_core::Pixel(p, c) in pixels {
-            if p.x < 0 || p.y < 0 || p.x as usize >= W || p.y as usize >= H {
+            if p.x < 0 || p.y < 0 || p.x as usize >= w() || p.y as usize >= h() {
                 continue;
             }
             let (i, m) = (
                 p.y as usize * stride + p.x as usize / 8,
                 0x80u8 >> (p.x % 8),
             );
-            if white(RawU16::from(c).into_inner()) {
+            if st7305::white(RawU16::from(c).into_inner()) {
                 self.0[i] |= m;
             } else {
                 self.0[i] &= !m;
@@ -216,31 +221,55 @@ pub fn crash_screen(title: &str, text: &str) {
         return;
     }
     // SAFETY: the buffer was leaked at start-up for this and is handed out once.
-    let buf = unsafe { core::slice::from_raw_parts_mut(ptr, BITS) };
+    let buf = unsafe { core::slice::from_raw_parts_mut(ptr, rlcd().panel.framebuffer_len()) };
     buf.fill(0xFF);
-    let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
-    let Ok(spi) = Spi::<Blocking>::new(
-        desc::periph!(p, screen),
-        SpiConfig::default().with_frequency(Rate::from_hz(desc::SCREEN_HZ)),
-    ) else {
+    #[cfg(not(shared))]
+    let (spi, pins) = {
+        let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
+        let pins: [AnyPin<'static>; 4] = [
+            desc::pin!(p, screen_sclk).into(),
+            desc::pin!(p, screen_mosi).into(),
+            desc::pin!(p, screen_cs).into(),
+            desc::pin!(p, screen_dc).into(),
+        ];
+        (desc::periph!(p, screen), pins)
+    };
+    #[cfg(shared)]
+    let (spi, pins) = {
+        let Some((port, [sck, mosi, cs, dc, _])) = wires() else {
+            return;
+        };
+        (desc::spi(port), [sck, mosi, cs, dc])
+    };
+    let [sck, mosi, cs, dc] = pins;
+    let config = SpiConfig::default().with_frequency(Rate::from_hz(rlcd().hz));
+    let Ok(spi) = Spi::<Blocking>::new(spi, config) else {
         return;
     };
-    let spi = spi
-        .with_sck(desc::pin!(p, screen_sclk))
-        .with_mosi(desc::pin!(p, screen_mosi));
+    let spi = spi.with_sck(sck).with_mosi(mosi);
     let out = OutputConfig::default();
-    let mut lcd = st7305::St7305::new(
-        halbus::BlockingSpiBus(spi),
-        Output::new(desc::pin!(p, screen_cs), Level::High, out),
-        Output::new(desc::pin!(p, screen_dc), Level::High, out),
-        &desc::RLCD,
+    let mut lcd = Driver::new(
+        PanelBus::Crash(spi),
+        Output::new(cs, Level::High, out),
+        Output::new(dc, Level::High, out),
+        &rlcd().panel,
     );
     let mut bits = Bits(buf);
     crate::fb::draw_crash_text(&mut bits, title, text);
     let _ = halbus::block_on(async {
-        lcd.init(&desc::RLCD_SETUP, &mut halbus::BlockingDelay(esp_hal::delay::Delay::new()))
+        lcd.init(rlcd().setup, &mut PanelDelay::Crash)
             .await?;
-        lcd.flush(bits.0, 0, 0, W as u16, H as u16).await?;
+        lcd.flush(bits.0, 0, 0, w() as u16, h() as u16).await?;
         lcd.display_on().await
     });
+}
+
+/// Where the board has the panel: the SPI port; SCLK, MOSI, CS, D/C, reset.
+#[cfg(shared)]
+pub(super) fn wires() -> Option<(u8, [AnyPin<'static>; 5])> {
+    match *desc::screen_wires() {
+        table::ScreenWires::Rlcd { port, pins } => Some((port, pins.map(desc::pin))),
+        #[allow(unreachable_patterns)] // (an image of these only)
+        _ => None,
+    }
 }

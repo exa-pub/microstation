@@ -106,6 +106,16 @@ pub fn firmware(boards: &[&Board]) -> Result<String, String> {
     pads.dedup();
     let arms: String = pads.iter().map(|n| format!("$with!({n}, GPIO{n}); ")).collect();
     let _ = writeln!(o, "/// `$with!(n, GPIOn)` for every ADC pad a board uses.\n#[allow(unused_macros)]\nmacro_rules! adc_pads {{\n    ($with:ident) => {{ {arms}}};\n}}\n#[allow(unused_imports)]\npub(crate) use adc_pads;");
+    // the board of a flash without an id; the flash's size says that it is not another one
+    let old = boards.iter().position(|b| b.station.without_id);
+    if let Some(i) = old {
+        let same = |b: &&&Board| b.chip.flash_mb == boards[i].chip.flash_mb || b.station.without_id;
+        if let Some(b) = boards.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, b)| b).find(same) {
+            return Err(format!("{}: a flash without an id is {}'s, which must be the only board with its flash size", b.station.id, boards[i].station.id));
+        }
+    }
+    let old = old.map(|i| (i, boards[i].chip.flash_mb << 20));
+    let _ = writeln!(o, "/// The board a flash without an id belongs to (its place in `BOARDS`), if it has this many bytes.\npub const WITHOUT_ID: Option<(usize, usize)> = {old:?};");
     let _ = writeln!(o, "\n/// The image's boards.\npub static BOARDS: [Desc; {}] = [", boards.len());
     for b in boards {
         let _ = writeln!(o, "{},", b.desc(true)?);

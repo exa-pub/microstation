@@ -6,6 +6,8 @@ on the Core2): an S3 with 8, 16 and 32 MB, a P4.
 
     STATION_BOARD=cores3 python3 tests/update_board.py              # build, then run
     STATION_BOARD=cores3 python3 tests/update_board.py --no-build
+    STATION_BOARD=epaper-1in54-v2 python3 tests/update_board.py --to s3-epaper
+                                    # the newer release is the board's shared image, and the flash has no id
 
 The server is laid out as GitHub's releases, redirects included, and also has another board's
 manifest with a newer version. WiFi comes from the console (`console-join`). Needs m5emu ($M5EMU,
@@ -25,6 +27,8 @@ from m5emu_harness import Emu  # noqa: E402
 
 ID = board.ID
 OLD, NEW = "1.4.0", "1.5.0"
+# what the newer release was built as: the board's own image or a shared one
+TO = sys.argv[sys.argv.index("--to") + 1] if "--to" in sys.argv else ID
 HOST = os.environ.get("STATION_TEST_HOST", "172.17.0.1")
 PORT = int(os.environ.get("UPDATE_PORT", "18521"))
 OUT = os.path.join(ROOT, ".target", "update-board", ID)
@@ -44,8 +48,8 @@ def build():
                STATION_DIM="off")
     env.setdefault("CARGO_TARGET_DIR", os.path.join(ROOT, ".target", "boards", f"fw-{board.SOC}"))
     os.makedirs(OUT, exist_ok=True)
-    for v in (NEW, OLD):
-        subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), ID, "--features", "console-join"],
+    for v, image in ((NEW, TO), (OLD, ID)):
+        subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), image, "--features", "console-join"],
                        env=dict(env, STATION_FW_VERSION=v, OUT=os.path.join(OUT, f"{v}.bin")), check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["cargo", "build", "-q", "--release", "--locked", "--target-dir", os.path.join(ROOT, ".target", "fwpack")],
                    cwd=os.path.join(ROOT, "tools", "fwpack"), check=True)
@@ -105,6 +109,8 @@ def run():
             wait(rf"update: restarting into {re.escape(NEW)}")
             wait(rf"boot: Loaded app from partition at offset {slot}")
             wait(rf"boot: slot ota_1, firmware {re.escape(NEW)} on trial, boot 1 of 3")
+            # (the network of the settings, not asked for again)
+            wait(r'wifi: connected ssid="M5EMU"')
             wait(rf"fwupdate: firmware {re.escape(NEW)} confirmed")
     finally:
         server.terminate()

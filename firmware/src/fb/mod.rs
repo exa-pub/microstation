@@ -97,6 +97,13 @@ impl FrameBuf {
     pub fn copy_from(&mut self, other: &FrameBuf) {
         self.buf_mut().copy_from_slice(other.buf());
     }
+    /// The pixels, row by row, each as it lies here (`wire`'s bytes).
+    #[inline]
+    #[allow(dead_code)] // (the one-bit panels' conversion)
+    pub fn pixels(&self) -> &[u16] {
+        // SAFETY: as `buf`; a block is aligned for any pixel
+        unsafe { core::slice::from_raw_parts(self.blocks.as_ptr().cast(), self.w * self.h) }
+    }
     /// The bytes of `n` pixels starting at (x, y), in wire order.
     #[inline]
     #[cfg_attr(not(feature = "chip-esp32"), allow(dead_code))] // (Core2 only)
@@ -106,7 +113,7 @@ impl FrameBuf {
     }
     /// Whole rows `y0..y1`, in wire order.
     #[inline]
-    #[cfg_attr(any(board_display = "ssd1306", board_display = "st7305"), allow(dead_code))]
+    #[allow(dead_code)] // (the colour panels)
     pub fn rows(&self, y0: usize, y1: usize) -> &[u8] {
         &self.buf()[y0 * self.w * 2..y1 * self.w * 2]
     }

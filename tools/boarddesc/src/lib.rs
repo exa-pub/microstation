@@ -296,6 +296,8 @@ pub struct Station {
     pub name: String,
     pub mic_rates: Vec<u32>,
     pub speaker_rates: Vec<u32>,
+    /// Stations of this board have no id on the flash: released before the shared images.
+    pub without_id: bool,
     /// The UI profile, where the screen's and the input's class do not say it.
     pub ui: Option<String>,
     pub codec: Option<CodecTuning>,
@@ -510,7 +512,6 @@ pub const CFG_VALUES: &[(&str, &[&str])] = &[
     ("board_soc", &["esp32", "esp32s3", "esp32p4"]),
     ("board_display", &["dcs-spi", "dcs-qspi", "dcs-i80", "rgb", "dsi", "ssd16xx", "ssd2683", "ssd1306", "st7305"]),
     // an e-paper's picture doubled on the glass; its supply on a SoC pin
-    ("board_screen_scale", &["2"]),
     ("board_screen_supply", &["gpio"]),
     // an RGB panel's 3-wire set-up: on SoC pins or on a TCA9554's
     ("board_panel_setup", &["none", "gpio", "tca9554"]),
@@ -1208,9 +1209,6 @@ impl Board {
                 chip
             },
         ));
-        if s.scale == 2 {
-            out.push(("board_screen_scale", "2".into()));
-        }
         if self.screen_supply().is_some() {
             out.push(("board_screen_supply", "gpio".into()));
         }
@@ -1740,24 +1738,8 @@ impl Board {
         let [pw, ph] = s.pixels;
         let _ = writeln!(w, "pub const W: usize = {pw};\npub const H: usize = {ph};");
         let part = &self.part[&s.part];
-        if let Some(ctor) = epd_spec(&part.chip) {
-            let [gw, gh] = s.pixels.map(|v| v * s.scale);
-            let _ = writeln!(w, "/// The e-paper: its glass, the picture's turn on it, the controller's configuration (and the crash screen's: plain 1-bit).\npub const EPD_ROTATION: ssd16xx::Rotation = ssd16xx::Rotation::R{};\npub const EPD_GLASS: ssd16xx::Glass = ssd16xx::Glass::of_logical({gw}, {gh}, EPD_ROTATION);", s.rotation);
-            if ctor == "ssd2683" {
-                let _ = writeln!(w, "pub const EPD_CONFIG: ssd16xx::ssd2683::Config = ssd16xx::ssd2683::Config {{ rotation: EPD_ROTATION, ..ssd16xx::ssd2683::Config::new(EPD_GLASS) }};\npub const EPD_CRASH: ssd16xx::ssd2683::Config = ssd16xx::ssd2683::Config {{ mono: ssd16xx::Mono::UI, ..EPD_CONFIG }};");
-            } else {
-                let _ = writeln!(w, "pub const EPD_SPEC: ssd16xx::Spec = ssd16xx::Spec::{ctor}(EPD_GLASS);\npub const EPD_CONFIG: ssd16xx::PanelConfig = ssd16xx::PanelConfig {{ rotation: EPD_ROTATION, ..ssd16xx::PanelConfig::new(&EPD_SPEC) }};\npub const EPD_CRASH: ssd16xx::PanelConfig = ssd16xx::PanelConfig {{ mono: ssd16xx::Mono::UI, ..EPD_CONFIG }};");
-            }
-            if let Some(LineRef::Pin(b)) = &part.busy {
-                let _ = writeln!(w, "pub const SCREEN_BUSY_PULL_UP: bool = {};", b.pull_up);
-            }
-            if let Some(n) = self.screen_supply() {
-                let _ = writeln!(w, "/// The e-paper's supply: high = on.\npub const SCREEN_SUPPLY_HIGH: bool = {};", self.line[n].active_high());
-            }
-        }
-        if part.chip == "st7305" {
-            let _ = writeln!(w, "/// The reflective LCD: the glass as the board mounts it, its set-up.\npub const RLCD: st7305::Panel = st7305::Panel {{ width: {}, height: {}, col_offset: {}, row_offset: {}, swap_xy: {}, mirror_x: {}, mirror_y: {}, invert: {} }};\npub const RLCD_SETUP: [st7305::Cmd; st7305::SEQUENCE_LEN] = st7305::sequence(&RLCD);",
-                s.pixels[0], s.pixels[1], s.offset[0], s.offset[1], s.swap_xy, s.mirror_x, s.mirror_y, s.invert);
+        if let Some(n) = self.screen_supply() {
+            let _ = writeln!(w, "/// The e-paper's supply: high = on.\npub const SCREEN_SUPPLY_HIGH: bool = {};", self.line[n].active_high());
         }
         let dsi_bus = part.bus.as_ref().is_some_and(|b| self.bus[b].kind == "dsi");
         if dsi_bus {
@@ -1804,9 +1786,6 @@ pub const PANEL_TURNED: bool = {};", s.rotation == 180);
             if let Some(m) = bus.mhz {
                 let _ = writeln!(w, "pub const {up}_HZ: u32 = {};", m * 1_000_000);
             }
-        }
-        if let Some(m) = self.part[&s.part].bus.as_ref().and_then(|b| self.bus[b].mhz) {
-            let _ = writeln!(w, "/// The screen's bus clock.\npub const SCREEN_HZ: u32 = {};", m * 1_000_000);
         }
         if let Some(b) = self.touch_bus() {
             let _ = writeln!(w, "/// The touch chip's own I2C bus.\npub const TOUCHBUS_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));

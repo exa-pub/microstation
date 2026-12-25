@@ -15,6 +15,12 @@
 - **Without a board of its own the image drives no pin:** no id, an unknown one, one of another
   image, or a PSRAM in the chip that is not the board's. It says so on both console ports. As an
   update on trial it goes back to the previous firmware at once.
+- **A board released before there were ids has none** and takes its shared image over the air
+  (`[station] without_id`). The image takes a flash without an id for that board only if the flash
+  chip has its size, which no other board of the image may have: `s3-epaper` starts so on the
+  8 MB of the ePaper-1.54. On the others, all with 16 MB, its pins would drive against a panel's
+  BUSY, an ADC's data or a key. (Its sector may hold what the maker's firmware left there: only a
+  record with its CRC is an id.)
 - **One source for both kinds of image.** Each choice is an enum with the variants the image's
   boards use. In an image of one board that is one variant, so a `match` is no code.
 - **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
@@ -30,7 +36,7 @@
 ## Limits
 
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
-- A shared image has no e-paper, reflective LCD or DSI panel yet, and no ESP32 or P4: their parts
+- A shared image has no DSI panel yet, and no ESP32 or P4: their parts
   still read constants. Releases and the installer use the images of one board.
 
 ## Why
