@@ -14,6 +14,9 @@ usable ones, which are also the boards with release files.
 `m5emu.py` holds the wiring half to m5emu's: `import DEVICE` drafts a descriptor from
 `m5emu --wiring`, `verify ID...` compares one with it (`tests/boards.py` runs it).
 
+`board_id.py ID IMAGE` writes a board's id into a merged shared image
+([shared-images.md](../../docs/decisions/shared-images.md)).
+
 **Not here:** the board runtime that uses the constants (`firmware/src/assemble`).
 
 **Layer:** host tools; a build-dependency of `firmware` and `stationsim`. m5emu is not a

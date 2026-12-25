@@ -8,7 +8,7 @@
 //! The framebuffer is in PSRAM; the stream never reads it. A busy PSRAM bus would starve the
 //! stream and shift the picture, and while the flash is written the cache is off and PSRAM
 //! cannot be read at all. The stream runs from bounce buffers in internal RAM instead,
-//! `BOUNCE_LINES` lines each: its descriptors cover one whole frame segment by segment, the
+//! `bounce_lines` lines each: its descriptors cover one whole frame segment by segment, the
 //! segments taking the buffers in turn, in a ring. The end of each segment raises the stream's
 //! EOF interrupt on the APP core (which owns the framebuffer); its handler starts a second GDMA
 //! channel, memory to memory, copying the lines of the segment `BUFS - 1` further on from the
@@ -22,7 +22,9 @@
 //!
 //! The copy reads PSRAM past the cache: a flush writes the dirty rows back first.
 use core::cell::UnsafeCell;
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::Relaxed};
+#[cfg(any(not(shared), feature = "bringup"))]
+use core::sync::atomic::AtomicU32;
+use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
 
 use esp_hal::{
     dma::{BurstConfig, DmaDescriptor, DmaTxBuffer, InternalBurstConfig, Owner, Preparation},
@@ -30,7 +32,7 @@ use esp_hal::{
     handler,
     interrupt::Priority,
     lcd_cam::{
-        LcdCam,
+        ByteOrder, LcdCam,
         lcd::{
             ClockMode, Phase, Polarity,
             dpi::{Config, Dpi, Format, FrameTiming},
@@ -44,57 +46,136 @@ use station::platform::{Display, Rect};
 
 use crate::fb::FrameBuf;
 
-use super::{FLUSH_COUNT, H, W, desc};
+use super::{
+    FLUSH_COUNT,
+    desc::{self, board},
+    h,
+    table::{Rgb, Screen},
+    w,
+};
 
+#[cfg(not(shared))]
 pub type Panel = Lcd;
 
-/// The panel: controller, set-up prefix and stream (a static: the set-up borrows it).
-static PANEL: rgb_panel::Panel = desc::PANEL;
-const T: rgb_panel::Timing = desc::PANEL.timing;
-const _: () = assert!(
-    T.h_res as usize == W && T.v_res as usize == H,
-    "station.screen.pixels is not the timing's picture"
-);
-/// The set-up, built at compile time.
-static SETUP: [rgb_panel::Cmd; rgb_panel::sequence_len(desc::PANEL.controller, desc::PANEL_TABLE)] =
-    rgb_panel::sequence(desc::PANEL_TABLE, &PANEL);
+/// The panel: controller, set-up table and stream.
+fn rgb() -> &'static Rgb {
+    match &board().screen {
+        Screen::Rgb(r) => r,
+        #[cfg(shared)]
+        #[allow(unreachable_patterns)] // (an image of such panels only)
+        _ => panic!("no RGB panel"),
+    }
+}
+#[cfg(not(shared))]
+const _: () = {
+    let Screen::Rgb(r) = &desc::BOARD.screen;
+    let t = &r.panel.timing;
+    assert!(
+        t.h_res as usize == super::W && t.v_res as usize == super::H,
+        "station.screen.pixels is not the timing's picture"
+    );
+};
 
-/// Lines a segment, its bytes, segments a frame.
-const LINES: usize = desc::BOUNCE_LINES;
-const SEG: usize = W * LINES * 2;
-const SEGS: usize = H / LINES;
 /// The bounce buffers: the handler fills a segment `BUFS - 1` ahead of the one being sent.
 const BUFS: usize = 2;
 /// A stream descriptor's most bytes (12 bits, a multiple of four), and a copy's (a multiple
 /// of the 32-byte blocks GDMA reads PSRAM in).
 const CHUNK: usize = 4092;
 const COPY_CHUNK: usize = 4064;
-const PER_SEG: usize = SEG.div_ceil(CHUNK);
-const NDESC: usize = SEGS * PER_SEG;
-const COPY_PER_SEG: usize = SEG.div_ceil(COPY_CHUNK);
-const _: () = assert!(
-    SEG % 32 == 0 && SEGS >= BUFS,
-    "a segment of whole 32-byte blocks"
-);
-/// Internal RAM the stream takes (the heap gives it up: `soc_esp32s3`).
-pub(super) const STATIC_BYTES: usize =
-    SEG * BUFS + (NDESC + (SEGS + BUFS) * COPY_PER_SEG) * core::mem::size_of::<DmaDescriptor>();
 
-/// Internal RAM the DMA reads and the handler writes (never both at one place at once).
-#[repr(C, align(4))]
-struct Ram<T>(UnsafeCell<T>);
-// SAFETY: written at set-up (before the stream starts) and by the one handler; the DMA reads
-unsafe impl<T> Sync for Ram<T> {}
+/// The stream's buffers and descriptors, in internal RAM from the heap, for good. The DMA reads
+/// them and the handler writes (never both at one place at once).
+struct Stream {
+    /// Bytes of a segment, segments a frame, the descriptors a segment takes: the stream's, a
+    /// copy's.
+    seg: usize,
+    segs: usize,
+    per_seg: usize,
+    copy_per_seg: usize,
+    /// The bounce buffers one after the other.
+    bounce: *mut u8,
+    /// The whole frame as a ring of descriptors over them.
+    ring: *mut DmaDescriptor,
+    /// The copies: from each segment of the framebuffer (made by `renew_frame`), into each
+    /// buffer.
+    from: *mut DmaDescriptor,
+    into: *mut DmaDescriptor,
+}
 
-static BOUNCE: Ram<[[u32; SEG / 4]; BUFS]> = Ram(UnsafeCell::new([[0; SEG / 4]; BUFS]));
-static DESCS: Ram<[DmaDescriptor; NDESC]> = Ram(UnsafeCell::new([DmaDescriptor::EMPTY; NDESC]));
-/// The copies: from each segment of the framebuffer (made by `renew_frame`), into each buffer.
-static FROM: Ram<[[DmaDescriptor; COPY_PER_SEG]; SEGS]> = Ram(UnsafeCell::new(
-    [[DmaDescriptor::EMPTY; COPY_PER_SEG]; SEGS],
-));
-static INTO: Ram<[[DmaDescriptor; COPY_PER_SEG]; BUFS]> = Ram(UnsafeCell::new(
-    [[DmaDescriptor::EMPTY; COPY_PER_SEG]; BUFS],
-));
+struct StreamCell(UnsafeCell<Stream>);
+// SAFETY: written at set-up, before the stream starts; read from then on
+unsafe impl Sync for StreamCell {}
+
+static STREAM: StreamCell = StreamCell(UnsafeCell::new(Stream {
+    seg: 0,
+    segs: 0,
+    per_seg: 0,
+    copy_per_seg: 0,
+    bounce: core::ptr::null_mut(),
+    ring: core::ptr::null_mut(),
+    from: core::ptr::null_mut(),
+    into: core::ptr::null_mut(),
+}));
+
+#[inline(always)]
+fn stream() -> &'static Stream {
+    // SAFETY: as `StreamCell`
+    unsafe { &*STREAM.0.get() }
+}
+
+impl Stream {
+    fn new(lines: usize) -> Self {
+        let seg = w() * lines * 2;
+        let (segs, per_seg, copy_per_seg) =
+            (h() / lines, seg.div_ceil(CHUNK), seg.div_ceil(COPY_CHUNK));
+        // (whole 32-byte blocks: GDMA reads PSRAM in them)
+        assert!(seg % 32 == 0 && segs >= BUFS);
+        let descriptors = |n: usize| crate::mem::internal_slice(n, DmaDescriptor::EMPTY).as_mut_ptr();
+        Self {
+            seg,
+            segs,
+            per_seg,
+            copy_per_seg,
+            bounce: crate::mem::internal_slice(seg * BUFS / 4, 0u32).as_mut_ptr().cast(),
+            ring: descriptors(segs * per_seg),
+            from: descriptors(segs * copy_per_seg),
+            into: descriptors(BUFS * copy_per_seg),
+        }
+    }
+
+    /// Bounce buffer `b`.
+    fn buffer(&self, b: usize) -> *mut u8 {
+        // SAFETY: within the allocation
+        unsafe { self.bounce.add(b * self.seg) }
+    }
+
+    /// One segment's descriptors, the `i`th of `chains`, over the segment at `at`: a chain, EOF
+    /// on its last (`eof`: the copy's source side, which ends the copy).
+    ///
+    /// # Safety
+    /// `chains` is `from` or `into` and has chain `i`, which no copy uses; `at` has `seg` bytes.
+    unsafe fn chain(&self, chains: *mut DmaDescriptor, i: usize, at: *mut u8, eof: bool) {
+        // SAFETY: the caller's
+        let chain = unsafe { chains.add(i * self.copy_per_seg) };
+        for k in 0..self.copy_per_seg {
+            let len = COPY_CHUNK.min(self.seg - k * COPY_CHUNK);
+            // SAFETY: within the chain
+            let d = unsafe { &mut *chain.add(k) };
+            // SAFETY: within the segment
+            d.buffer = unsafe { at.add(k * COPY_CHUNK) };
+            d.set_size(len);
+            d.set_length(if eof { len } else { 0 });
+            d.set_suc_eof(eof && k == self.copy_per_seg - 1);
+            d.set_owner(Owner::Dma);
+            d.next = if k + 1 < self.copy_per_seg {
+                // SAFETY: within the chain
+                unsafe { chain.add(k + 1) }
+            } else {
+                core::ptr::null_mut()
+            };
+        }
+    }
+}
 
 /// The framebuffer (null: none yet, no copies, the buffers stay as they are).
 static FB: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
@@ -113,21 +194,26 @@ const IRQ: Interrupt = match CH {
 };
 
 /// Bring-up: copies started, and their bytes; the handler's CPU cycles.
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "bringup")]
 pub static LCD_BOUNCE_CYCLES: AtomicU32 = AtomicU32::new(0);
 /// Copies not finished when the next one was due (the stream showed old lines).
+#[cfg(not(shared))]
 pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
+#[cfg(shared)]
+use super::display::LCD_LOST;
+#[cfg(all(feature = "bringup", shared))]
+use super::display::{LCD_FB_BYTES, LCD_XFERS};
 /// A copy has been started (the first has no predecessor to check).
 static LCD_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// The whole frame as a ring of descriptors over the bounce buffers.
 struct Ring;
 
-// SAFETY: the descriptors and buffers are statics, valid for ever; nothing else touches them
+// SAFETY: the descriptors and buffers are never freed; nothing else touches them
 // while the stream runs but the handler, which only rewrites buffer contents
 unsafe impl DmaTxBuffer for Ring {
     type View = Ring;
@@ -135,7 +221,7 @@ unsafe impl DmaTxBuffer for Ring {
 
     fn prepare(&mut self) -> Preparation {
         Preparation {
-            start: DESCS.0.get().cast(),
+            start: stream().ring.cast(),
             accesses_psram: false,
             burst_transfer: BurstConfig {
                 internal_memory: InternalBurstConfig::Enabled,
@@ -182,30 +268,31 @@ pub(super) fn pin_lines<'a>(
 #[cfg(board_panel_setup = "tca9554")]
 pub struct ExpLines {
     bus: &'static super::I2cBus,
+    addr: u8,
+    /// The bits of CS, SCL and SDA.
+    bits: (u8, u8, u8),
     out: u8,
 }
 
 #[cfg(board_panel_setup = "tca9554")]
 impl ExpLines {
-    const ADDR: u8 = desc::PANEL_SETUP.0;
-    const BITS: (u8, u8, u8) = (
-        desc::PANEL_SETUP.1,
-        desc::PANEL_SETUP.2,
-        desc::PANEL_SETUP.3,
-    );
-
     /// The three pins made outputs, idle.
-    pub(super) async fn new(bus: &'static super::I2cBus) -> Self {
-        let mask = 1 << Self::BITS.0 | 1 << Self::BITS.1 | 1 << Self::BITS.2;
+    pub(super) async fn new(bus: &'static super::I2cBus, addr: u8, bits: (u8, u8, u8)) -> Self {
+        let mask = 1 << bits.0 | 1 << bits.1 | 1 << bits.2;
         let mut b = bus.lock().await;
         let mut x =
-            tca9554::Tca9554::new(super::Locked(&mut b), Self::ADDR, tca9554::Variant::Tca9554);
-        let out = (x.read(tca9554::reg::OUTPUT).await.unwrap_or(0) & !mask) | 1 << Self::BITS.0;
+            tca9554::Tca9554::new(super::Locked(&mut b), addr, tca9554::Variant::Tca9554);
+        let out = (x.read(tca9554::reg::OUTPUT).await.unwrap_or(0) & !mask) | 1 << bits.0;
         let _ = x.write(tca9554::reg::OUTPUT, out).await;
         let cfg = x.read(tca9554::reg::CONFIG).await.unwrap_or(0xff);
         let _ = x.write(tca9554::reg::CONFIG, cfg & !mask).await;
         drop(b);
-        Self { bus, out }
+        Self {
+            bus,
+            addr,
+            bits,
+            out,
+        }
     }
 }
 
@@ -213,7 +300,7 @@ impl ExpLines {
 impl rgb_panel::Lines for ExpLines {
     type Error = ();
     async fn set(&mut self, cs: bool, scl: bool, sda: bool) -> Result<(), ()> {
-        let (c, k, d) = Self::BITS;
+        let (c, k, d) = self.bits;
         let mut out = self.out & !(1 << c | 1 << k | 1 << d);
         out |= (cs as u8) << c | (scl as u8) << k | (sda as u8) << d;
         if out == self.out {
@@ -221,7 +308,7 @@ impl rgb_panel::Lines for ExpLines {
         }
         self.out = out;
         let mut b = self.bus.lock().await;
-        tca9554::Tca9554::new(super::Locked(&mut b), Self::ADDR, tca9554::Variant::Tca9554)
+        tca9554::Tca9554::new(super::Locked(&mut b), self.addr, tca9554::Variant::Tca9554)
             .write(tca9554::reg::OUTPUT, out)
             .await
             .map_err(|_| ())
@@ -231,15 +318,62 @@ impl rgb_panel::Lines for ExpLines {
 /// The controller's set-up over its 3-wire bus (it must be out of reset and supplied).
 #[allow(dead_code)] // (a strapped ST7262 has none)
 pub(super) async fn setup<L: rgb_panel::Lines>(lines: L) {
+    let r = rgb();
+    let len = rgb_panel::sequence_len(r.panel.controller, r.table);
+    let mut setup = alloc::vec![rgb_panel::Cmd::new(0, &[]); len];
+    rgb_panel::write_sequence(r.table, &r.panel, &mut setup);
     let mut drv = rgb_panel::RgbPanel::new(lines);
-    if drv.init(&SETUP, &mut embassy_time::Delay).await.is_err() {
+    if drv.init(&setup, &mut embassy_time::Delay).await.is_err() {
         log::warn!("lcd: the panel's set-up did not go out");
     }
     log::info!(
         "lcd: {:?} set up, {} commands",
-        PANEL.controller,
-        SETUP.len()
+        r.panel.controller,
+        len
     );
+}
+
+/// The board's panel from its description: the controller's set-up, then the stream.
+#[cfg(shared)]
+pub(super) async fn start(
+    r: &'static Rgb,
+    #[allow(unused)] bus: &'static super::I2cBus,
+    dma: desc::ScreenDma,
+    copy: desc::ScreenCopyDma,
+) -> Lcd {
+    use super::table::{RgbSetup, ScreenWires};
+    let ScreenWires::Rgb {
+        pclk,
+        de,
+        hsync,
+        vsync,
+        data,
+        setup: [cs, scl, sda],
+    } = *desc::screen_wires()
+    else {
+        panic!("no RGB panel")
+    };
+    match r.setup {
+        #[cfg(board_panel_setup = "none")]
+        RgbSetup::None => {}
+        #[cfg(board_panel_setup = "gpio")]
+        RgbSetup::Gpio => setup(pin_lines(desc::pin(cs), desc::pin(scl), desc::pin(sda))).await,
+        #[cfg(board_panel_setup = "tca9554")]
+        RgbSetup::Tca9554(addr, cs, scl, sda) => {
+            setup(ExpLines::new(bus, addr, (cs, scl, sda)).await).await
+        }
+    }
+    let _ = (cs, scl, sda);
+    let pins = Pins {
+        pclk: desc::pin(pclk),
+        de: desc::pin(de),
+        hsync: desc::pin(hsync),
+        vsync: desc::pin(vsync),
+        data: data.map(desc::pin),
+    };
+    // SAFETY: the screen's, taken here only
+    let lcd_cam = unsafe { esp_hal::peripherals::LCD_CAM::steal() };
+    init(lcd_cam, dma, copy, pins)
 }
 
 /// The stream's pins.
@@ -254,40 +388,36 @@ pub(super) struct Pins {
 
 /// Start the stream (black until the APP core takes the framebuffer: [`Lcd::renew_frame`]).
 pub(super) fn init(
-    lcd_cam: desc::ScreenPeriph,
+    lcd_cam: esp_hal::peripherals::LCD_CAM<'static>,
     dma: desc::ScreenDma,
     _copy: desc::ScreenCopyDma,
     pins: Pins,
 ) -> Lcd {
+    let t = rgb().panel.timing;
+    let lines = rgb().bounce_lines as usize;
+    let st = Stream::new(lines);
     // the ring: segment s in buffer s % BUFS, its last descriptor raises EOF
-    // SAFETY: the stream has not started; nothing else holds these
-    let (descs, bufs, into) = unsafe {
-        (
-            &mut *DESCS.0.get(),
-            &mut *BOUNCE.0.get(),
-            &mut *INTO.0.get(),
-        )
-    };
-    let first: *mut DmaDescriptor = descs.as_mut_ptr();
-    for s in 0..SEGS {
-        let buf = bufs[s % BUFS].as_mut_ptr().cast::<u8>();
-        for k in 0..PER_SEG {
-            let i = s * PER_SEG + k;
-            let len = CHUNK.min(SEG - k * CHUNK);
-            let d = &mut descs[i];
-            // SAFETY: within the buffer
-            d.buffer = unsafe { buf.add(k * CHUNK) };
+    let n = st.segs * st.per_seg;
+    for i in 0..n {
+        let (s, k) = (i / st.per_seg, i % st.per_seg);
+        let len = CHUNK.min(st.seg - k * CHUNK);
+        // SAFETY: within the ring and the buffer; the stream has not started
+        unsafe {
+            let d = &mut *st.ring.add(i);
+            d.buffer = st.buffer(s % BUFS).add(k * CHUNK);
             d.set_size(len);
             d.set_length(len);
-            d.set_suc_eof(k == PER_SEG - 1);
+            d.set_suc_eof(k == st.per_seg - 1);
             d.set_owner(Owner::Dma);
-            // SAFETY: within the array
-            d.next = unsafe { first.add((i + 1) % NDESC) };
+            d.next = st.ring.add((i + 1) % n);
         }
     }
-    for (b, chain) in into.iter_mut().enumerate() {
-        chain_over(chain, bufs[b].as_mut_ptr().cast(), false);
+    for b in 0..BUFS {
+        // SAFETY: no copy runs yet
+        unsafe { st.chain(st.into, b, st.buffer(b), false) };
     }
+    // SAFETY: the stream has not started: nobody reads it
+    unsafe { *STREAM.0.get() = st };
     // the copy channel: memory to memory, PSRAM read in 32-byte blocks, no owner checks
     let c = DMA::regs().ch(COPY);
     c.in_conf0().modify(|_, w| {
@@ -313,15 +443,15 @@ pub(super) fn init(
             .modify(|_, w| w.peri_out_sel().bits(COPY_PERI));
     }
     let config = Config::default()
-        .with_frequency(Rate::from_hz(T.pclk_hz))
+        .with_frequency(Rate::from_hz(t.pclk_hz))
         .with_clock_mode(ClockMode {
-            polarity: if T.pclk_idle_high {
+            polarity: if t.pclk_idle_high {
                 Polarity::IdleHigh
             } else {
                 Polarity::IdleLow
             },
             // (esp_lcd's `pclk_active_neg`: data out on the rising edge, taken on the falling)
-            phase: if T.pclk_active_neg {
+            phase: if t.pclk_active_neg {
                 Phase::ShiftHigh
             } else {
                 Phase::ShiftLow
@@ -329,30 +459,37 @@ pub(super) fn init(
         })
         .with_format(Format {
             enable_2byte_mode: true,
+            // (a shared image's framebuffer has a pixel's high byte first, as its other panels
+            // take it: LCD_CAM turns the pair)
+            byte_order: if cfg!(shared) {
+                ByteOrder::Inverted
+            } else {
+                ByteOrder::Native
+            },
             ..Default::default()
         })
         .with_timing(FrameTiming {
-            horizontal_active_width: W,
-            horizontal_total_width: T.h_total() as usize,
-            horizontal_blank_front_porch: T.h_blank_front() as usize,
-            vertical_active_height: H,
-            vertical_total_height: T.v_total() as usize,
-            vertical_blank_front_porch: T.v_blank_front() as usize,
-            hsync_width: T.hsync_pulse as usize,
-            vsync_width: T.vsync_pulse as usize,
+            horizontal_active_width: w(),
+            horizontal_total_width: t.h_total() as usize,
+            horizontal_blank_front_porch: t.h_blank_front() as usize,
+            vertical_active_height: h(),
+            vertical_total_height: t.v_total() as usize,
+            vertical_blank_front_porch: t.v_blank_front() as usize,
+            hsync_width: t.hsync_pulse as usize,
+            vsync_width: t.vsync_pulse as usize,
             hsync_position: 0,
         })
-        .with_hsync_idle_level(if T.hsync_idle_low {
+        .with_hsync_idle_level(if t.hsync_idle_low {
             Level::Low
         } else {
             Level::High
         })
-        .with_vsync_idle_level(if T.vsync_idle_low {
+        .with_vsync_idle_level(if t.vsync_idle_low {
             Level::Low
         } else {
             Level::High
         })
-        .with_de_idle_level(if T.de_idle_high {
+        .with_de_idle_level(if t.de_idle_high {
             Level::High
         } else {
             Level::Low
@@ -411,36 +548,15 @@ pub(super) fn init(
         .modify(|_, w| w.out_eof().set_bit());
     log::info!(
         "lcd: RGB {}x{} at {} kHz, {} Hz, {} bounce buffers of {} lines",
-        W,
-        H,
-        T.pclk_hz / 1000,
-        T.refresh_mhz() / 1000,
+        w(),
+        h(),
+        t.pclk_hz / 1000,
+        t.refresh_mhz() / 1000,
         BUFS,
-        LINES
+        lines
     );
     Lcd {
-        fb: FrameBuf::new(W, H),
-    }
-}
-
-/// One segment's descriptors over `SEG` bytes at `at`: a chain, EOF on its last (`eof`: the
-/// copy's source side, which ends the copy).
-fn chain_over(chain: &mut [DmaDescriptor; COPY_PER_SEG], at: *mut u8, eof: bool) {
-    let next: *mut DmaDescriptor = chain.as_mut_ptr();
-    for (k, d) in chain.iter_mut().enumerate() {
-        let len = COPY_CHUNK.min(SEG - k * COPY_CHUNK);
-        // SAFETY: within the segment
-        d.buffer = unsafe { at.add(k * COPY_CHUNK) };
-        d.set_size(len);
-        d.set_length(if eof { len } else { 0 });
-        d.set_suc_eof(eof && k == COPY_PER_SEG - 1);
-        d.set_owner(Owner::Dma);
-        d.next = if k + 1 < COPY_PER_SEG {
-            // SAFETY: within the chain
-            unsafe { next.add(k + 1) }
-        } else {
-            core::ptr::null_mut()
-        };
+        fb: FrameBuf::new(w(), h()),
     }
 }
 
@@ -448,6 +564,7 @@ fn chain_over(chain: &mut [DmaDescriptor; COPY_PER_SEG], at: *mut u8, eof: bool)
 #[handler(priority = Priority::Priority3)]
 #[ram]
 fn bounce() {
+    let st = stream();
     #[cfg(feature = "bringup")]
     let t0 = ccount();
     let dma = DMA::regs();
@@ -457,12 +574,12 @@ fn bounce() {
         return;
     }
     let at = ch.out_eof_des_addr().read().bits() as usize;
-    let i = at.wrapping_sub(DESCS.0.get() as usize) / core::mem::size_of::<DmaDescriptor>();
-    if i >= NDESC {
+    let i = at.wrapping_sub(st.ring as usize) / core::mem::size_of::<DmaDescriptor>();
+    if i >= st.segs * st.per_seg {
         return;
     }
-    let s = i / PER_SEG;
-    let (buf, next) = (s % BUFS, (s + BUFS) % SEGS);
+    let s = i / st.per_seg;
+    let (buf, next) = (s % BUFS, (s + BUFS) % st.segs);
     let c = dma.ch(COPY);
     // the last copy not done yet: it is cut off (its lines were shown old)
     if c.in_int().raw().read().in_suc_eof().bit_is_clear() && LCD_STARTED.load(Relaxed) {
@@ -481,22 +598,24 @@ fn bounce() {
     // SAFETY: the stream is sending the buffers of the segments after `s`, not this one; the
     // receiving side's descriptors were written back by the last copy into it: theirs again
     unsafe {
-        for d in (*INTO.0.get())[buf].iter_mut() {
+        let into = st.into.add(buf * st.copy_per_seg);
+        for k in 0..st.copy_per_seg {
+            let d = &mut *into.add(k);
             d.set_owner(Owner::Dma);
             d.set_length(0);
             d.set_suc_eof(false);
         }
-        let into = (*INTO.0.get())[buf].as_ptr() as u32;
-        let from = (*FROM.0.get())[next].as_ptr() as u32;
-        c.in_link().modify(|_, w| w.inlink_addr().bits(into));
-        c.out_link().modify(|_, w| w.outlink_addr().bits(from));
+        let from = st.from.add(next * st.copy_per_seg);
+        c.in_link().modify(|_, w| w.inlink_addr().bits(into as u32));
+        c.out_link()
+            .modify(|_, w| w.outlink_addr().bits(from as u32));
     }
     c.in_link().modify(|_, w| w.inlink_start().set_bit());
     c.out_link().modify(|_, w| w.outlink_start().set_bit());
     #[cfg(feature = "bringup")]
     {
         LCD_XFERS.fetch_add(1, Relaxed);
-        LCD_FB_BYTES.fetch_add(SEG as u32, Relaxed);
+        LCD_FB_BYTES.fetch_add(st.seg as u32, Relaxed);
         LCD_BOUNCE_CYCLES.fetch_add(ccount().wrapping_sub(t0), Relaxed);
     }
 }
@@ -520,7 +639,8 @@ fn write_back(fb: *const u8, y0: usize, y1: usize) {
     // SAFETY: the ROM's cache routines on this core's own data (as esp-hal's DMA does it)
     unsafe {
         let autoload = Cache_Suspend_DCache_Autoload();
-        rom_Cache_WriteBack_Addr(fb.add(y0 * W * 2) as u32, ((y1 - y0) * W * 2) as u32);
+        let row = w() * 2;
+        rom_Cache_WriteBack_Addr(fb.add(y0 * row) as u32, ((y1 - y0) * row) as u32);
         Cache_Resume_DCache_Autoload(autoload);
     }
 }
@@ -533,18 +653,17 @@ impl Lcd {
     /// A new framebuffer, allocated by the core that calls (the APP core, at its start): the
     /// stream's handler is bound to this core and copies from it from now on.
     pub fn renew_frame(&mut self) {
-        let mut fb = FrameBuf::new(W, H);
+        let mut fb = FrameBuf::new(w(), h());
         fb.copy_from(&self.fb);
         self.fb = fb;
-        let p = self.fb.rows(0, H).as_ptr().cast_mut();
+        let p = self.fb.rows(0, h()).as_ptr().cast_mut();
         // the copies' sources, a segment each (the framebuffer is in whole 64-byte blocks)
-        // SAFETY: no copy runs before FB is set
-        let from = unsafe { &mut *FROM.0.get() };
-        for (s, chain) in from.iter_mut().enumerate() {
-            // SAFETY: within the framebuffer
-            chain_over(chain, unsafe { p.add(s * SEG) }, true);
+        let st = stream();
+        for i in 0..st.segs {
+            // SAFETY: no copy runs before FB is set; within the framebuffer
+            unsafe { st.chain(st.from, i, p.add(i * st.seg), true) };
         }
-        write_back(p, 0, H);
+        write_back(p, 0, h());
         FB.store(p, Relaxed);
         esp_hal::interrupt::bind_handler(IRQ, bounce);
     }
@@ -555,7 +674,7 @@ impl Lcd {
         match REQ.swap(0, Relaxed) {
             1 => {
                 crate::probe::lcd::draw(&mut self.fb);
-                write_back(FB.load(Relaxed), 0, H);
+                write_back(FB.load(Relaxed), 0, h());
                 log::info!("lcd: colour test in the framebuffer (the UI draws over it)");
             }
             3 => log::info!("lcd: the RGB panel takes no commands after its set-up"),
@@ -575,9 +694,9 @@ impl Display for Lcd {
     async fn flush(&mut self, dirty: &[Rect]) {
         #[cfg(feature = "bringup")]
         self.bringup();
-        let fb = self.fb.rows(0, H).as_ptr();
+        let fb = self.fb.rows(0, h()).as_ptr();
         for r in dirty {
-            let r = r.intersect(&Rect::new(0, 0, W as i32, H as i32));
+            let r = r.intersect(&Rect::new(0, 0, w() as i32, h() as i32));
             if !r.is_empty() {
                 write_back(fb, r.y as usize, (r.y + r.h) as usize);
             }
@@ -598,7 +717,7 @@ pub fn crash_screen(title: &str, text: &str) {
     struct Raw(*mut u8);
     impl OriginDimensions for Raw {
         fn size(&self) -> Size {
-            Size::new(W as u32, H as u32)
+            Size::new(w() as u32, h() as u32)
         }
     }
     impl DrawTarget for Raw {
@@ -609,8 +728,8 @@ pub fn crash_screen(title: &str, text: &str) {
             pixels: I,
         ) -> Result<(), Self::Error> {
             for Pixel(p, c) in pixels {
-                if p.x >= 0 && (p.x as usize) < W && p.y >= 0 && (p.y as usize) < H {
-                    let i = 2 * (p.y as usize * W + p.x as usize);
+                if p.x >= 0 && (p.x as usize) < w() && p.y >= 0 && (p.y as usize) < h() {
+                    let i = 2 * (p.y as usize * w() + p.x as usize);
                     let v = embedded_graphics_core::pixelcolor::raw::RawU16::from(c).into_inner();
                     let [a, b] = crate::fb::wire(v);
                     // SAFETY: within the framebuffer
@@ -626,6 +745,6 @@ pub fn crash_screen(title: &str, text: &str) {
     let fb = FB.load(Relaxed);
     if !fb.is_null() {
         crate::fb::draw_crash_text(&mut Raw(fb), title, text);
-        write_back(fb, 0, H);
+        write_back(fb, 0, h());
     }
 }

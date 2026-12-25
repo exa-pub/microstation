@@ -1,9 +1,9 @@
 //! Audio on the S3: the I2S engine, both directions at once, at one fixed rate, for every way a
-//! board wires its sound:
+//! board wires its sound (`table::Audio`):
 //!
 //! * a codec (`board_codec`: ES8311, ES8388, ES8389) takes both directions on one I2S; an
 //!   ES8156 is a DAC only, always beside an ADC;
-//! * with an ES7210 or an ES7243E (`board_adc`) the codec is the speaker's DAC and the ADC takes
+//! * with an ES7210 or an ES7243E (`board_mic`) the codec is the speaker's DAC and the ADC takes
 //!   the microphones (the ES7243E a stereo pair, the microphone left, no reference wired);
 //! * without a codec an I2S amplifier or DAC plays (MAX98357A, NS4168, PCM510x: no control
 //!   bus, only its enable), and the microphone is an ADC, an I2S MEMS microphone or a PDM
@@ -27,9 +27,9 @@
 //! open it keeps both DMA rings going: the transmitter is the clock master and the receiver
 //! runs on its clocks (signal loopback; a microphone's own port runs at the same rate on its
 //! own), so the transmit ring must never run dry, also while only the microphone is open. Every [`TICK_MS`] it moves what the speaker stream queued into
-//! the transmit ring (silence when nothing is queued, so that [`SILENCE_LEAD`] stays ahead of
+//! the transmit ring (silence when nothing is queued, so that [`silence_lead`] stays ahead of
 //! the DMA), and what the receiver got into the microphone queue: one slot of the captured
-//! frame is the microphone, another the echo reference (`desc::ECHO_SLOTS`, callaudio's
+//! frame is the microphone, another the echo reference (`Audio::slots`, callaudio's
 //! `EchoRef`), sample-aligned in the same frame, both decimated by the same filter. The
 //! ES8311 alone returns its DAC signal in the right slot (`dac_reference_on_right`: bit for
 //! bit what was played); with an ES7210 the frame is four TDM slots of 16 bits, the speaker's
@@ -65,7 +65,7 @@ use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Cs},
     signal::Signal,
 };
-#[cfg(any(board_codec = "es8311", board_codec = "es8389"))]
+#[cfg(any(board_codec = "es8311", board_codec = "es8389", board_mclk = "si5351"))]
 use embassy_time::Delay;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 #[cfg(board_codec = "es8311")]
@@ -86,50 +86,77 @@ use station::platform::{
     AudioDir, AudioError, AudioIn, AudioOut, DuplexLease, DuplexLock, MicStream, SpeakerStream,
 };
 
-use super::{I2cDev, desc, lines::Switch};
+use super::{
+    I2cDev,
+    desc::{self, board},
+    lines::Switch,
+    table::{Amp, Audio, Codec, Mic as Hears, MicPort as Port},
+};
+
+#[cfg(any(board_mclk = "bclk", board_mclk = "si5351"))]
+use super::table::Mclk;
+
+/// The board's sound.
+#[inline(always)]
+fn sound() -> &'static Audio {
+    &board().audio
+}
 
 /// The I2S and codec rate, fixed.
 pub const I2S_RATE: u32 = desc::CODEC_RATE;
 /// What the microphone delivers (the echo canceller's rate).
+#[cfg(not(shared))]
 pub const MIC_RATE: u32 = super::CAPS.audio.mic_rates[0];
-/// The captured frame: its slots, the microphone's and the reference's (callaudio's `EchoRef`).
-#[cfg_attr(not(board_adc = "es7210"), allow(dead_code))]
-const SLOTS: usize = desc::ECHO_SLOTS.0 as usize;
-/// The receiver keeps only these two slots, in slot order: two samples a frame in the ring.
-#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm"), allow(dead_code))]
-const MIC_SLOT: usize = (desc::ECHO_SLOTS.1 > desc::ECHO_SLOTS.2) as usize;
-#[cfg_attr(any(board_mic = "i2s", board_mic = "pdm"), allow(dead_code))]
-const REF_SLOT: usize = 1 - MIC_SLOT;
+#[cfg(shared)]
+pub const MIC_RATE: u32 = desc::MIC_RATE;
+/// Frames in a DMA descriptor of either ring: 10.7 ms.
+const FRAMES: usize = 256;
 /// Bytes of a frame in the receive ring: two 16-bit slots (the microphone's and the
-/// reference's), an I2S MEMS microphone's 32-bit word, a PDM microphone's 16-bit sample.
-#[cfg(not(board_mic = "pdm"))]
-const FRAME: usize = 4;
-#[cfg(board_mic = "pdm")]
-const FRAME: usize = 2;
+/// reference's: the receiver keeps only these two, in slot order), an I2S MEMS microphone's
+/// 32-bit word, a PDM microphone's 16-bit sample.
+#[inline(always)]
+const fn frame_of(mic: &Hears) -> usize {
+    match mic {
+        #[cfg(board_mic = "pdm")]
+        Hears::Pdm => 2,
+        #[allow(unreachable_patterns)] // (a board with a PDM microphone)
+        _ => 4,
+    }
+}
 /// Bytes of a sample in the transmit ring: 16 bits, or a 32-bit word (a port shared with an I2S
 /// microphone: the word in both slots).
-const TX_BPS: usize = if cfg!(board_mic_port = "speaker") {
-    4
-} else {
-    2
-};
+#[inline(always)]
+const fn tx_bps_of(port: Port) -> usize {
+    match port {
+        #[cfg(board_mic_port = "speaker")]
+        Port::Speaker => 4,
+        #[allow(unreachable_patterns)]
+        _ => 2,
+    }
+}
+#[inline(always)]
+fn frame() -> usize {
+    frame_of(&sound().mic)
+}
+#[inline(always)]
+fn tx_bps() -> usize {
+    tx_bps_of(sound().mic_port)
+}
+/// The largest frame of the image's boards.
+#[cfg(not(shared))]
+const FRAME_MAX: usize = frame_of(&desc::BOARD.audio.mic);
+#[cfg(shared)]
+const FRAME_MAX: usize = 4;
 /// Codec DAC attenuation, half decibels: 32, the DAC at −16 dB. The volume setting acts in
 /// front of it. Read when the codec is set up (the bring-up console can change it).
-pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(desc::DAC_ATT_HALF_DB);
+pub static DAC_ATT_HALF_DB: AtomicU8 = AtomicU8::new(LEVELS.0);
 /// Microphone gains, dB: the ES8311's analog PGA (0..=30, 3 dB steps) and the gain the
 /// firmware switches (the ES8311's digital gain, 0..=42 in 6 dB steps; the ES8388's and the
-/// ES8389's PGA; an I2S or PDM microphone's scaling, 6 dB steps). Read when the codec is set up
+/// ES8389's PGA; an ADC's; an I2S or PDM microphone's scaling, 6 dB steps). Read when the codec is set up
 /// (the bring-up console can change them for the next start).
-#[cfg(all(
-    board_codec = "es8311",
-    not(any(board_adc = "es7210", board_adc = "es7243e"))
-))]
-pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(desc::MIC_PGA_DB);
-#[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
-pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_DB);
-/// The ADC's microphone gain, dB.
-#[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
-pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_DB);
+#[cfg(board_codec = "es8311")]
+pub static MIC_PGA_DB: AtomicU8 = AtomicU8::new(LEVELS.1);
+pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(LEVELS.2);
 /// The digital gain for a loud source (`AudioIn::open_loud`: the sound modem, a phone at full
 /// volume held to the board), dB: 18 dB more headroom than [`MIC_ADC_DB`]. At 18 dB the
 /// modem's tones clip from a source as loud as this board's own speaker at its loudest
@@ -137,10 +164,16 @@ pub static MIC_ADC_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_DB);
 /// at 0 dB the room's noise (−73 dBFS) is still far above the 16-bit floor, so a distant
 /// phone decodes as before. Applied while such a stream is open, also to a codec that is
 /// already up.
-#[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
-pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::MIC_ADC_LOUD_DB);
-#[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
-pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(desc::ADC_MIC_LOUD_DB);
+pub static MIC_ADC_LOUD_DB: AtomicU8 = AtomicU8::new(LEVELS.3);
+/// The four as the board has them (DAC, PGA, gain, gain for a loud source).
+const fn levels(a: &Audio) -> (u8, u8, u8, u8) {
+    (a.dac_att_half_db, a.mic_pga_db, a.mic_db, a.mic_loud_db)
+}
+#[cfg(not(shared))]
+const LEVELS: (u8, u8, u8, u8) = levels(&desc::BOARD.audio);
+/// (set by `init`)
+#[cfg(shared)]
+const LEVELS: (u8, u8, u8, u8) = (0, 0, 0, 0);
 /// The open microphone stream is for a loud source.
 static MIC_LOUD: AtomicBool = AtomicBool::new(false);
 
@@ -153,12 +186,13 @@ fn adc_gain_db() -> u8 {
     }
 }
 
-/// Transmit ring: descriptors of 10.7 ms (256 mono samples), 170 ms in all.
-const TX_DESC: usize = 256 * TX_BPS;
-const TX_RING: usize = 16 * TX_DESC;
-/// Receive ring: descriptors of 10.7 ms (256 frames), 170 ms in all.
-const RX_DESC: usize = 256 * FRAME;
-const RX_RING: usize = 16 * RX_DESC;
+/// Descriptors of each ring: 170 ms in all.
+const DESCS: usize = 16;
+/// The transmit ring, bytes (mono samples of `tx_bps`).
+#[inline(always)]
+fn tx_ring() -> usize {
+    DESCS * FRAMES * tx_bps()
+}
 /// The engine's period.
 const TICK_MS: u64 = 4;
 /// Bytes kept queued in the transmit ring when the speaker has nothing (128 ms, as long as the
@@ -167,9 +201,15 @@ const TICK_MS: u64 = 4;
 /// microphone loses time, which no receiver of the sound modem survives. The sound receiver's
 /// preamble search holds the core for up to 47 ms, with a redraw of its page 58 ms
 /// (`crates/sonic/README.md`; 64 ms of lead were too close).
-const SILENCE_LEAD: usize = 12 * TX_DESC;
+#[inline(always)]
+fn silence_lead() -> usize {
+    12 * FRAMES * tx_bps()
+}
 /// The most the speaker's samples fill the transmit ring (128 ms).
-const MAX_LEAD: usize = 12 * TX_DESC;
+#[inline(always)]
+fn max_lead() -> usize {
+    12 * FRAMES * tx_bps()
+}
 /// The speaker's queue in front of the ring, samples at 24 kHz (85 ms).
 const SPK_Q: usize = 2048;
 /// The microphone's queue, samples at 16 kHz (128 ms).
@@ -178,7 +218,10 @@ const MIC_Q: usize = 2048;
 /// few full-scale samples about 25 ms in (seen on every start), then settles for about 80 ms
 /// more (from −26 dBFS RMS, 3 dB per 10 ms, to the room's −55 dBFS at about 140 ms; measured
 /// on W1 in 17 starts: the session's barge-in detector took it for speech at 130 ms).
-const MIC_SETTLE: usize = (I2S_RATE / 1000 * desc::MIC_SETTLE_MS) as usize;
+#[inline(always)]
+fn mic_settle() -> usize {
+    I2S_RATE as usize / 1000 * sound().mic_settle_ms as usize
+}
 /// The codec stays up this long after the last stream closed (the turns of a call, a tone
 /// before a recording).
 const LINGER_MS: u64 = 500;
@@ -278,10 +321,12 @@ pub struct Parts {
     pub bclk: AnyPin<'static>,
     pub ws: AnyPin<'static>,
     pub dout: AnyPin<'static>,
-    #[cfg(not(board_mic_port = "own"))]
-    pub din: AnyPin<'static>,
-    #[cfg(board_mic_port = "own")]
+    #[cfg(not(all(board_mic_port = "own", not(shared))))]
+    pub din: Option<AnyPin<'static>>,
+    #[cfg(all(board_mic_port = "own", not(shared)))]
     pub mic: MicPort,
+    #[cfg(all(board_mic_port = "own", shared))]
+    pub mic: Option<MicPort>,
     /// The codec's and the amplifier's supply, the amplifier's enable.
     pub supply: desc::AudioSupplyLine,
     pub amp: desc::AmpLine,
@@ -304,19 +349,7 @@ pub struct Engine {
     rx: Option<I2sRx<'static, Async>>,
     tbuf: Option<DmaTxStreamBuf>,
     rbuf: Option<DmaRxStreamBuf>,
-    #[cfg_attr(
-        not(any(
-            board_codec = "es8311",
-            board_codec = "es8388",
-            board_codec = "es8389",
-            board_codec = "es8156",
-            board_adc = "es7210",
-            board_adc = "es7243e",
-            board_amp = "aw88298",
-            board_amp = "aw87559"
-        )),
-        allow(dead_code)
-    )]
+    #[allow(dead_code)] // (a board without a part on I2C)
     i2c: I2cDev,
     supply: desc::AudioSupplyLine,
     amp: desc::AmpLine,
@@ -335,40 +368,53 @@ pub fn spawn_app_core(spawner: embassy_executor::Spawner, parts: AppCore) {
 /// Build the I2S (PRO core, at start-up); the engine runs on the APP core. One lock for both
 /// directions.
 pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Speaker, AppCore) {
+    #[cfg(shared)]
+    {
+        let (dac, pga, db, loud) = levels(sound());
+        DAC_ATT_HALF_DB.store(dac, Relaxed);
+        #[cfg(board_codec = "es8311")]
+        MIC_PGA_DB.store(pga, Relaxed);
+        let _ = pga;
+        MIC_ADC_DB.store(db, Relaxed);
+        MIC_ADC_LOUD_DB.store(loud, Relaxed);
+    }
     // Philips, 16-bit samples in 16-bit slots, MCLK = 256 fs (what the codec is set up for),
     // WS at half the frame, the transmitter's one sample in every slot, the receiver's every
     // slot (stereo: microphone left, DAC reference right) on the transmitter's BCLK and WS
-    #[cfg(not(board_mic_port = "speaker"))]
-    let unit = TdmUnitConfig::new_tdm_philips()
-        .with_sample_rate(Rate::from_hz(I2S_RATE))
-        .with_data_format(DataFormat::Data16Channel16);
     // (a port shared with an I2S microphone: 32-bit slots)
-    #[cfg(board_mic_port = "speaker")]
     let unit = TdmUnitConfig::new_tdm_philips()
         .with_sample_rate(Rate::from_hz(I2S_RATE))
-        .with_data_format(DataFormat::Data32Channel32);
-    #[cfg(not(any(board_adc = "es7210", board_mic_port = "speaker")))]
-    let (tx_ch, rx_ch) = (Channels::MONO, Channels::STEREO);
-    // (the speaker's word in both slots, the microphone's in the slot its L/R strap picks)
-    #[cfg(board_mic_port = "speaker")]
-    let (tx_ch, rx_ch) = (
-        Channels::MONO,
-        Channels::new(2, 1 << desc::MIC_SLOT_RIGHT as u8, None),
-    );
-    #[cfg(board_adc = "es7210")]
-    let (tx_ch, rx_ch) = (
-        Channels::new(SLOTS as u8, 0b1, None),
-        Channels::new(
-            SLOTS as u8,
-            1 << desc::ECHO_SLOTS.1 | 1 << desc::ECHO_SLOTS.2,
-            None,
-        ),
-    );
+        .with_data_format(match sound().mic_port {
+            #[cfg(board_mic_port = "speaker")]
+            Port::Speaker => DataFormat::Data32Channel32,
+            #[allow(unreachable_patterns)]
+            _ => DataFormat::Data16Channel16,
+        });
+    let (tx_ch, rx_ch) = match sound().mic {
+        // (four TDM slots: the receiver keeps the microphone's and the reference's)
+        #[cfg(board_mic = "es7210")]
+        Hears::Es7210(..) => {
+            let (slots, mic, reference) = sound().slots;
+            (
+                Channels::new(slots, 0b1, None),
+                Channels::new(slots, 1 << mic | 1 << reference, None),
+            )
+        }
+        // (the speaker's word in both slots, the microphone's in the slot its L/R strap picks)
+        #[cfg(board_mic = "i2s")]
+        Hears::I2s { right } => (Channels::MONO, Channels::new(2, 1 << right as u8, None)),
+        #[allow(unreachable_patterns)]
+        _ => (Channels::MONO, Channels::STEREO),
+    };
     let cfg = TdmConfig::new_tdm_philips().with_tx_config(unit.with_channels(tx_ch));
-    #[cfg(not(board_mic_port = "own"))]
-    let cfg = cfg
-        .with_rx_config(unit.with_channels(rx_ch))
-        .with_signal_loopback(true);
+    let cfg = match sound().mic_port {
+        #[cfg(board_mic_port = "own")]
+        Port::Own => cfg,
+        #[allow(unreachable_patterns)]
+        _ => cfg
+            .with_rx_config(unit.with_channels(rx_ch))
+            .with_signal_loopback(true),
+    };
     let mut i2s = I2s::new(p.i2s, p.dma, cfg).unwrap();
     if let Some(mclk) = p.mclk {
         i2s = i2s.with_mclk(mclk);
@@ -381,14 +427,38 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
         .with_dout(p.dout)
         .build();
     #[cfg(not(board_mic_port = "own"))]
-    let rx = i2s.i2s_rx.with_din(p.din).build();
-    #[cfg(board_mic_port = "own")]
+    let rx = i2s.i2s_rx.with_din(p.din.unwrap()).build();
+    #[cfg(all(board_mic_port = "own", not(shared)))]
     let rx = mic_rx(p.mic, unit.with_channels(rx_ch));
+    #[cfg(all(board_mic_port = "own", shared))]
+    let rx = match p.mic {
+        Some(mic) => mic_rx(mic, unit.with_channels(rx_ch)),
+        None => i2s.i2s_rx.with_din(p.din.unwrap()).build(),
+    };
+    #[cfg(not(shared))]
+    let (tbuf, rbuf) = {
+        const TX: usize = FRAMES * tx_bps_of(desc::BOARD.audio.mic_port);
+        const RX: usize = FRAMES * FRAME_MAX;
+        (
+            esp_hal::dma_tx_stream_buffer!(DESCS * TX, TX),
+            esp_hal::dma_rx_stream_buffer!(DESCS * RX, RX),
+        )
+    };
+    #[cfg(shared)]
+    let (tbuf, rbuf) = {
+        let rx = FRAMES * frame();
+        let (td, tb) = crate::mem::dma_buffer(tx_ring(), tx_ring() / DESCS);
+        let (rd, rb) = crate::mem::dma_buffer(DESCS * rx, rx);
+        (
+            DmaTxStreamBuf::new(td, tb).unwrap(),
+            DmaRxStreamBuf::new(rd, rb).unwrap(),
+        )
+    };
     let engine = Engine {
         tx: Some(tx),
         rx: Some(rx),
-        tbuf: Some(esp_hal::dma_tx_stream_buffer!(TX_RING, TX_DESC)),
-        rbuf: Some(esp_hal::dma_rx_stream_buffer!(RX_RING, RX_DESC)),
+        tbuf: Some(tbuf),
+        rbuf: Some(rbuf),
         i2c,
         supply: p.supply,
         amp: p.amp,
@@ -401,26 +471,42 @@ pub(super) fn init(p: Parts, i2c: I2cDev, lock: &'static DuplexLock) -> (Mic, Sp
 /// as on a shared port (`unit`).
 #[cfg(board_mic_port = "own")]
 fn mic_rx(m: MicPort, #[allow(unused)] unit: TdmUnitConfig) -> I2sRx<'static, Async> {
-    #[cfg(board_mic = "i2s")]
-    let unit = TdmUnitConfig::new_tdm_philips()
-        .with_sample_rate(Rate::from_hz(I2S_RATE))
-        .with_data_format(DataFormat::Data32Channel32)
-        .with_channels(Channels::new(2, 1 << desc::MIC_SLOT_RIGHT as u8, None));
-    #[cfg(board_mic = "pdm")]
-    let i2s = I2s::new_pdm(
-        m.i2s,
-        m.dma,
-        PdmConfig::rx_only(PdmRxConfig::new_pcm_default(
-            Rate::from_hz(I2S_RATE),
-            PdmSlotMode::Mono,
-        )),
-    );
-    #[cfg(not(board_mic = "pdm"))]
-    let i2s = I2s::new(
-        m.i2s,
-        m.dma,
-        TdmConfig::new_tdm_philips().with_rx_config(unit),
-    );
+    let i2s = match sound().mic {
+        // (always I2S0, the port with the PDM filter: esp-hal wants it by its type)
+        #[cfg(board_mic = "pdm")]
+        Hears::Pdm => I2s::new_pdm(
+            #[cfg(not(shared))]
+            m.i2s,
+            // SAFETY: `m.i2s` is this port, and is not used
+            #[cfg(shared)]
+            unsafe {
+                esp_hal::peripherals::I2S0::steal()
+            },
+            m.dma,
+            PdmConfig::rx_only(PdmRxConfig::new_pcm_default(
+                Rate::from_hz(I2S_RATE),
+                PdmSlotMode::Mono,
+            )),
+        ),
+        #[cfg(board_mic = "i2s")]
+        Hears::I2s { right } => {
+            let unit = TdmUnitConfig::new_tdm_philips()
+                .with_sample_rate(Rate::from_hz(I2S_RATE))
+                .with_data_format(DataFormat::Data32Channel32)
+                .with_channels(Channels::new(2, 1 << right as u8, None));
+            I2s::new(
+                m.i2s,
+                m.dma,
+                TdmConfig::new_tdm_philips().with_rx_config(unit),
+            )
+        }
+        #[allow(unreachable_patterns)]
+        _ => I2s::new(
+            m.i2s,
+            m.dma,
+            TdmConfig::new_tdm_philips().with_rx_config(unit),
+        ),
+    };
     let mut i2s = i2s.unwrap();
     if let Some(mclk) = m.mclk {
         i2s = i2s.with_mclk(mclk);
@@ -436,21 +522,36 @@ fn mic_rx(m: MicPort, #[allow(unused)] unit: TdmUnitConfig) -> I2sRx<'static, As
 type Tx = I2sTxDmaTransfer<'static, Async, DmaTxStreamBuf>;
 type Rx = I2sRxDmaTransfer<'static, Async, DmaRxStreamBuf>;
 
+/// What one read of the receive ring takes: a descriptor's frames and the rest of one.
+const CHUNK: usize = (FRAMES + 1) * FRAME_MAX;
+
 /// The running DMA transfers and the receive side's state.
 struct Run {
     tt: Tx,
     rt: Rx,
     /// The part of a frame a read ended in.
-    chunk: [u8; RX_DESC + FRAME],
+    chunk: [u8; CHUNK],
     carry: usize,
     dec_mic: Resampler,
     dec_ref: Resampler,
-    /// Microphone frames still to mute ([`MIC_SETTLE`]).
+    /// Microphone frames still to mute ([`mic_settle`]).
     settle: usize,
 }
 
+/// The codec takes the microphone (else an ADC beside it does, or one without a control bus).
+#[allow(dead_code)]
+#[inline(always)]
+fn codec_hears() -> bool {
+    match sound().mic {
+        #[cfg(board_mic = "codec")]
+        Hears::Codec => true,
+        #[allow(unreachable_patterns)]
+        _ => false,
+    }
+}
+
 impl Engine {
-    /// Both transfers from the start, the transmitter with [`SILENCE_LEAD`] of silence.
+    /// Both transfers from the start, the transmitter with [`silence_lead`] of silence.
     fn start_dma(&mut self) -> Option<(Tx, Rx)> {
         let (tx, rx) = (self.tx.take()?, self.rx.take()?);
         let (tbuf, rbuf) = (self.tbuf.take()?, self.rbuf.take()?);
@@ -458,8 +559,9 @@ impl Engine {
         let (d, b) = tbuf.split();
         let mut tbuf = DmaTxStreamBuf::new(d, b).ok()?;
         tbuf.push_with(|b| {
-            b[..SILENCE_LEAD].fill(0);
-            SILENCE_LEAD
+            let lead = silence_lead();
+            b[..lead].fill(0);
+            lead
         });
         // the receiver first: it runs on the transmitter's clocks and starts with them
         let rt = match rx.read(rbuf) {
@@ -489,34 +591,34 @@ impl Engine {
     }
 
     #[cfg(board_codec = "es8311")]
-    fn codec(&self) -> Es8311<I2cDev> {
+    fn es8311(&self, addr: u8) -> Es8311<I2cDev> {
+        // (beside an ADC, which takes the microphones, its own is unused)
+        let hears = codec_hears();
         Es8311::new(
             self.i2c,
-            desc::CODEC_ADDR,
+            addr,
             es8311::Config {
-                #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
-                mic_pga_db: MIC_PGA_DB.load(Relaxed),
-                #[cfg(not(any(board_adc = "es7210", board_adc = "es7243e")))]
-                adc_gain_db: adc_gain_db(),
-                // (its ADC unused: the ADC takes the microphones)
-                #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
-                mic_pga_db: 0,
-                #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
-                adc_gain_db: 0,
+                mic_pga_db: if hears { MIC_PGA_DB.load(Relaxed) } else { 0 },
+                adc_gain_db: if hears { adc_gain_db() } else { 0 },
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
-                dac_reference_on_right: cfg!(not(any(board_adc = "es7210", board_adc = "es7243e"))),
+                dac_reference_on_right: hears,
                 reset_first: true,
-                mclk_from_bclk: cfg!(board_codec_clock = "bclk"),
+                mclk_from_bclk: match sound().mclk {
+                    #[cfg(board_mclk = "bclk")]
+                    Mclk::Bclk => true,
+                    #[allow(unreachable_patterns)]
+                    _ => false,
+                },
             },
         )
     }
 
     /// The ES8156: the speaker's DAC.
     #[cfg(board_codec = "es8156")]
-    fn codec(&self) -> es8156::Es8156<I2cDev> {
+    fn es8156(&self, addr: u8) -> es8156::Es8156<I2cDev> {
         es8156::Es8156::new(
             self.i2c,
-            desc::CODEC_ADDR,
+            addr,
             es8156::Config {
                 volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
             },
@@ -526,15 +628,15 @@ impl Engine {
     /// The ES8388: the microphone on the left ADC at its gain, the right ADC the speaker's signal
     /// at 0 dB on a board-loopback board (else a second microphone), the board's output pair.
     #[cfg(board_codec = "es8388")]
-    fn codec(&self) -> es8388::Es8388<I2cDev> {
+    fn es8388(&self, addr: u8, output: es8388::Output) -> es8388::Es8388<I2cDev> {
         let db = adc_gain_db();
         es8388::Es8388::new(
             self.i2c,
-            desc::CODEC_ADDR,
+            addr,
             es8388::Config {
                 left_pga_db: db,
-                right_pga_db: if super::CAPS.audio.echo_ref { 0 } else { db },
-                output: desc::CODEC_OUTPUT,
+                right_pga_db: if board().caps.audio.echo_ref { 0 } else { db },
+                output,
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
                 ..es8388::Config::DEFAULT
             },
@@ -543,50 +645,49 @@ impl Engine {
 
     /// The ES8389: the microphone at its gain, the right DAC's signal in the right slot.
     #[cfg(board_codec = "es8389")]
-    fn codec(&self) -> es8389::Es8389<I2cDev> {
+    fn es8389(&self, addr: u8) -> es8389::Es8389<I2cDev> {
         es8389::Es8389::new(
             self.i2c,
-            desc::CODEC_ADDR,
+            addr,
             es8389::Config {
                 mic_pga_db: adc_gain_db(),
                 dac_volume_half_db: -i16::from(DAC_ATT_HALF_DB.load(Relaxed)),
                 // (the board's reference: `echo_ref = "codec-internal"`)
-                dac_reference_on_right: super::CAPS.audio.echo_ref
-                    && cfg!(not(any(board_adc = "es7210", board_adc = "es7243e"))),
+                dac_reference_on_right: board().caps.audio.echo_ref && codec_hears(),
                 ..es8389::Config::DEFAULT
             },
         )
     }
 
     /// The ES7210: the microphones' inputs at their gain, the reference's at its own, TDM.
-    #[cfg(board_adc = "es7210")]
-    fn adc(&self) -> es7210::Es7210<I2cDev> {
+    #[cfg(board_mic = "es7210")]
+    fn es7210(&self, addr: u8, mics: u8, refs: u8, ref_db: u8) -> es7210::Es7210<I2cDev> {
         let mut gain_db = [0; 4];
         for (k, g) in gain_db.iter_mut().enumerate() {
-            if desc::ADC_REF_INPUTS & (1 << k) != 0 {
-                *g = desc::ADC_REF_DB;
+            if refs & (1 << k) != 0 {
+                *g = ref_db;
             } else {
                 *g = adc_gain_db();
             }
         }
         es7210::Es7210::new(
             self.i2c,
-            desc::MIC_ADDR,
+            addr,
             es7210::Config {
-                inputs: desc::ADC_MIC_INPUTS | desc::ADC_REF_INPUTS,
+                inputs: mics | refs,
                 gain_db,
-                tdm: SLOTS == 4,
+                tdm: sound().slots.0 == 4,
                 mclk_ratio: 256,
             },
         )
     }
 
     /// The ES7243E: the microphone on AIN1 at its gain, AIN2 at none.
-    #[cfg(board_adc = "es7243e")]
-    fn adc(&self) -> es7243e::Es7243e<I2cDev> {
+    #[cfg(board_mic = "es7243e")]
+    fn es7243e(&self, addr: u8) -> es7243e::Es7243e<I2cDev> {
         es7243e::Es7243e::new(
             self.i2c,
-            desc::MIC_ADDR,
+            addr,
             es7243e::Config {
                 pga1_db: adc_gain_db(),
                 pga2_db: 0,
@@ -594,28 +695,25 @@ impl Engine {
         )
     }
 
-    /// The AW88298: the speaker on the I2S, its attenuation the DAC's.
-    #[cfg(board_amp = "aw88298")]
-    fn amp_chip(&self) -> aw88298::Aw88298<I2cDev> {
-        aw88298::Aw88298::new(self.i2c, desc::AMP_ADDR)
-    }
-
-    /// The AW87559 after the codec.
-    #[cfg(board_amp = "aw87559")]
-    fn amp_chip(&self) -> aw87559::Aw87559<I2cDev> {
-        aw87559::Aw87559::new(self.i2c, desc::AMP_ADDR)
-    }
-
     /// The amplifier on I2C on (unmuted) while the speaker plays, else off (muted).
     async fn amp_i2c(&self, on: bool) {
-        #[cfg(board_amp = "aw88298")]
-        let r = self.amp_chip().set_mute(!on).await.map_err(|_| ());
-        #[cfg(board_amp = "aw87559")]
-        let r = self.amp_chip().set_enabled(on).await.map_err(|_| ());
-        #[cfg(not(any(board_amp = "aw88298", board_amp = "aw87559")))]
-        let r: Result<(), ()> = {
-            let _ = on;
-            Ok(())
+        let r: Result<(), ()> = match sound().amp {
+            #[cfg(board_amp = "line")]
+            Amp::Line => {
+                let _ = on;
+                Ok(())
+            }
+            // (the speaker on the I2S, its attenuation the DAC's)
+            #[cfg(board_amp = "aw88298")]
+            Amp::Aw88298(addr) => aw88298::Aw88298::new(self.i2c, addr)
+                .set_mute(!on)
+                .await
+                .map_err(|_| ()),
+            #[cfg(board_amp = "aw87559")]
+            Amp::Aw87559(addr, _) => aw87559::Aw87559::new(self.i2c, addr)
+                .set_enabled(on)
+                .await
+                .map_err(|_| ()),
         };
         if r.is_err() {
             log::warn!("audio: amplifier not switched");
@@ -625,43 +723,52 @@ impl Engine {
     /// The microphone's gain while the codec is up (a stream for a loud source opened or
     /// closed).
     async fn set_mic_gain(&self, db: u8) {
-        #[cfg(all(
-            board_codec = "es8311",
-            not(any(board_adc = "es7210", board_adc = "es7243e"))
-        ))]
-        let r = self.codec().set_adc_gain_db(db).await.map_err(|_| ());
-        #[cfg(all(
-            board_codec = "es8388",
-            not(any(board_adc = "es7210", board_adc = "es7243e"))
-        ))]
-        let r = {
-            let reference = if super::CAPS.audio.echo_ref { 0 } else { db };
-            self.codec().set_pga_db(db, reference).await.map_err(|_| ())
-        };
-        #[cfg(all(
-            board_codec = "es8389",
-            not(any(board_adc = "es7210", board_adc = "es7243e"))
-        ))]
-        let r = self.codec().set_mic_pga_db(db).await.map_err(|_| ());
-        // (an I2S or PDM microphone: its samples are scaled as they arrive, `pump`)
-        #[cfg(any(board_mic = "i2s", board_mic = "pdm"))]
-        let r: Result<(), ()> = {
-            let _ = db;
-            Ok(())
-        };
-        #[cfg(board_adc = "es7210")]
-        let r = {
-            let mut adc = self.adc();
-            let mut r = Ok(());
-            for k in 0..4u8 {
-                if desc::ADC_MIC_INPUTS & (1 << k) != 0 {
-                    r = r.and(adc.set_gain_db(k + 1, db).await.map_err(|_| ()));
+        let r: Result<(), ()> = match sound().mic {
+            #[cfg(board_mic = "none")]
+            Hears::None => Ok(()),
+            #[cfg(board_mic = "codec")]
+            Hears::Codec => match sound().codec {
+                #[cfg(board_codec = "es8311")]
+                Codec::Es8311(a) => self.es8311(a).set_adc_gain_db(db).await.map_err(|_| ()),
+                #[cfg(board_codec = "es8388")]
+                Codec::Es8388(a, out) => {
+                    let reference = if board().caps.audio.echo_ref { 0 } else { db };
+                    self.es8388(a, out)
+                        .set_pga_db(db, reference)
+                        .await
+                        .map_err(|_| ())
                 }
+                #[cfg(board_codec = "es8389")]
+                Codec::Es8389(a) => self.es8389(a).set_mic_pga_db(db).await.map_err(|_| ()),
+                // (an ES8156 has no ADC)
+                #[allow(unreachable_patterns)]
+                _ => Ok(()),
+            },
+            // (an I2S or PDM microphone: its samples are scaled as they arrive, `pump`)
+            #[cfg(board_mic = "i2s")]
+            Hears::I2s { .. } => {
+                let _ = db;
+                Ok(())
             }
-            r
+            #[cfg(board_mic = "pdm")]
+            Hears::Pdm => {
+                let _ = db;
+                Ok(())
+            }
+            #[cfg(board_mic = "es7210")]
+            Hears::Es7210(a, mics, refs, ref_db) => {
+                let mut adc = self.es7210(a, mics, refs, ref_db);
+                let mut r = Ok(());
+                for k in 0..4u8 {
+                    if mics & (1 << k) != 0 {
+                        r = r.and(adc.set_gain_db(k + 1, db).await.map_err(|_| ()));
+                    }
+                }
+                r
+            }
+            #[cfg(board_mic = "es7243e")]
+            Hears::Es7243e(a) => self.es7243e(a).set_pga_db(db, 0).await.map_err(|_| ()),
         };
-        #[cfg(board_adc = "es7243e")]
-        let r = self.adc().set_pga_db(db, 0).await.map_err(|_| ());
         if r.is_err() {
             log::warn!("audio: microphone gain not set");
         }
@@ -672,83 +779,127 @@ impl Engine {
     async fn codec_up(&self) -> bool {
         // the codecs' MCLK first: 256 fs from the clock generator
         #[cfg(board_mclk = "si5351")]
-        {
-            let (addr, out, xtal) = desc::MCLK_CLOCK;
+        #[allow(irrefutable_let_patterns)]
+        if let Mclk::Si5351(addr, out, xtal) = sound().mclk {
             let mut clock = si5351::Si5351::new(self.i2c, addr, xtal);
             let ok = clock.init(si5351::Load::Pf10).await.is_ok()
-                && clock
-                    .set_mclk(out, I2S_RATE, &mut embassy_time::Delay)
-                    .await
-                    .is_ok();
+                && clock.set_mclk(out, I2S_RATE, &mut Delay).await.is_ok();
             if !ok {
                 log::warn!("audio: the MCLK generator did not answer");
                 return false;
             }
         }
-        #[cfg(any(
-            board_codec = "es8311",
-            board_codec = "es8388",
-            board_codec = "es8389",
-            board_codec = "es8156"
-        ))]
-        #[allow(unused_mut)]
-        let mut codec = self.codec();
-        #[cfg(board_codec = "es8311")]
-        if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
-            log::warn!("audio: codec: {e:?}");
-            return false;
-        }
-        #[cfg(any(board_codec = "es8388", board_codec = "es8389", board_codec = "es8156"))]
-        if let Err(e) = codec.init().await {
-            log::warn!("audio: codec: {e:?}");
-            return false;
-        }
-        #[cfg(all(
-            any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8389"),
-            any(board_adc = "es7210", board_adc = "es7243e")
-        ))]
-        {
-            // the codec as the speaker's DAC only (the vendor's DAC mode)
-            if let Err(e) = codec.set_mic_mute(true).await {
-                log::warn!("audio: codec: {e:?}");
-                return false;
+        // (beside an ADC the codec is the speaker's DAC only: the vendor's DAC mode)
+        match sound().codec {
+            #[cfg(board_codec = "none")]
+            Codec::None => {}
+            #[cfg(board_codec = "es8311")]
+            Codec::Es8311(a) => {
+                let mut codec = self.es8311(a);
+                if let Err(e) = codec.init(SampleRate::Hz24000, &mut Delay).await {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
+                #[cfg(any(board_mic = "es7210", board_mic = "es7243e"))]
+                if !codec_hears()
+                    && let Err(e) = codec.set_mic_mute(true).await
+                {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
+            }
+            #[cfg(board_codec = "es8388")]
+            Codec::Es8388(a, out) => {
+                let mut codec = self.es8388(a, out);
+                if let Err(e) = codec.init().await {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
+                #[cfg(any(board_mic = "es7210", board_mic = "es7243e"))]
+                if !codec_hears()
+                    && let Err(e) = codec.set_mic_mute(true).await
+                {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
+            }
+            #[cfg(board_codec = "es8389")]
+            Codec::Es8389(a) => {
+                let mut codec = self.es8389(a);
+                if let Err(e) = codec.init().await {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
+                #[cfg(any(board_mic = "es7210", board_mic = "es7243e"))]
+                if !codec_hears()
+                    && let Err(e) = codec.set_mic_mute(true).await
+                {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
+            }
+            #[cfg(board_codec = "es8156")]
+            Codec::Es8156(a) => {
+                if let Err(e) = self.es8156(a).init().await {
+                    log::warn!("audio: codec: {e:?}");
+                    return false;
+                }
             }
         }
-        #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
-        if let Err(e) = self.adc().init().await {
-            log::warn!("audio: ADC: {e:?}");
-            return false;
+        match sound().mic {
+            #[cfg(board_mic = "es7210")]
+            Hears::Es7210(a, mics, refs, ref_db) => {
+                if let Err(e) = self.es7210(a, mics, refs, ref_db).init().await {
+                    log::warn!("audio: ADC: {e:?}");
+                    return false;
+                }
+            }
+            #[cfg(board_mic = "es7243e")]
+            Hears::Es7243e(a) => {
+                if let Err(e) = self.es7243e(a).init().await {
+                    log::warn!("audio: ADC: {e:?}");
+                    return false;
+                }
+            }
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
-        // the amplifier, muted until the speaker plays: the AW88298 on the transmitter's frame
-        // (four TDM slots beside an ES7210: 64 bit clocks), at the DAC's attenuation
-        #[cfg(board_amp = "aw88298")]
-        {
-            let bck = if SLOTS == 4 {
-                aw88298::Bck::Fs64
-            } else {
-                aw88298::Bck::Fs32
-            };
-            let mut amp = self.amp_chip();
-            let ok = amp.init_with(I2S_RATE, bck).await.is_ok()
-                && amp
-                    .set_volume_half_db(DAC_ATT_HALF_DB.load(Relaxed))
+        // the amplifier, muted until the speaker plays
+        match sound().amp {
+            #[cfg(board_amp = "line")]
+            Amp::Line => {}
+            // on the transmitter's frame (four TDM slots beside an ES7210: 64 bit clocks), at the
+            // DAC's attenuation
+            #[cfg(board_amp = "aw88298")]
+            Amp::Aw88298(addr) => {
+                let bck = if sound().slots.0 == 4 {
+                    aw88298::Bck::Fs64
+                } else {
+                    aw88298::Bck::Fs32
+                };
+                let mut amp = aw88298::Aw88298::new(self.i2c, addr);
+                let ok = amp.init_with(I2S_RATE, bck).await.is_ok()
+                    && amp
+                        .set_volume_half_db(DAC_ATT_HALF_DB.load(Relaxed))
+                        .await
+                        .is_ok()
+                    && amp.set_mute(true).await.is_ok();
+                if !ok {
+                    log::warn!("audio: the amplifier did not answer");
+                    return false;
+                }
+            }
+            #[cfg(board_amp = "aw87559")]
+            Amp::Aw87559(addr, gain) => {
+                if aw87559::Aw87559::new(self.i2c, addr)
+                    .set_gain_half_db(gain)
                     .await
-                    .is_ok()
-                && amp.set_mute(true).await.is_ok();
-            if !ok {
-                log::warn!("audio: the amplifier did not answer");
-                return false;
+                    .is_err()
+                {
+                    log::warn!("audio: the amplifier did not answer");
+                    return false;
+                }
             }
-        }
-        #[cfg(board_amp = "aw87559")]
-        if self
-            .amp_chip()
-            .set_gain_half_db(desc::AMP_GAIN_HALF_DB)
-            .await
-            .is_err()
-        {
-            log::warn!("audio: the amplifier did not answer");
-            return false;
         }
         true
     }
@@ -767,92 +918,140 @@ impl Engine {
             self.supply.set(false).await;
             return None;
         }
-        #[cfg(board_adc = "es7243e")]
-        log::info!(
-            "audio: codec and ADC up at {I2S_RATE} Hz (microphone {} dB, DAC -{}.{} dB)",
-            adc_gain_db(),
-            DAC_ATT_HALF_DB.load(Relaxed) / 2,
-            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
-        );
-        #[cfg(all(
-            board_codec = "es8311",
-            not(any(board_adc = "es7210", board_adc = "es7243e"))
-        ))]
-        log::info!(
-            "audio: codec up at {I2S_RATE} Hz (microphone PGA {} dB + ADC {} dB, DAC -{}.{} dB)",
-            MIC_PGA_DB.load(Relaxed),
-            adc_gain_db(),
-            DAC_ATT_HALF_DB.load(Relaxed) / 2,
-            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
-        );
-        #[cfg(not(any(board_codec = "es8311", board_adc = "es7210", board_adc = "es7243e")))]
-        log::info!(
-            "audio: up at {I2S_RATE} Hz (microphone {} dB, DAC -{}.{} dB)",
-            adc_gain_db(),
-            DAC_ATT_HALF_DB.load(Relaxed) / 2,
-            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
-        );
-        #[cfg(board_adc = "es7210")]
-        log::info!(
-            "audio: codec and ADC up at {I2S_RATE} Hz, {SLOTS} slots (microphone {} dB, reference {} dB, DAC -{}.{} dB)",
-            adc_gain_db(),
-            desc::ADC_REF_DB,
-            DAC_ATT_HALF_DB.load(Relaxed) / 2,
-            DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
-        );
+        match sound().mic {
+            #[cfg(board_mic = "es7210")]
+            Hears::Es7210(_, _, _, ref_db) => log::info!(
+                "audio: codec and ADC up at {I2S_RATE} Hz, {} slots (microphone {} dB, reference {ref_db} dB, DAC -{}.{} dB)",
+                sound().slots.0,
+                adc_gain_db(),
+                DAC_ATT_HALF_DB.load(Relaxed) / 2,
+                DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+            ),
+            #[cfg(board_mic = "es7243e")]
+            Hears::Es7243e(_) => log::info!(
+                "audio: codec and ADC up at {I2S_RATE} Hz (microphone {} dB, DAC -{}.{} dB)",
+                adc_gain_db(),
+                DAC_ATT_HALF_DB.load(Relaxed) / 2,
+                DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+            ),
+            #[allow(unreachable_patterns)]
+            _ => match sound().codec {
+                #[cfg(board_codec = "es8311")]
+                Codec::Es8311(_) if codec_hears() => log::info!(
+                    "audio: codec up at {I2S_RATE} Hz (microphone PGA {} dB + ADC {} dB, DAC -{}.{} dB)",
+                    MIC_PGA_DB.load(Relaxed),
+                    adc_gain_db(),
+                    DAC_ATT_HALF_DB.load(Relaxed) / 2,
+                    DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+                ),
+                _ => log::info!(
+                    "audio: up at {I2S_RATE} Hz (microphone {} dB, DAC -{}.{} dB)",
+                adc_gain_db(),
+                    DAC_ATT_HALF_DB.load(Relaxed) / 2,
+                    DAC_ATT_HALF_DB.load(Relaxed) % 2 * 5
+                ),
+            },
+        }
         Some(Run {
             tt,
             rt,
-            chunk: [0; RX_DESC + FRAME],
+            chunk: [0; CHUNK],
             carry: 0,
             dec_mic: Resampler::new(I2S_RATE, MIC_RATE)?,
             dec_ref: Resampler::new(I2S_RATE, MIC_RATE)?,
-            settle: MIC_SETTLE,
+            settle: mic_settle(),
         })
     }
 
     async fn stop(&mut self, run: Run) {
         self.amp.set(false).await;
-        #[cfg(board_amp = "aw88298")]
-        let _ = self.amp_chip().power_down().await;
-        #[cfg(board_amp = "aw87559")]
-        let _ = self.amp_chip().set_enabled(false).await;
-        #[cfg(any(board_codec = "es8311", board_codec = "es8388", board_codec = "es8156"))]
-        let _ = self.codec().power_down().await;
-        #[cfg(board_codec = "es8389")]
-        let _ = self.codec().power_down(&mut Delay).await;
-        #[cfg(any(board_adc = "es7210", board_adc = "es7243e"))]
-        let _ = self.adc().power_down().await;
+        match sound().amp {
+            #[cfg(board_amp = "line")]
+            Amp::Line => {}
+            #[cfg(board_amp = "aw88298")]
+            Amp::Aw88298(a) => {
+                let _ = aw88298::Aw88298::new(self.i2c, a).power_down().await;
+            }
+            #[cfg(board_amp = "aw87559")]
+            Amp::Aw87559(a, _) => {
+                let _ = aw87559::Aw87559::new(self.i2c, a).set_enabled(false).await;
+            }
+        }
+        match sound().codec {
+            #[cfg(board_codec = "none")]
+            Codec::None => {}
+            #[cfg(board_codec = "es8311")]
+            Codec::Es8311(a) => {
+                let _ = self.es8311(a).power_down().await;
+            }
+            #[cfg(board_codec = "es8388")]
+            Codec::Es8388(a, out) => {
+                let _ = self.es8388(a, out).power_down().await;
+            }
+            #[cfg(board_codec = "es8389")]
+            Codec::Es8389(a) => {
+                let _ = self.es8389(a).power_down(&mut Delay).await;
+            }
+            #[cfg(board_codec = "es8156")]
+            Codec::Es8156(a) => {
+                let _ = self.es8156(a).power_down().await;
+            }
+        }
+        match sound().mic {
+            #[cfg(board_mic = "es7210")]
+            Hears::Es7210(a, mics, refs, ref_db) => {
+                let _ = self.es7210(a, mics, refs, ref_db).power_down().await;
+            }
+            #[cfg(board_mic = "es7243e")]
+            Hears::Es7243e(a) => {
+                let _ = self.es7243e(a).power_down().await;
+            }
+            #[allow(unreachable_patterns)]
+            _ => {}
+        }
         self.stop_dma(run.tt, run.rt);
         self.supply.set(false).await;
         log::info!("audio: codec down");
     }
 }
 
-/// A frame of the receive ring: (microphone, reference).
-#[cfg(not(any(board_mic = "i2s", board_mic = "pdm")))]
+/// The frames of `b`, a whole number, as microphone and reference samples; `gain`: an I2S or a
+/// PDM microphone's, in 6 dB steps.
 #[inline(always)]
-fn split(f: &[u8], _shift: u32) -> (i16, i16) {
-    (
-        i16::from_le_bytes([f[2 * MIC_SLOT], f[2 * MIC_SLOT + 1]]),
-        i16::from_le_bytes([f[2 * REF_SLOT], f[2 * REF_SLOT + 1]]),
-    )
-}
-
-/// ... of an I2S MEMS microphone: its word's top 16 bits, `shift` bits further down.
-#[cfg(board_mic = "i2s")]
-#[inline(always)]
-fn split(f: &[u8], shift: u32) -> (i16, i16) {
-    let w = i32::from_le_bytes([f[0], f[1], f[2], f[3]]) >> (16 - shift);
-    (w.clamp(i16::MIN as i32, i16::MAX as i32) as i16, 0)
-}
-
-/// ... of a PDM microphone: its sample, `shift` bits up.
-#[cfg(board_mic = "pdm")]
-#[inline(always)]
-fn split(f: &[u8], shift: u32) -> (i16, i16) {
-    let s = (i16::from_le_bytes([f[0], f[1]]) as i32) << shift;
-    (s.clamp(i16::MIN as i32, i16::MAX as i32) as i16, 0)
+fn split(b: &[u8], l: &mut [i16], r: &mut [i16], #[allow(unused_variables)] gain: u32) {
+    let clamp = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+    let _ = clamp;
+    match sound().mic {
+        // an I2S MEMS microphone: its word's top 16 bits, `gain` bits further down
+        #[cfg(board_mic = "i2s")]
+        Hears::I2s { .. } => {
+            for (k, f) in b.chunks_exact(4).enumerate() {
+                l[k] = clamp(i32::from_le_bytes([f[0], f[1], f[2], f[3]]) >> (16 - gain));
+                r[k] = 0;
+            }
+        }
+        // a PDM microphone: its sample, `gain` bits up
+        #[cfg(board_mic = "pdm")]
+        Hears::Pdm => {
+            for (k, f) in b.chunks_exact(2).enumerate() {
+                l[k] = clamp((i16::from_le_bytes([f[0], f[1]]) as i32) << gain);
+                r[k] = 0;
+            }
+        }
+        // two slots, in the order the frame has them
+        #[allow(unreachable_patterns)]
+        _ => {
+            let (_, mic, reference) = sound().slots;
+            let m = 2 * (mic > reference) as usize;
+            let e = 2 - m;
+            for (k, f) in b.chunks_exact(4).enumerate() {
+                (l[k], r[k]) = (
+                    i16::from_le_bytes([f[m], f[m + 1]]),
+                    i16::from_le_bytes([f[e], f[e + 1]]),
+                );
+            }
+        }
+    }
 }
 
 /// The receive ring into the microphone queue (decimated), the speaker queue (or silence)
@@ -869,24 +1068,24 @@ fn pump(run: &mut Run) {
     let shift = u32::from(adc_gain_db() / 6).min(15);
     #[cfg(not(any(board_mic = "i2s", board_mic = "pdm")))]
     let shift = 0;
+    let frame = frame();
+    let bps = tx_bps();
     loop {
-        let got = run.rt.pop(&mut run.chunk[run.carry..]);
+        let got = run.rt.pop(&mut run.chunk[run.carry..(FRAMES + 1) * frame]);
         if got == 0 {
             break;
         }
         let have = run.carry + got;
-        let whole = have - have % FRAME;
+        let whole = have - have % frame;
         if mic_on {
-            let frames = whole / FRAME;
-            let (mut l, mut r) = ([0i16; RX_DESC / FRAME + 1], [0i16; RX_DESC / FRAME + 1]);
-            for (k, f) in run.chunk[..whole].chunks_exact(FRAME).enumerate() {
-                (l[k], r[k]) = split(f, shift);
-            }
+            let frames = whole / frame;
+            let (mut l, mut r) = ([0i16; FRAMES + 1], [0i16; FRAMES + 1]);
+            split(&run.chunk[..whole], &mut l, &mut r, shift);
             let mute = run.settle.min(frames);
             l[..mute].fill(0);
             let (mut m16, mut r16) = (
-                [0i16; RX_DESC / FRAME * 2 / 3 + 4],
-                [0i16; RX_DESC / FRAME * 2 / 3 + 4],
+                [0i16; FRAMES * 2 / 3 + 4],
+                [0i16; FRAMES * 2 / 3 + 4],
             );
             let (mut at, mut n) = (0, 0);
             while at < frames {
@@ -909,37 +1108,40 @@ fn pump(run: &mut Run) {
                 MIC_DATA.signal(());
             }
         }
-        run.settle -= run.settle.min(whole / FRAME);
+        run.settle -= run.settle.min(whole / frame);
         run.chunk.copy_within(whole..have, 0);
         run.carry = have - whole;
     }
     // ---- transmit
-    let mut lead = TX_RING - run.tt.available_bytes();
+    let mut lead = tx_ring() - run.tt.available_bytes();
     let mut room_made = false;
-    while lead < MAX_LEAD {
-        let want = MAX_LEAD - lead;
+    while lead < max_lead() {
+        let want = max_lead() - lead;
         let n = run.tt.push_with(|b| {
             let k = want.min(b.len());
-            let b = &mut b[..k - k % TX_BPS];
+            let b = &mut b[..k - k % bps];
             Q.lock(|q| {
                 let mut q = q.borrow_mut();
                 let mut s = [0i16; 256];
                 let mut w = 0;
                 while w < b.len() {
-                    let k = q.spk.pop(&mut s[..((b.len() - w) / TX_BPS).min(256)]);
+                    let k = q.spk.pop(&mut s[..((b.len() - w) / bps).min(256)]);
                     if k == 0 {
                         break;
                     }
-                    for (o, v) in b[w..w + TX_BPS * k].chunks_exact_mut(TX_BPS).zip(&s[..k]) {
-                        let [lo, hi] = v.to_le_bytes();
-                        if TX_BPS == 2 {
-                            (o[0], o[1]) = (lo, hi);
-                        } else {
-                            // (a 32-bit word, the sample in the top half)
+                    let out = &mut b[w..w + bps * k];
+                    if bps == 2 {
+                        for (o, v) in out.chunks_exact_mut(2).zip(&s[..k]) {
+                            [o[0], o[1]] = v.to_le_bytes();
+                        }
+                    } else {
+                        // (32-bit words, the sample in the top half)
+                        for (o, v) in out.chunks_exact_mut(4).zip(&s[..k]) {
+                            let [lo, hi] = v.to_le_bytes();
                             o.copy_from_slice(&[0, 0, lo, hi]);
                         }
                     }
-                    w += TX_BPS * k;
+                    w += bps * k;
                 }
                 w
             })
@@ -951,11 +1153,11 @@ fn pump(run: &mut Run) {
         lead += n;
     }
     // nothing more to play: keep the DMA fed with silence
-    while lead < SILENCE_LEAD {
-        let want = SILENCE_LEAD - lead;
+    while lead < silence_lead() {
+        let want = silence_lead() - lead;
         let n = run.tt.push_with(|b| {
             let k = want.min(b.len());
-            let k = k - k % TX_BPS;
+            let k = k - k % bps;
             b[..k].fill(0);
             k
         });
@@ -964,7 +1166,7 @@ fn pump(run: &mut Run) {
         }
         lead += n;
     }
-    TX_LEAD.store((lead / TX_BPS) as u32, Relaxed);
+    TX_LEAD.store((lead / bps) as u32, Relaxed);
     if room_made {
         SPK_ROOM.signal(());
     }
@@ -1027,7 +1229,7 @@ pub async fn engine_task(mut e: Engine) {
                 run = Run {
                     tt,
                     rt,
-                    chunk: [0; RX_DESC + FRAME],
+                    chunk: [0; CHUNK],
                     carry: 0,
                     dec_mic: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
                     dec_ref: Resampler::new(I2S_RATE, MIC_RATE).unwrap(),
@@ -1269,7 +1471,7 @@ impl AudioOut for Speaker {
 
     async fn open(&mut self, rate_hz: u32) -> Result<SpeakerPlay<'_>, AudioError> {
         let up = Resampler::new(rate_hz, I2S_RATE).ok_or(AudioError::UnsupportedRate)?;
-        if !super::CAPS.audio.speaker_rates.contains(&rate_hz) {
+        if !board().caps.audio.speaker_rates.contains(&rate_hz) {
             return Err(AudioError::UnsupportedRate);
         }
         let lease = self.lock.acquire(AudioDir::Out)?;

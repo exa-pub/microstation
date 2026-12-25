@@ -34,6 +34,8 @@ mod fb;
 mod join;
 mod mem;
 mod net;
+#[cfg(shared)]
+mod noboard;
 mod panic;
 mod platform;
 #[cfg(feature = "bringup")]
@@ -100,8 +102,6 @@ pub extern "Rust" fn _esp_println_timestamp() -> u64 {
 }
 
 static SHARED: Shared = Shared::new();
-
-static CAPS: station::platform::BoardCaps = assemble::CAPS;
 
 // (28 kB since rc2: with the sound receiver running the emulator shows 19.9 kB in use, a real
 // board about as much; the 4 kB come out of the internal heap's static block, board file)
@@ -186,6 +186,9 @@ async fn main(spawner: Spawner) -> ! {
     assemble::early_init();
     // a firmware on trial counts this boot before anything else can go wrong
     let boot = platform::update::boot_check();
+    // (a shared image: which board this is; without one nothing is driven)
+    #[cfg(shared)]
+    noboard::choose(&boot);
     #[cfg(not(feature = "bringup"))]
     esp_println::logger::init_logger_from_env();
     #[cfg(feature = "bringup")]
@@ -201,7 +204,7 @@ async fn main(spawner: Spawner) -> ! {
     callaudio::echo::set_storage(mem::internal_f32s);
     log::info!(
         "boot: {} up at t={} ms; internal heap {} B, PSRAM {} B, main stack {} B",
-        CAPS.name,
+        assemble::caps().name,
         Instant::now().as_millis(),
         mem::internal_free(),
         b.psram_bytes,
@@ -377,7 +380,7 @@ async fn main(spawner: Spawner) -> ! {
         net,
         sys: EspSys,
         flash: DataFlash::new().expect("no `storage` partition"),
-        screen: CrossCoreScreen::new(CAPS.screen.width as usize, CAPS.screen.height as usize),
+        screen: CrossCoreScreen::new(assemble::w(), assemble::h()),
         inject: ChannelInject,
         update: boot.map(platform::update::Boot::parts),
     };
@@ -482,7 +485,7 @@ async fn app_task(parts: Parts) {
     let cfg: &'static Config = mk_static!(Config, config::config());
     // The whole PRO-core side of the station is one future (WiFi, settings, the cloud client,
     // the shell). It is large and long-lived: it goes on the heap, not into the task arena.
-    let station = alloc::boxed::Box::pin(station::app_task(&SHARED, &CAPS, cfg, parts));
+    let station = alloc::boxed::Box::pin(station::app_task(&SHARED, assemble::caps(), cfg, parts));
     log::info!(
         "boot: station future {} B at {:p}",
         core::mem::size_of_val(&*station),
@@ -500,7 +503,7 @@ async fn app_task(parts: Parts) {
 #[embassy_executor::task]
 async fn ui_task(display: assemble::Panel) {
     log::info!("ui: task on {:?}", esp_hal::system::Cpu::current());
-    station::ui_task::<assemble::Frontend, _, _>(&SHARED, &CAPS, display, ChannelInput).await
+    station::ui_task::<assemble::Frontend, _, _>(&SHARED, assemble::caps(), display, ChannelInput).await
 }
 
 #[embassy_executor::task]
@@ -530,5 +533,5 @@ async fn audio_task(mic: assemble::Mic, speaker: assemble::Speaker) {
     } else {
         url
     };
-    station::audio_task(&SHARED, &CAPS, mic, Some(speaker), url).await
+    station::audio_task(&SHARED, assemble::caps(), mic, Some(speaker), url).await
 }

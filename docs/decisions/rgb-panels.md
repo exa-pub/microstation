@@ -11,7 +11,8 @@
   counted.
 - The framebuffer stays the one picture: the stream shows it as drawn. A flush writes the dirty
   rows back from the cache, since the copies read PSRAM. Its pixels are stored low byte first,
-  as LCD_CAM sends them (the other panels take theirs high byte first).
+  as LCD_CAM sends them (the other panels take theirs high byte first, and so does a shared
+  image, where LCD_CAM turns each pair).
 - The controller's 3-wire set-up is bit-banged before the stream takes the pins, on SoC pins or
   on a TCA9554 (`rgb-panel`); a strapped ST7262 needs none.
 - The vendored esp-hal is unchanged: its `Dpi` takes the ring as a `DmaTxBuffer`, and the copy

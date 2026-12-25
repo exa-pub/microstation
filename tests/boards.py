@@ -12,6 +12,8 @@ $COPROCESSOR_IMAGE, else .target/coprocessor/<soc>.bin (an ESP-Hosted slave).
     python3 tests/boards.py BOARD...            # build each board's bring-up image, then run it
     python3 tests/boards.py --no-build BOARD... # the images built last time
     python3 tests/boards.py all                 # every board under boards/
+    python3 tests/boards.py --image s3-compact [BOARD...]  # one shared image, once per board of
+                                                # it (or those named): only the id on the flash differs
 
 The image is the bring-up build (`--features bringup`: its console records the microphone);
 it lands in .target/boards/<id>.bin, built in one target directory per chip
@@ -29,7 +31,7 @@ import json, os, re, struct, subprocess, sys, time, tomllib, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "boarddesc"))
-import m5emu  # noqa: E402
+import board_id, m5emu  # noqa: E402
 
 M5EMU = m5emu.m5emu_path()
 OUT = os.path.join(ROOT, ".target", "boards")
@@ -56,6 +58,29 @@ def build(id, soc):
     subprocess.run([os.path.join(ROOT, "firmware", "build.sh"), id] + extra,
                    env=env, check=True, stdout=subprocess.DEVNULL)
     return time.time() - t0
+
+
+# a shared image's chip (`<chip>-<ui>`, tools/boarddesc/src/image.rs)
+CHIPS = {"esp32": "esp32", "s3": "esp32s3", "p4": "esp32p4"}
+
+
+def image_boards(image):
+    """The boards of a shared image."""
+    p = subprocess.run(["cargo", "run", "-q", "--example", "image", "--", image], check=True, text=True,
+                       cwd=os.path.join(ROOT, "tools", "boarddesc"), stdout=subprocess.PIPE)
+    return p.stdout.split()
+
+
+def with_id(image, id):
+    """The shared image for a flash of the board's size, with the board's id."""
+    mb = board(id)["chip"]["flash_mb"]
+    with open(os.path.join(OUT, f"{image}-{mb}mb.bin"), "rb") as f:
+        data = bytearray(f.read())
+    board_id.write(data, id)
+    path = os.path.join(OUT, f"{image}.{id}.bin")
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
 
 
 def png_pixels(path):
@@ -382,17 +407,27 @@ def run(id, image):
 def main():
     args = sys.argv[1:]
     no_build = "--no-build" in args
+    shared = None
+    if "--image" in args:
+        i = args.index("--image")
+        shared = args[i + 1]
+        args = args[:i] + args[i + 2:]
     ids = [a for a in args if not a.startswith("--")]
     if ids == ["all"] or not ids:
-        ids = sorted(os.listdir(os.path.join(ROOT, "boards")))
+        ids = image_boards(shared) if shared else sorted(os.listdir(os.path.join(ROOT, "boards")))
+    if shared and not no_build:
+        secs = build(shared, CHIPS[shared.split("-")[0]])
+        print(f"== {shared}: built in {secs:.0f} s")
     failed = []
     for id in ids:
         soc = board(id)["chip"]["soc"]
-        image = os.path.join(OUT, f"{id}.bin")
-        if not no_build:
+        image = with_id(shared, id) if shared else os.path.join(OUT, f"{id}.bin")
+        if not shared and not no_build:
             secs = build(id, soc)
             print(f"== {id}: built in {secs:.0f} s")
         out, errs, wall = run(id, image)
+        if shared:
+            os.remove(image)
         print(f"== {id}: {'FAIL' if errs else 'ok'} ({wall:.1f} s)")
         for line in out:
             print(f"   {line}")

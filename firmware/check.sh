@@ -38,5 +38,11 @@ if [ $# -eq 0 ]; then
             --release --no-default-features --features board-esp32-s3-box-3 \
             --target xtensa-esp32s3-none-elf
     done
+    # the shared images (docs/decisions/shared-images.md)
+    for extra in "" ,bringup; do
+        echo "== check: the image s3-compact${extra:+, bring-up}"
+        STATION_IMAGE=s3-compact CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target/check-esp32s3} cargo check \
+            --release --no-default-features --features "image-esp32s3$extra" --target xtensa-esp32s3-none-elf
+    done
 fi
 echo "== check: every board builds"

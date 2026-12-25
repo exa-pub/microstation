@@ -1,0 +1,35 @@
+--- a/esp-println/src/lib.rs
++++ b/esp-println/src/lib.rs
+@@ -143,6 +143,10 @@
+ #[cfg(feature = "no-op")]
+ type PrinterImpl = noop::Printer;
+ 
++/// `auto` on the ESP32-S3: print to UART0 (else to the USB-Serial-JTAG port, the default).
++#[cfg(all(feature = "auto", feature = "esp32s3"))]
++pub use auto_printer::use_uart;
++
+ #[cfg(all(
+     feature = "auto",
+     any(
+@@ -163,8 +167,21 @@
+         uart_printer::Printer as PrinterUart,
+     };
+ 
++    /// The port, chosen by the application at start-up (UART0 instead of USB-Serial-JTAG).
++    static UART: portable_atomic::AtomicBool = portable_atomic::AtomicBool::new(false);
++
++    pub fn use_uart(on: bool) {
++        UART.store(on, portable_atomic::Ordering::Relaxed);
++    }
++
+     pub struct Printer;
+     impl Printer {
++        #[cfg(feature = "esp32s3")]
++        fn use_jtag() -> bool {
++            !UART.load(portable_atomic::Ordering::Relaxed)
++        }
++
++        #[cfg(not(feature = "esp32s3"))]
+         fn use_jtag() -> bool {
+             // Decide if serial-jtag is used by checking SOF interrupt flag.
+             // SOF packet is sent by the HOST every 1ms on a full speed bus.

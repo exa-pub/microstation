@@ -10,15 +10,20 @@
 //! | power | `power` (`board_backlight`: `panel` is the QSPI display's), `power_adc` (`board_battery = "adc"`) |
 //! | screen | `display_dcs` (SPI, i80), `display_qspi`, `display_rgb`, `display_dsi`, `display_epd` (SSD16xx, SSD2683), `display_ssd1306`, `display_st7305` (`board_display`) |
 //! | input | `input_touch` (`board_touch`, `board_touch_bus`), `input_keys` (`board_keys`, `board_knob`), `input_both` (`board_input`) |
-//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_adc`, `board_mic`, `board_mic_port`, `board_amp`, `board_mclk`) |
+//! | audio | `audio_pdm_i2s`, `audio_codec` (`board_audio`; the engine's parts: `board_codec`, `board_mic`, `board_mic_port`, `board_amp`, `board_mclk`) |
 //! | clock | `rtc` (`board_rtc`) |
 //! | UI | `ui-touch-rect`, `ui-epaper`, `ui-compact`, `ui-round`, `ui-oled` (`ui_profile`: `[station] ui`, or the screen's and the input's class) |
 //!
 //! Each module of a function offers the same names, so [`init`] reads the same for every
 //! board; what data cannot express is the board's `boards/<id>/quirks.rs` ([`desc::quirks`]).
+//!
+//! A shared image (`cfg(shared)`, docs/decisions/shared-images.md) has the flags of all its
+//! boards at once: what differs among them is picked at run time by the board's [`table::Desc`]
+//! (`desc::board()`), which [`shared`] chooses at boot.
+//!
 //! The rest of the firmware sees:
 //!
-//! * `CAPS` — what the portable core learns about the hardware;
+//! * `caps()` — what the portable core learns about the hardware;
 //! * `early_init()` — the first statement on every core (before any interrupt can fire);
 //! * `init() -> Board` — bring-up on the PRO core. `Board` holds the board's implementations
 //!   of the `station::platform` device traits and the chip peripherals the generic platform
@@ -40,11 +45,54 @@ use station::platform::DuplexLock;
 
 use crate::mk_static;
 
+pub mod table;
+#[cfg(shared)]
+pub mod shared;
+
 #[allow(dead_code, unused_imports, unused_macros)]
 pub mod desc {
     include!(concat!(env!("OUT_DIR"), "/board.rs"));
+    #[cfg(shared)]
+    pub use super::shared::*;
 }
+#[cfg(not(shared))]
 pub use desc::{CAPS, H, W};
+#[allow(unused_imports)] // (a board whose parts all read constants)
+use desc::board;
+
+/// What the station learns about the board.
+#[inline(always)]
+pub fn caps() -> &'static station::platform::BoardCaps {
+    #[cfg(not(shared))]
+    {
+        static CAPS: station::platform::BoardCaps = desc::CAPS;
+        &CAPS
+    }
+    #[cfg(shared)]
+    &board().caps
+}
+
+/// The screen's size.
+#[inline(always)]
+pub fn w() -> usize {
+    #[cfg(not(shared))]
+    return W;
+    #[cfg(shared)]
+    return board().caps.screen.width as usize;
+}
+#[inline(always)]
+pub fn h() -> usize {
+    #[cfg(not(shared))]
+    return H;
+    #[cfg(shared)]
+    return board().caps.screen.height as usize;
+}
+
+/// The log and the console are on UART0.
+#[cfg(shared)]
+pub fn uart_console() -> bool {
+    board().wires.uart_rx != table::NO_PIN
+}
 
 #[cfg(board_soc = "esp32")]
 #[path = "soc_esp32.rs"]
@@ -59,8 +107,12 @@ pub use soc::{ConsoleRx, early_init, image_page};
 #[cfg(board_coprocessor = "esp32c6")]
 pub use soc::Coprocessor;
 
+#[cfg(not(shared))]
+const CHIP: &str = CAPS.chip;
+#[cfg(shared)]
+const CHIP: &str = desc::BOARDS[0].caps.chip;
 /// The chip id in the header of this board's application images: its descriptor's chip.
-pub const CHIP_ID: u16 = match fwupdate::image::chip_of_soc(CAPS.chip) {
+pub const CHIP_ID: u16 = match fwupdate::image::chip_of_soc(CHIP) {
     Some(id) => id,
     None => panic!("no application image id for this chip"),
 };
@@ -75,11 +127,21 @@ mod ledc_p4;
 #[path = "power_adc.rs"]
 mod power;
 
-#[cfg(any(board_display = "dcs-spi", board_display = "dcs-i80"))]
+#[cfg(all(any(board_display = "dcs-spi", board_display = "dcs-i80"), not(shared)))]
 #[path = "display_dcs.rs"]
 mod display;
-#[cfg(board_display = "rgb")]
+#[cfg(all(board_display = "rgb", not(shared)))]
 #[path = "display_rgb.rs"]
+mod display;
+// (a shared image: the panels of its boards behind one)
+#[cfg(all(any(board_display = "dcs-spi", board_display = "dcs-i80"), shared))]
+#[path = "display_dcs.rs"]
+mod dcs;
+#[cfg(all(board_display = "rgb", shared))]
+#[path = "display_rgb.rs"]
+mod rgb;
+#[cfg(shared)]
+#[path = "display_any.rs"]
 mod display;
 #[cfg(board_display = "dsi")]
 #[path = "display_dsi.rs"]
@@ -246,6 +308,27 @@ pub struct Board {
     pub i2c: &'static I2cBus,
 }
 
+/// An I2C bus from the board's description (`khz` 0, a board without one: the peripheral without
+/// pins, nothing on it).
+#[cfg(shared)]
+fn i2c_bus(w: &table::I2cWires) -> I2c<'static, Async> {
+    let khz = if w.khz == 0 { 100 } else { w.khz as u32 };
+    let i2c = I2c::new(
+        desc::i2c(w.port),
+        // (a deadline for every transfer: `init`)
+        esp_hal::i2c::master::Config::default()
+            .with_frequency(Rate::from_khz(khz))
+            .with_software_timeout(esp_hal::i2c::master::SoftwareTimeout::Transaction(
+                esp_hal::time::Duration::from_millis(50),
+            )),
+    )
+    .unwrap();
+    match (desc::opt_pin(w.sda), desc::opt_pin(w.scl)) {
+        (Some(sda), Some(scl)) => i2c.with_sda(sda).with_scl(scl).into_async(),
+        _ => i2c.into_async(),
+    }
+}
+
 /// Bring the board up on the PRO core: its power lines, heaps, PSRAM, the RTOS time base,
 /// the PMIC's power-up, buses, screen, input, audio.
 pub async fn init() -> Board {
@@ -264,10 +347,13 @@ pub async fn init() -> Board {
     esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
 
     // ---- I2C (a board without one: the peripheral without pins, nothing on it)
-    #[cfg(not(board_i2c = "none"))]
+    #[cfg(shared)]
+    let i2c = i2c_bus(&board().wires.i2c);
+    #[cfg(not(any(board_i2c = "none", shared)))]
     let (i2c_periph, i2c_khz) = (desc::periph!(p, i2c), desc::I2C_KHZ);
-    #[cfg(board_i2c = "none")]
+    #[cfg(all(board_i2c = "none", not(shared)))]
     let (i2c_periph, i2c_khz) = (p.I2C0, 100);
+    #[cfg(not(shared))]
     let i2c = I2c::new(
         i2c_periph,
         // A deadline for every transfer: esp-hal's future completes on an interrupt only, and
@@ -281,15 +367,21 @@ pub async fn init() -> Board {
             )),
     )
     .unwrap();
-    #[cfg(not(board_i2c = "none"))]
+    #[cfg(not(any(board_i2c = "none", shared)))]
     let i2c = i2c
         .with_sda(desc::pin!(p, i2c_sda))
         .with_scl(desc::pin!(p, i2c_scl));
+    #[cfg(not(shared))]
     let i2c = i2c.into_async();
     let bus: &'static I2cBus = mk_static!(I2cBus, Mutex::new(i2c));
     lines::set_bus(0, bus);
     // ---- a second I2C bus, for parts with lines (an LED driver)
-    #[cfg(board_i2c_aux = "lines")]
+    #[cfg(all(board_i2c_aux = "lines", shared))]
+    if board().wires.i2caux.khz != 0 {
+        let aux = Mutex::new(i2c_bus(&board().wires.i2caux));
+        lines::set_bus(1, mk_static!(I2cBus, aux));
+    }
+    #[cfg(all(board_i2c_aux = "lines", not(shared)))]
     lines::set_bus(
         1,
         mk_static!(
@@ -320,14 +412,17 @@ pub async fn init() -> Board {
     lines::power_up(&mut lines).await;
 
     // ---- screen
+    #[cfg(shared)]
+    let display = display::init(bus, p.DMA_CH2, p.DMA_CH3).await;
     #[cfg(all(
         any(board_display = "dcs-spi", board_display = "dcs-i80"),
-        not(board_screen_cs = "none")
+        not(board_screen_cs = "none"),
+        not(shared)
     ))]
     let screen_cs = display::cs(desc::pin!(p, screen_cs));
-    #[cfg(board_screen_cs = "none")]
+    #[cfg(all(board_screen_cs = "none", not(shared)))]
     let screen_cs = display::NoCs;
-    #[cfg(board_display = "dcs-spi")]
+    #[cfg(all(board_display = "dcs-spi", not(shared)))]
     let display = display::init(
         desc::periph!(p, screen),
         desc::periph!(p, screen dma),
@@ -337,7 +432,7 @@ pub async fn init() -> Board {
         desc::pin!(p, screen_dc),
     )
     .await;
-    #[cfg(board_display = "dcs-i80")]
+    #[cfg(all(board_display = "dcs-i80", not(shared)))]
     let display = display::init(
         desc::periph!(p, screen),
         desc::periph!(p, screen dma),
@@ -357,16 +452,20 @@ pub async fn init() -> Board {
     )
     .await;
     // an RGB panel: its controller's set-up (on SoC pins the stream may take next), the stream
-    #[cfg(board_panel_setup = "gpio")]
+    #[cfg(all(board_panel_setup = "gpio", not(shared)))]
     display::setup(display::pin_lines(
         desc::pin!(p, setup_cs).reborrow(),
         desc::pin!(p, setup_scl).reborrow(),
         desc::pin!(p, setup_sda).reborrow(),
     ))
     .await;
-    #[cfg(board_panel_setup = "tca9554")]
-    display::setup(display::ExpLines::new(bus).await).await;
-    #[cfg(board_display = "rgb")]
+    #[cfg(all(board_panel_setup = "tca9554", not(shared)))]
+    {
+        let table::Screen::Rgb(table::Rgb { setup, .. }) = &board().screen;
+        let table::RgbSetup::Tca9554(addr, cs, scl, sda) = *setup;
+        display::setup(display::ExpLines::new(bus, addr, (cs, scl, sda)).await).await;
+    }
+    #[cfg(all(board_display = "rgb", not(shared)))]
     let display = display::init(
         desc::periph!(p, screen),
         desc::periph!(p, screen dma),
@@ -487,7 +586,12 @@ pub async fn init() -> Board {
         not(board_touch_int = "gpio")
     ))]
     let touch = touch::Touch::new(touch_bus);
-    #[cfg(any(board_input = "keys", board_input = "both"))]
+    #[cfg(all(any(board_input = "keys", board_input = "both"), shared))]
+    let keys = keys::Keys::new(
+        desc::role_line!(lines, led),
+        desc::role_line!(lines, latch),
+    );
+    #[cfg(all(any(board_input = "keys", board_input = "both"), not(shared)))]
     let keys = keys::Keys::new(
         desc::key_pins!(p),
         #[cfg(board_knob = "gpio")]
@@ -505,7 +609,7 @@ pub async fn init() -> Board {
     let input = input::Both { touch, keys };
 
     // ---- audio
-    let lock: &'static DuplexLock = mk_static!(DuplexLock, DuplexLock::new(CAPS.audio.full_duplex));
+    let lock: &'static DuplexLock = mk_static!(DuplexLock, DuplexLock::new(caps().audio.full_duplex));
     #[cfg(board_audio = "pdm-i2s")]
     let (mic, speaker, app_core) = audio::init(
         audio::Parts {
@@ -523,7 +627,35 @@ pub async fn init() -> Board {
         [desc::role_line!(lines, amp), desc::role_line!(lines, amp)],
         lock,
     );
-    #[cfg(board_audio = "codec")]
+    #[cfg(all(board_audio = "codec", shared))]
+    let (mic, speaker, app_core) = {
+        let w = &board().wires;
+        audio::init(
+            audio::Parts {
+                i2s: desc::i2s(w.audio.port),
+                dma: p.DMA_CH0,
+                mclk: desc::opt_pin(w.audio.mclk),
+                bclk: desc::pin(w.audio.bclk),
+                ws: desc::pin(w.audio.ws),
+                dout: desc::pin(w.audio.dout),
+                din: desc::opt_pin(w.audio.din),
+                #[cfg(board_mic_port = "own")]
+                mic: desc::opt_pin(w.mic.din).map(|din| audio::MicPort {
+                    i2s: desc::i2s(w.mic.port),
+                    dma: p.DMA_CH1,
+                    mclk: desc::opt_pin(w.mic.mclk),
+                    bclk: desc::opt_pin(w.mic.bclk),
+                    ws: desc::pin(w.mic.ws),
+                    din,
+                }),
+                supply: desc::role_line!(lines, audio_supply),
+                amp: desc::role_line!(lines, amp),
+            },
+            I2cDev(bus),
+            lock,
+        )
+    };
+    #[cfg(all(board_audio = "codec", not(shared)))]
     let (mic, speaker, app_core) = audio::init(
         audio::Parts {
             i2s: desc::periph!(p, audio),
@@ -533,7 +665,7 @@ pub async fn init() -> Board {
             ws: desc::pin!(p, audio_ws).into(),
             dout: desc::pin!(p, audio_dout).into(),
             #[cfg(not(board_mic_port = "own"))]
-            din: desc::pin!(p, audio_din).into(),
+            din: Some(desc::pin!(p, audio_din).into()),
             #[cfg(board_mic_port = "own")]
             mic: audio::MicPort {
                 i2s: desc::periph!(p, mic),
@@ -563,8 +695,18 @@ pub async fn init() -> Board {
     let power = power::BoardPower {
         bus,
         vibration: desc::role_line!(lines, vibration),
-        #[cfg(board_backlight = "pwm")]
-        backlight: power::backlight_pwm(p.LEDC, desc::pin!(p, screen_backlight)),
+        #[cfg(all(board_backlight = "pwm", not(shared)))]
+        backlight: {
+            let table::Backlight::Pwm { high } = board().backlight;
+            power::backlight_pwm(p.LEDC, desc::pin!(p, screen_backlight), high)
+        },
+        #[cfg(all(board_backlight = "pwm", shared))]
+        backlight: match board().backlight {
+            table::Backlight::Pwm { high } => {
+                Some(power::backlight_pwm(p.LEDC, desc::pin(board().wires.light), high))
+            }
+            _ => None,
+        },
         #[cfg(board_backlight = "panel")]
         panel: display.brightness(),
     };
@@ -583,13 +725,23 @@ pub async fn init() -> Board {
         desc::pin!(p, coprocessor_enable),
     );
 
-    #[cfg(board_console = "uart")]
+    #[cfg(shared)]
+    let console = if uart_console() {
+        let rx = esp_hal::uart::UartRx::new(p.UART0, esp_hal::uart::Config::default())
+            .unwrap()
+            .with_rx(desc::pin(board().wires.uart_rx));
+        ConsoleRx::Uart(rx.into_async())
+    } else {
+        let usb = esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(p.USB_DEVICE);
+        ConsoleRx::Usb(usb.into_async().split().0)
+    };
+    #[cfg(all(board_console = "uart", not(shared)))]
     let console =
         esp_hal::uart::UartRx::new(desc::periph!(p, uart), esp_hal::uart::Config::default())
             .unwrap()
             .with_rx(desc::pin!(p, uart_rx))
             .into_async();
-    #[cfg(board_console = "usb-serial-jtag")]
+    #[cfg(all(board_console = "usb-serial-jtag", not(shared)))]
     let (console, _) = esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(desc::periph!(p, usb))
         .into_async()
         .split();

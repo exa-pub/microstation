@@ -1,0 +1,38 @@
+# Shared images: one for all boards of a chip and a UI
+
+## Decision
+
+- **An image is named by its boards' chip and UI profile** (`s3-compact`; several UIs with `+`),
+  and holds the boards the descriptors put there. `./build.sh s3-compact` builds one;
+  `tests/boards.py --image s3-compact` runs it as each of its boards.
+- **The image carries its boards' descriptions,** written by `boarddesc` from the same
+  `board.toml` files: a corrected description arrives with an update. They are constants of one
+  Rust type (`assemble/table.rs`), not a format of our own: no parser, no versions, and the
+  compiler checks them.
+- **The flash holds only the board's id,** at 0x12000, in a sector no partition table of ours
+  uses (`fwupdate::board`). Updates write slots and the station's reset erases `kv`; only the
+  installer writes there.
+- **Without a board of its own the image drives no pin:** no id, an unknown one, one of another
+  image, or a PSRAM in the chip that is not the board's. It says so on both console ports. As an
+  update on trial it goes back to the previous firmware at once.
+- **One source for both kinds of image.** Each choice is an enum with the variants the image's
+  boards use. In an image of one board that is one variant, so a `match` is no code.
+- **Dispatch per flush, audio buffer or I2C command,** never per sample or pixel. Pins are
+  esp-hal's erased pins; the DMA channels are fixed by role.
+- **Buffers whose size depends on the board** (audio rings, the panel's DMA and bounce buffers)
+  come from the internal heap, which is larger by as much.
+
+## Limits
+
+- `s3-compact` is 3,802,160 B with today's code; the OTA slot of the 8 MB boards is 3,801,088 B.
+  The build refuses that flash size until the slot grows or the image shrinks.
+- All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
+- A shared image has no touch panel, quad SPI, e-paper or OLED yet, and no ESP32 or P4: their
+  parts still read constants. Releases, the installer and the CI use the images of one board.
+
+## Why
+
+- The images of one group differ by under 2 %, yet every board is a build, a link and two release
+  files.
+- The id's place is the same in all partition tables, so one image needs to know no flash size.
+- The PSRAM check: an octal PSRAM holds GPIO33 to 37, which a board with a quad one may drive.
