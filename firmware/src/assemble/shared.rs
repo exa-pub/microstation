@@ -89,7 +89,8 @@ fn set(b: &'static Desc) {
 pub(super) async fn know_power_chip(bus: &I2cBus) -> bool {
     let b = board();
     let mut found = None;
-    for _ in 0..20 {
+    // (tried twice, as the drivers' reads before a change: a failed transfer frees the bus)
+    for _ in 0..2 {
         // (one register on both chips)
         let mut bus = bus.lock().await;
         found = match axp2101::Axp2101::new(Locked(&mut bus), b.pmic.addr).chip_id().await {
@@ -100,8 +101,6 @@ pub(super) async fn know_power_chip(bus: &I2cBus) -> bool {
         if found.is_some() {
             break;
         }
-        drop(bus);
-        embassy_time::Timer::after_millis(10).await;
     }
     let Some(chip) = found else {
         log::error!("board: no power chip known here: not set up");
