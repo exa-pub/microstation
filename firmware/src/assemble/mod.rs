@@ -146,9 +146,12 @@ mod display;
 #[cfg(board_display = "dsi")]
 #[path = "display_dsi.rs"]
 mod display;
-#[cfg(board_display = "dcs-qspi")]
+#[cfg(all(board_display = "dcs-qspi", not(shared)))]
 #[path = "display_qspi.rs"]
 mod display;
+#[cfg(all(board_display = "dcs-qspi", shared))]
+#[path = "display_qspi.rs"]
+mod qspi;
 #[cfg(any(board_display = "ssd16xx", board_display = "ssd2683"))]
 #[path = "display_epd.rs"]
 mod display;
@@ -410,8 +413,10 @@ pub async fn init() -> Board {
 
     // ---- the power-up sequence: PMIC rails, lines, resets (a GT911's INT picks its address
     // while its reset ends)
-    #[cfg(all(board_touch = "gt911", board_touch_int = "gpio"))]
+    #[cfg(all(board_touch = "gt911", board_touch_int = "gpio", not(shared)))]
     let touch_int = touch::strap(desc::pin!(p, touch_int));
+    #[cfg(all(any(board_input = "touch", board_input = "both"), shared))]
+    let touch_int = touch::strapped();
     lines::power_up(&mut lines).await;
 
     // ---- screen
@@ -500,7 +505,7 @@ pub async fn init() -> Board {
     );
     #[cfg(board_display = "dsi")]
     let display = display::init(desc::periph!(p, screen), desc::periph!(p, screen dma)).await;
-    #[cfg(board_display = "dcs-qspi")]
+    #[cfg(all(board_display = "dcs-qspi", not(shared)))]
     let display = display::init(
         desc::periph!(p, screen),
         desc::periph!(p, screen dma),
@@ -560,9 +565,14 @@ pub async fn init() -> Board {
     .await;
 
     // ---- input: the touch chip on the board's I2C bus or on its own
-    #[cfg(all(any(board_input = "touch", board_input = "both"), not(board_touch_bus = "own")))]
+    #[cfg(all(any(board_input = "touch", board_input = "both"), shared))]
+    let touch = touch::find(bus, touch_int);
+    #[cfg(all(
+        any(board_input = "touch", board_input = "both"),
+        not(any(board_touch_bus = "own", shared))
+    ))]
     let touch_bus = bus;
-    #[cfg(board_touch_bus = "own")]
+    #[cfg(all(board_touch_bus = "own", not(shared)))]
     let touch_bus: &'static I2cBus = mk_static!(
         I2cBus,
         Mutex::new(
@@ -580,15 +590,15 @@ pub async fn init() -> Board {
             .into_async()
         )
     );
-    #[cfg(all(board_touch = "gt911", board_touch_int = "gpio"))]
+    #[cfg(all(board_touch = "gt911", board_touch_int = "gpio", not(shared)))]
     let touch = touch::Touch::new(touch_bus, touch_int);
-    #[cfg(all(not(board_touch = "gt911"), board_touch_int = "gpio"))]
+    #[cfg(all(not(board_touch = "gt911"), board_touch_int = "gpio", not(shared)))]
     let touch = touch::Touch::new(touch_bus, esp_hal::gpio::Flex::new(desc::pin!(p, touch_int)));
     #[cfg(all(
         any(board_input = "touch", board_input = "both"),
-        not(board_touch_int = "gpio")
+        not(any(board_touch_int = "gpio", shared))
     ))]
-    let touch = touch::Touch::new(touch_bus);
+    let touch = touch::Touch::new(touch_bus, ());
     #[cfg(all(any(board_input = "keys", board_input = "both"), shared))]
     let keys = keys::Keys::new(
         desc::role_line!(lines, led),
@@ -608,6 +618,9 @@ pub async fn init() -> Board {
     let input = touch;
     #[cfg(board_input = "keys")]
     let input = keys;
+    // (a shared image: its boards without keys)
+    #[cfg(all(board_input = "both", shared))]
+    let keys = (board().keys.count > 0).then_some(keys);
     #[cfg(board_input = "both")]
     let input = input::Both { touch, keys };
 

@@ -66,11 +66,12 @@ case $SOC in
         REMAP=$(echo "$REMAP" | sed "s/^build\./target.$TARGET./") ;;
     *) TARGET=xtensa-$SOC-none-elf ;;
 esac
-# (a bring-up image does not fit a slot of the 8 MB production table; the P4's slots are larger)
+# (a bring-up image does not fit a slot of the 8 MB production table, a shared one's none of the
+# 16 MB table's either; the P4's slots are larger)
 table() {
     case $SOC/$1 in
         esp32p4/16|esp32p4/32) echo partitions-p4.csv ;;
-        */16|*/32) echo partitions.csv ;;
+        */16|*/32) case "$SHARED/$2" in 1/*bringup*) echo partitions-dev.csv ;; *) echo partitions.csv ;; esac ;;
         # (the shared images' slots are larger; s3-epaper's are the released e-paper's)
         */8) V2=-v2
             { [ -z "$SHARED" ] || [ "$BOARD" = s3-epaper ]; } && V2=

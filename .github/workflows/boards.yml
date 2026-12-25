@@ -230,7 +230,8 @@ jobs:
           [ $missing = 0 ] && exit $status || exit 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        # (on demand: the pictures, to compare a shared image's with those of its boards' own)
+        if: failure() || (!cancelled() && github.event_name == 'workflow_dispatch')
         with:
           name: smoke-${{ matrix.soc }}-${{ strategy.job-index }}
           path: tests/evidence/boards/

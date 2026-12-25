@@ -31,8 +31,11 @@ pub struct BoardPower {
     /// (a board of the image whose backlight is a SoC pin)
     #[cfg(all(board_backlight = "pwm", shared))]
     pub(super) backlight: Option<BacklightPwm>,
-    #[cfg(board_backlight = "panel")]
+    #[cfg(all(board_backlight = "panel", not(shared)))]
     pub(super) panel: super::display::Brightness,
+    /// (a board of the image whose panel is an AMOLED)
+    #[cfg(all(board_backlight = "panel", shared))]
+    pub(super) panel: Option<super::display::Brightness>,
     /// (a board of the image whose battery is on an ADC pin)
     #[cfg(all(board_battery = "adc", shared))]
     pub(super) adc: Option<AdcBattery>,
@@ -182,8 +185,14 @@ impl Power for BoardPower {
             }
             #[cfg(board_backlight = "line")]
             Backlight::Line(mut line) => line.set(percent > 0).await,
-            #[cfg(board_backlight = "panel")]
+            #[cfg(all(board_backlight = "panel", not(shared)))]
             Backlight::Panel => self.panel.set(percent).await,
+            #[cfg(all(board_backlight = "panel", shared))]
+            Backlight::Panel => {
+                if let Some(panel) = &self.panel {
+                    panel.set(percent).await;
+                }
+            }
         }
     }
 
@@ -195,7 +204,7 @@ impl Power for BoardPower {
     #[cfg(all(board_battery = "adc", shared))]
     async fn nudge(&mut self) {
         if self.adc.is_some() {
-            super::input::blink(super::input::NUDGE_MS);
+            super::keys::blink(super::keys::NUDGE_MS);
         }
     }
 

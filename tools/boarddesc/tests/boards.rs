@@ -401,7 +401,7 @@ fn a_board_loopback_reference_and_its_slots() {
     );
     assert!(fw.contains("madctl: dcs_spi::madctl::MY | dcs_spi::madctl::MX | dcs_spi::madctl::BGR"));
     // INT low while the shared reset ends: 0x5D
-    assert!(fw.contains("pub const TOUCH_STRAP_HIGH: bool = false;"));
+    assert!(fw.contains("TouchChip::Gt911(gt911::Variant::Gt911, false), addr: 0x5d"));
     // the reset pulse on a SoC line: its first level at start, then the steps
     assert!(fw.contains(
         "let lcd_reset = esp_hal::gpio::Output::new($p.GPIO48, esp_hal::gpio::Level::High"
@@ -518,7 +518,7 @@ fn compact_and_round_pilots() {
     let cfgs = qspi.cfgs().unwrap();
     assert!(cfgs.contains(&("board_display", "dcs-qspi".into())));
     let fw = qspi.firmware().unwrap();
-    assert!(fw.contains("PANEL_RDDID: Option<([u8; 4], &[dcs_qspi::Cmd])> = Some(([0, 2, 127, 127], dcs_qspi::init::ST77916_V2));"));
+    assert!(fw.contains("rddid: Some(([0, 2, 127, 127], dcs_qspi::init::ST77916_V2))"));
     assert!(fw.contains("($p:ident, screen_d3) => { $p.GPIO41 }"));
     // GC9A01 on SPI, the touch chip on an I2C bus of its own
     let gc = board("sp-box-1in28");
@@ -626,7 +626,7 @@ fn a_panel_s_own_touch_side() {
     let cfgs = b.cfgs().unwrap();
     assert!(cfgs.contains(&("board_touch", "axs15231b".into())));
     assert!(!cfgs.iter().any(|(k, _)| *k == "board_touch_int"));
-    assert!(b.firmware().unwrap().contains("PANEL_CHIP: dcs_qspi::Controller = dcs_qspi::chip::AXS15231B"));
+    assert!(b.firmware().unwrap().contains("chip: dcs_qspi::chip::AXS15231B"));
 }
 
 #[test]

@@ -1783,36 +1783,8 @@ pub const PANEL_TABLE: &[dsi_panel::Cmd] = dsi_panel::init::{table};
 pub const PANEL_TURNED: bool = {};", s.rotation == 180);
         } else if s.lane_mbps.is_some() {
             return Err("station.screen.lane_mbps: a DSI panel's".into());
-        } else if let Some((ctl, default)) = qspi_chip(&part.chip) {
-            let table = s.table.as_deref().or(default).ok_or_else(|| {
-                format!("station.screen.table: name the {} set-up table (dcs_qspi::init)", part.chip)
-            })?;
-            let mut madctl = Vec::new();
-            for (on, bit) in [
-                (s.mirror_y, "MY"),
-                (s.mirror_x, "MX"),
-                (s.swap_xy, "MV"),
-                (s.bgr, "BGR"),
-            ] {
-                if on {
-                    madctl.push(format!("dcs_qspi::madctl::{bit}"));
-                }
-            }
-            let rddid = match &s.rddid {
-                Some(r) => format!("Some(({:?}, dcs_qspi::init::{}))", r.id, r.table),
-                None => "None".into(),
-            };
-            let _ = writeln!(w, "/// The quad SPI panel: its controller, set-up table and glass.
-pub const PANEL_CHIP: dcs_qspi::Controller = dcs_qspi::chip::{ctl};
-pub const PANEL_TABLE: &[dcs_qspi::Cmd] = dcs_qspi::init::{table};
-/// The table of the glass whose RDDID reads these bytes.
-pub const PANEL_RDDID: Option<([u8; 4], &[dcs_qspi::Cmd])> = {rddid};
-pub const PANEL: dcs_qspi::Panel = dcs_qspi::Panel {{ width: {}, height: {}, x_offset: {}, y_offset: {}, madctl: {}, invert: {} }};
-/// No reset line: a software reset first.
-pub const PANEL_SOFT_RESET: bool = {};",
-                s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
-                if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
-                s.invert, part.reset.is_none());
+        } else if qspi_chip(&part.chip).is_some() {
+            // (its `Desc`)
         } else if rgb_chip(&part.chip).is_some() {
             // (its `Desc`)
         } else if s.table.is_some() || s.rddid.is_some() {
@@ -1848,31 +1820,9 @@ pub const PANEL_SOFT_RESET: bool = {};",
         if let Some(b) = self.aux_i2c() {
             let _ = writeln!(w, "/// The second I2C bus (parts with lines).\npub const I2CAUX_KHZ: u32 = {};", self.bus[b].khz.unwrap_or(400));
         }
-        // ---- parts, and the addresses of the parts by their role
         for (name, part) in &self.part {
             if let Some(a) = part.addr {
                 let _ = writeln!(w, "pub const ADDR_{}: u8 = {a:#04x};", name.to_uppercase());
-            }
-        }
-        for (role, part) in [
-            ("TOUCH", &self.input.touch),
-        ] {
-            if let Some(a) = part.as_ref().and_then(|p| self.part[p].addr) {
-                let _ = writeln!(w, "pub const {role}_ADDR: u8 = {a:#04x};");
-            }
-        }
-        // ---- input
-        if let Some(t) = &self.input.touch {
-            let tr = self.touch_transform();
-            let _ = writeln!(w, "/// From the touch chip's coordinates to the screen's (and the strip of keys below it).\npub const TOUCH: touchpoints::Transform = touchpoints::Transform {{ raw: ({}, {}), mirror_x: {}, mirror_y: {}, swap_xy: {}, size: ({}, {}) }};",
-                tr.0[0], tr.0[1], self.input.touch_mirror_x, self.input.touch_mirror_y, self.input.touch_swap_xy, tr.1[0], tr.1[1]);
-            let _ = writeln!(w, "/// Touch rows down to here: below the screen, keys by equal parts.\npub const TOUCH_H: u16 = {};", tr.1[1]);
-            let mapped = self.input.touch_mirror_x || self.input.touch_mirror_y || self.input.touch_swap_xy || tr.0 != tr.1;
-            let _ = writeln!(w, "/// The transform changes points.\npub const TOUCH_MAPPED: bool = {mapped};");
-            let part = &self.part[t];
-            if part.chip == "gt911" || part.chip == "gt1151" {
-                let addr = part.addr.ok_or("input.touch: a GT911 needs its address")?;
-                let _ = writeln!(w, "pub const TOUCH_VARIANT: gt911::Variant = gt911::Variant::{};\n/// INT's level while the reset ends: the address the chip takes.\npub const TOUCH_STRAP_HIGH: bool = {};", if part.chip == "gt911" { "Gt911" } else { "Gt1151" }, addr == 0x14);
             }
         }
         // ---- power

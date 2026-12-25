@@ -1,2 +1,4 @@
 s3-compact
 s3-oled
+s3-round
+s3-touch-rect

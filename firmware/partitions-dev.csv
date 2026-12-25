@@ -1,0 +1,10 @@
+# 16 MB flash, bring-up builds of the shared images (more than a slot of partitions.csv):
+# one application slot, no self-update; kv, crash and storage where that table has them.
+# Name,    Type, SubType,  Offset,    Size
+nvs,       data, nvs,      0x9000,    0x6000
+otadata,   data, ota,      0xf000,    0x2000
+phy_init,  data, phy,      0x11000,   0x1000
+ota_0,     app,  ota_0,    0x20000,   0x800000
+kv,        0x40, 0x00,     0x820000,  0x20000
+crash,     0x40, 0x01,     0x840000,  0x10000
+storage,   data, littlefs, 0x850000,  0x7B0000

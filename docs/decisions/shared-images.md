@@ -30,7 +30,7 @@
 ## Limits
 
 - All five UIs in one S3 image, with the compact boards' drivers only, are 4,108,864 B.
-- A shared image has no touch panel, quad SPI or e-paper yet, and no ESP32 or P4: their parts
+- A shared image has no e-paper, reflective LCD or DSI panel yet, and no ESP32 or P4: their parts
   still read constants. Releases and the installer use the images of one board.
 
 ## Why
