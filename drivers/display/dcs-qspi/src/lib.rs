@@ -192,7 +192,18 @@ pub const fn sequence<const N: usize>(
     panel: &'static Panel,
 ) -> [Cmd; N] {
     let mut out = [Cmd::new(0, &[]); N];
-    assert!(N == sequence_len(table), "N must be sequence_len(table)");
+    write_sequence(chip, table, panel, &mut out);
+    out
+}
+
+/// [`sequence`] into `out` ([`sequence_len`] long), for a panel known at run time.
+pub const fn write_sequence(
+    chip: &'static Controller,
+    table: &[Cmd],
+    panel: &'static Panel,
+    out: &mut [Cmd],
+) {
+    assert!(out.len() == sequence_len(table), "sequence_len(table) commands");
     let mut i = 0;
     while i < table.len() {
         out[i] = table[i];
@@ -209,7 +220,6 @@ pub const fn sequence<const N: usize>(
         },
         &[],
     );
-    out
 }
 
 /// What the driver needs from the bus. Every call but the pixel ones is one chip select. The

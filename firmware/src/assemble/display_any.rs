@@ -9,6 +9,8 @@ use super::dcs;
 use super::rgb;
 #[cfg(board_display = "ssd1306")]
 use super::oled;
+#[cfg(board_display = "dcs-qspi")]
+use super::qspi;
 use super::{I2cBus, desc, desc::board, table::Screen};
 use crate::fb::FrameBuf;
 
@@ -19,9 +21,11 @@ pub enum Panel {
     Rgb(rgb::Lcd),
     #[cfg(board_display = "ssd1306")]
     Oled(oled::Oled),
+    #[cfg(board_display = "dcs-qspi")]
+    Qspi(qspi::Lcd),
 }
 
-/// Transfers lost (`display_dcs`), copies not finished in time (`display_rgb`).
+/// Transfers lost (`display_dcs`, `display_qspi`), copies not finished in time (`display_rgb`).
 pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
 /// Bring-up: transfers to the panel, and the framebuffer bytes among them.
 #[cfg(feature = "bringup")]
@@ -45,6 +49,8 @@ pub(super) async fn init(
         Screen::Rgb(r) => Panel::Rgb(rgb::start(r, bus, dma, copy).await),
         #[cfg(board_display = "ssd1306")]
         Screen::Oled(_) => Panel::Oled(oled::init(oled_bus(bus)).await),
+        #[cfg(board_display = "dcs-qspi")]
+        Screen::Qspi(_) => Panel::Qspi(qspi::init(dma).await),
     }
 }
 
@@ -72,6 +78,8 @@ pub fn crash_screen(title: &str, text: &str) {
         Screen::Rgb(_) => rgb::crash_screen(title, text),
         #[cfg(board_display = "ssd1306")]
         Screen::Oled(_) => oled::crash_screen(title, text),
+        #[cfg(board_display = "dcs-qspi")]
+        Screen::Qspi(_) => qspi::crash_screen(title, text),
     }
 }
 
@@ -85,6 +93,22 @@ impl Panel {
             Panel::Rgb(p) => p.renew_frame(),
             #[cfg(board_display = "ssd1306")]
             Panel::Oled(p) => p.renew_frame(),
+            #[cfg(board_display = "dcs-qspi")]
+            Panel::Qspi(p) => p.renew_frame(),
+        }
+    }
+}
+
+/// An AMOLED's own brightness.
+#[cfg(board_backlight = "panel")]
+pub use qspi::Brightness;
+#[cfg(board_backlight = "panel")]
+impl Panel {
+    pub fn brightness(&self) -> Option<Brightness> {
+        match self {
+            Panel::Qspi(p) => Some(p.brightness()),
+            #[allow(unreachable_patterns)]
+            _ => None,
         }
     }
 }
@@ -100,6 +124,8 @@ impl Display for Panel {
             Panel::Rgb(p) => p.frame(),
             #[cfg(board_display = "ssd1306")]
             Panel::Oled(p) => p.frame(),
+            #[cfg(board_display = "dcs-qspi")]
+            Panel::Qspi(p) => p.frame(),
         }
     }
 
@@ -111,6 +137,8 @@ impl Display for Panel {
             Panel::Rgb(p) => p.flush(dirty).await,
             #[cfg(board_display = "ssd1306")]
             Panel::Oled(p) => p.flush(dirty).await,
+            #[cfg(board_display = "dcs-qspi")]
+            Panel::Qspi(p) => p.flush(dirty).await,
         }
     }
 }

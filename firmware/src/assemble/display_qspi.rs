@@ -12,7 +12,9 @@
 //! station's power code on the other core sends it between two frames. Windows are widened to what the
 //! controller takes from the framebuffer, which always holds the whole picture; the AXS15231B
 //! (no RASET on this bus) gets the rows from 0 down to the lowest dirty one, full width.
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+#[cfg(not(shared))]
+use core::sync::atomic::AtomicU32;
+use core::sync::atomic::Ordering::Relaxed;
 
 use dcs_qspi::{Cmd, DcsQspi, QspiBus};
 #[cfg(board_backlight = "panel")]
@@ -21,7 +23,6 @@ use embassy_time::{Duration, Instant};
 use esp_hal::{
     Async,
     gpio::{Level, Output, OutputConfig},
-    peripherals::Peripherals,
     spi::{
         Mode,
         master::{Address, Command, Config, DataMode, Spi, SpiDma},
@@ -32,31 +33,90 @@ use station::platform::{Display, Rect};
 
 use crate::fb::FrameBuf;
 
-use super::{FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL, H, W, desc};
+use super::{
+    FLUSH_COUNT, FLUSH_US_FULL, FLUSH_US_MAX, FLUSH_US_TOTAL,
+    desc::{self, board},
+    h,
+    table::{Desc, Qspi, Screen},
+    w,
+};
 
+#[cfg(not(shared))]
 pub type Panel = Lcd;
 
-static CHIP: dcs_qspi::Controller = desc::PANEL_CHIP;
-static PANEL: dcs_qspi::Panel = desc::PANEL;
-/// The set-up, built at compile time; and the one of the glass RDDID tells.
-static SETUP: [Cmd; dcs_qspi::sequence_len(desc::PANEL_TABLE)] =
-    dcs_qspi::sequence(&CHIP, desc::PANEL_TABLE, &PANEL);
-const ALT_TABLE: &[Cmd] = match desc::PANEL_RDDID {
+/// The panel: its controller, set-up tables and glass.
+#[inline(always)]
+const fn qspi_of(d: &'static Desc) -> &'static Qspi {
+    match &d.screen {
+        Screen::Qspi(q) => q,
+        #[cfg(shared)]
+        #[allow(unreachable_patterns)] // (an image of such panels only)
+        _ => panic!("no quad SPI panel"),
+    }
+}
+#[inline(always)]
+fn qspi() -> &'static Qspi {
+    qspi_of(board())
+}
+
+/// The set-up by the controller's table, and by the one of the glass RDDID tells: built at
+/// compile time where the board is known then.
+#[cfg(not(shared))]
+const Q: &Qspi = qspi_of(&desc::BOARD);
+#[cfg(not(shared))]
+const ALT_TABLE: &[Cmd] = match Q.rddid {
     Some((_, t)) => t,
     None => &[],
 };
-static SETUP_ALT: [Cmd; dcs_qspi::sequence_len(ALT_TABLE)] =
-    dcs_qspi::sequence(&CHIP, ALT_TABLE, &PANEL);
+#[cfg(not(shared))]
+static SETUP: [Cmd; dcs_qspi::sequence_len(Q.table)] = setup_of(Q.table);
+#[cfg(not(shared))]
+static SETUP_ALT: [Cmd; dcs_qspi::sequence_len(ALT_TABLE)] = setup_of(ALT_TABLE);
+#[cfg(not(shared))]
+const fn setup_of<const N: usize>(table: &[Cmd]) -> [Cmd; N] {
+    let mut out = [Cmd::new(0, &[]); N];
+    dcs_qspi::write_sequence(&Q.chip, table, &Q.panel, &mut out);
+    out
+}
 
 /// SPI DMA bounce buffer (internal RAM): the framebuffer in PSRAM goes through it.
 const LCD_BOUNCE: usize = 2 * 4092;
 /// RDDID's clock (xiaozhi reads it slowly before the fast one).
 const ID_HZ: u32 = 3_000_000;
 
+/// The buffer: a static, or in a shared image from the internal heap (its other panels have
+/// buffers of their own instead).
+#[cfg(not(shared))]
+macro_rules! bounce {
+    () => {
+        esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap()
+    };
+}
+#[cfg(shared)]
+macro_rules! bounce {
+    () => {{
+        let (descriptors, buffer) = crate::mem::dma_buffer(LCD_BOUNCE, 4092);
+        esp_hal::dma::DmaTxBuf::new(descriptors, buffer).unwrap()
+    }};
+}
+
 /// The panel on its quad SPI bus with DMA, set up and black. It must be out of reset and
 /// supplied (the power-up sequence).
-pub(super) async fn init(
-    spi: desc::ScreenPeriph,
+#[cfg(shared)]
+pub(super) async fn init(dma: desc::ScreenDma) -> Lcd {
+    #[allow(irrefutable_let_patterns)] // (an image of such panels only)
+    let super::table::ScreenWires::Qspi { port, sclk, data, cs } = *desc::screen_wires() else {
+        panic!("no quad SPI panel");
+    };
+    start(desc::spi(port), dma, desc::pin(sclk), data.map(desc::pin), desc::pin(cs)).await
+}
+
+#[cfg(not(shared))]
+pub(super) use start as init;
+
+#[inline(always)]
+pub(super) async fn start(
+    spi: impl esp_hal::spi::master::Instance + 'static,
     dma: desc::ScreenDma,
     sck: impl esp_hal::gpio::OutputPin + 'static,
     sio: [esp_hal::gpio::AnyPin<'static>; 4],
@@ -64,7 +124,7 @@ pub(super) async fn init(
 ) -> Lcd {
     let (dma_rx, dma_tx) = (
         esp_hal::dma_rx_buffer!(32).unwrap(),
-        esp_hal::dma_tx_buffer!(LCD_BOUNCE).unwrap(),
+        bounce!(),
     );
     let [d0, d1, d2, d3] = sio;
     let spi = Spi::new(
@@ -90,34 +150,45 @@ pub(super) async fn init(
     };
     // the glass's table (by RDDID where the board has two), then the bus's clock
     let mut delay = embassy_time::Delay;
-    let mut drv = DcsQspi::new(bus, &CHIP, &PANEL);
-    if desc::PANEL_SOFT_RESET {
+    let mut drv = DcsQspi::new(bus, &qspi().chip, &qspi().panel);
+    if qspi().soft_reset {
         let _ = drv.soft_reset(&mut delay).await;
     }
-    let mut setup: &'static [Cmd] = &SETUP;
-    if let Some((want, _)) = desc::PANEL_RDDID {
+    let mut alt = false;
+    if let Some((want, _)) = qspi().rddid {
         let mut id = [0u8; 4];
         let _ = drv.read(dcs_qspi::cmd::RDDID, &mut id).await;
-        let alt = id == want;
+        alt = id == want;
         log::info!(
             "lcd: RDDID {id:02x?}: the {} table",
             if alt { "glass's own" } else { "first" }
         );
-        if alt {
-            setup = &SETUP_ALT;
-        }
     }
+    #[cfg(not(shared))]
+    let setup: &'static [Cmd] = if alt { &SETUP_ALT } else { &SETUP };
+    #[cfg(shared)]
+    let setup = {
+        let table = match qspi().rddid {
+            Some((_, table)) if alt => table,
+            _ => qspi().table,
+        };
+        let mut out = alloc::vec![Cmd::new(0, &[]); dcs_qspi::sequence_len(table)];
+        dcs_qspi::write_sequence(&qspi().chip, table, &qspi().panel, &mut out);
+        out
+    };
+    #[cfg(shared)]
+    let setup = &setup[..];
     let mut bus = drv.release();
     let _ = bus.spi.apply_config(
         &Config::default()
-            .with_frequency(Rate::from_hz(desc::SCREEN_HZ))
+            .with_frequency(Rate::from_hz(qspi().hz))
             .with_mode(Mode::_0),
     );
-    let mut drv = DcsQspi::new(bus, &CHIP, &PANEL);
+    let mut drv = DcsQspi::new(bus, &qspi().chip, &qspi().panel);
     let _ = drv.init(setup, &mut delay).await;
-    let fb = FrameBuf::new(W, H);
+    let fb = FrameBuf::new(w(), h());
     // black before the panel is switched on (an AMOLED shows its RAM at once)
-    send(&mut drv, &fb, 0, 0, W, H).await;
+    send(&mut drv, &fb, 0, 0, w(), h()).await;
     let _ = drv.display_on().await;
     Lcd {
         #[cfg(board_backlight = "panel")]
@@ -282,19 +353,24 @@ impl QspiBus for QBus {
 }
 
 /// Bring-up: SPI transfers to the panel, and the framebuffer bytes among them.
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_XFERS: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature = "bringup")]
+#[cfg(all(feature = "bringup", not(shared)))]
 pub static LCD_FB_BYTES: AtomicU32 = AtomicU32::new(0);
 
 /// Transfers to the panel whose completion never arrived.
+#[cfg(not(shared))]
 pub static LCD_LOST: AtomicU32 = AtomicU32::new(0);
+#[cfg(shared)]
+use super::display::LCD_LOST;
+#[cfg(all(feature = "bringup", shared))]
+use super::display::{LCD_FB_BYTES, LCD_XFERS};
 
 impl Lcd {
     /// A new framebuffer, allocated by the core that calls (the APP core, at its start). The
     /// picture is kept.
     pub fn renew_frame(&mut self) {
-        let mut fb = FrameBuf::new(W, H);
+        let mut fb = FrameBuf::new(w(), h());
         fb.copy_from(&self.fb);
         self.fb = fb;
     }
@@ -313,23 +389,23 @@ impl Lcd {
 }
 
 /// Send a rectangle of the framebuffer, widened to the windows the controller takes.
-async fn send(drv: &mut DcsQspi<QBus>, fb: &FrameBuf, x: usize, y: usize, w: usize, h: usize) {
-    let (x, y, w, h) = drv.align(x as u16, y as u16, w as u16, h as u16);
-    let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
+async fn send(drv: &mut DcsQspi<QBus>, fb: &FrameBuf, x: usize, y: usize, cols: usize, rows: usize) {
+    let (x, y, cols, rows) = drv.align(x as u16, y as u16, cols as u16, rows as u16);
+    let (x, y, cols, rows) = (x as usize, y as usize, cols as usize, rows as usize);
     #[cfg(feature = "bringup")]
-    LCD_FB_BYTES.fetch_add(2 * (w * h) as u32, Relaxed);
+    LCD_FB_BYTES.fetch_add(2 * (cols * rows) as u32, Relaxed);
     if drv
-        .begin_pixels(x as u16, y as u16, w as u16, h as u16)
+        .begin_pixels(x as u16, y as u16, cols as u16, rows as u16)
         .await
         .is_err()
     {
         return;
     }
-    if w == W {
-        let _ = drv.pixels(&fb.rows(0, H)[y * W * 2..(y + h) * W * 2]).await;
+    if cols == w() {
+        let _ = drv.pixels(&fb.rows(0, h())[y * cols * 2..(y + rows) * cols * 2]).await;
     } else {
-        for row in y..y + h {
-            let _ = drv.pixels(fb.row(x, row, w)).await;
+        for row in y..y + rows {
+            let _ = drv.pixels(fb.row(x, row, cols)).await;
         }
     }
     let _ = drv.end_pixels().await;
@@ -344,13 +420,13 @@ impl Lcd {
         match REQ.swap(0, Relaxed) {
             1 => {
                 crate::probe::lcd::draw(&mut self.fb);
-                self.flush_rect(0, 0, W, H).await;
+                self.flush_rect(0, 0, w(), h()).await;
                 HOLD.store(true, Relaxed);
                 log::info!("lcd: colour test on the panel (and in the framebuffer: `shot`)");
             }
             2 => {
                 HOLD.store(false, Relaxed);
-                self.flush_rect(0, 0, W, H).await;
+                self.flush_rect(0, 0, w(), h()).await;
                 log::info!("lcd: colour test ended");
             }
             3 => {
@@ -388,9 +464,9 @@ impl Display for Lcd {
         #[allow(unused_mut)]
         let mut drv = self.drv.get().await;
         let drv = &mut *drv;
-        if CHIP.raset {
+        if qspi().chip.raset {
             for r in dirty {
-                let r = r.intersect(&Rect::new(0, 0, W as i32, H as i32));
+                let r = r.intersect(&Rect::new(0, 0, w() as i32, h() as i32));
                 if !r.is_empty() {
                     px += r.area();
                     send(drv, &self.fb, r.x as usize, r.y as usize, r.w as usize, r.h as usize).await;
@@ -398,17 +474,17 @@ impl Display for Lcd {
             }
         } else {
             // bands only: the rows from 0 down to the lowest dirty one, in one band
-            let bottom = dirty.iter().map(|r| r.y + r.h).max().unwrap_or(0).clamp(0, H as i32);
+            let bottom = dirty.iter().map(|r| r.y + r.h).max().unwrap_or(0).clamp(0, h() as i32);
             if bottom > 0 {
-                px = W as i32 * bottom;
-                send(drv, &self.fb, 0, 0, W, bottom as usize).await;
+                px = w() as i32 * bottom;
+                send(drv, &self.fb, 0, 0, w(), bottom as usize).await;
             }
         }
         let us = t0.elapsed().as_micros() as u32;
         FLUSH_COUNT.fetch_add(1, Relaxed);
         FLUSH_US_TOTAL.fetch_add(us, Relaxed);
         FLUSH_US_MAX.fetch_max(us, Relaxed);
-        if px as usize == W * H {
+        if px as usize == w() * h() {
             FLUSH_US_FULL.store(us, Relaxed);
         }
     }
@@ -423,14 +499,19 @@ impl Display for Lcd {
 pub fn crash_screen(title: &str, text: &str) {
     use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Rgb565, prelude::*};
     // a band of rows aligned for every controller (columns in fours, even rows)
-    const BAND: usize = 8;
+    // (a shared image's is as wide as its widest screen)
+    #[cfg(not(shared))]
+    use super::W as W_MAX;
+    #[cfg(shared)]
+    use desc::W_MAX;
+    const BAND: usize = if cfg!(shared) { 4 } else { 8 };
     struct Strip {
         y0: i32,
-        px: [u8; W * BAND * 2],
+        px: [u8; W_MAX * BAND * 2],
     }
     impl OriginDimensions for Strip {
         fn size(&self) -> Size {
-            Size::new(W as u32, H as u32)
+            Size::new(w() as u32, h() as u32)
         }
     }
     impl DrawTarget for Strip {
@@ -442,8 +523,8 @@ pub fn crash_screen(title: &str, text: &str) {
         ) -> Result<(), Self::Error> {
             for Pixel(p, c) in pixels {
                 let y = p.y - self.y0;
-                if p.x >= 0 && (p.x as usize) < W && y >= 0 && (y as usize) < BAND {
-                    let i = 2 * (y as usize * W + p.x as usize);
+                if p.x >= 0 && (p.x as usize) < w() && y >= 0 && (y as usize) < BAND {
+                    let i = 2 * (y as usize * w() + p.x as usize);
                     let v = embedded_graphics_core::pixelcolor::raw::RawU16::from(c).into_inner();
                     [self.px[i], self.px[i + 1]] = v.to_be_bytes();
                 }
@@ -451,27 +532,44 @@ pub fn crash_screen(title: &str, text: &str) {
             Ok(())
         }
     }
-    let p = unsafe { Peripherals::steal() };
-    let Ok(spi) = Spi::new(
-        desc::periph!(p, screen),
-        Config::default().with_frequency(Rate::from_mhz(20)),
-    ) else {
-        return;
+    let cfg = Config::default().with_frequency(Rate::from_mhz(20));
+    #[cfg(not(shared))]
+    let (spi, cs) = {
+        let p = unsafe { esp_hal::peripherals::Peripherals::steal() };
+        let Ok(spi) = Spi::new(desc::periph!(p, screen), cfg) else {
+            return;
+        };
+        let spi = spi
+            .with_sck(desc::pin!(p, screen_sclk))
+            .with_sio0(desc::pin!(p, screen_d0))
+            .with_sio1(desc::pin!(p, screen_d1))
+            .with_sio2(desc::pin!(p, screen_d2))
+            .with_sio3(desc::pin!(p, screen_d3));
+        (spi, desc::pin!(p, screen_cs))
     };
-    let mut spi = spi
-        .with_sck(desc::pin!(p, screen_sclk))
-        .with_sio0(desc::pin!(p, screen_d0))
-        .with_sio1(desc::pin!(p, screen_d1))
-        .with_sio2(desc::pin!(p, screen_d2))
-        .with_sio3(desc::pin!(p, screen_d3));
-    let mut cs = Output::new(
-        desc::pin!(p, screen_cs),
-        Level::High,
-        OutputConfig::default(),
-    );
+    #[cfg(shared)]
+    let (spi, cs) = {
+        #[allow(irrefutable_let_patterns)] // (an image of such panels only)
+        let super::table::ScreenWires::Qspi { port, sclk, data, cs } = *desc::screen_wires() else {
+            return;
+        };
+        let Ok(spi) = Spi::new(desc::spi(port), cfg) else {
+            return;
+        };
+        let [d0, d1, d2, d3] = data.map(desc::pin);
+        let spi = spi
+            .with_sck(desc::pin(sclk))
+            .with_sio0(d0)
+            .with_sio1(d1)
+            .with_sio2(d2)
+            .with_sio3(d3);
+        (spi, desc::pin(cs))
+    };
+    let mut spi = spi;
+    let mut cs = Output::new(cs, Level::High, OutputConfig::default());
     let mut strip = Strip {
         y0: 0,
-        px: [0; W * BAND * 2],
+        px: [0; W_MAX * BAND * 2],
     };
     fn command(spi: &mut Spi<'_, esp_hal::Blocking>, cs: &mut Output, cmd: u8, data: &[u8]) {
         let (c, a) = QBus::header(dcs_qspi::op::WRITE, cmd, false);
@@ -484,16 +582,17 @@ pub fn crash_screen(title: &str, text: &str) {
         let e = s + n - 1;
         [(s >> 8) as u8, s as u8, (e >> 8) as u8, e as u8]
     };
-    for band in 0..H / BAND {
+    let (chip, panel) = (&qspi().chip, &qspi().panel);
+    for band in 0..h() / BAND {
         strip.y0 = (band * BAND) as i32;
         crate::fb::draw_crash_text(&mut strip, title, text);
-        command(&mut spi, &mut cs, CASET, &span(PANEL.x_offset as usize, W));
-        let ramwr = if CHIP.raset {
+        command(&mut spi, &mut cs, CASET, &span(panel.x_offset as usize, w()));
+        let ramwr = if chip.raset {
             command(
                 &mut spi,
                 &mut cs,
                 RASET,
-                &span(PANEL.y_offset as usize + band * BAND, BAND),
+                &span(panel.y_offset as usize + band * BAND, BAND),
             );
             RAMWR
         } else if band == 0 {
@@ -504,12 +603,12 @@ pub fn crash_screen(title: &str, text: &str) {
         // the header in front of the first piece, then the band's bytes in pieces
         cs.set_low();
         let mut first = true;
-        for piece in strip.px.chunks(64) {
+        for piece in strip.px[..w() * BAND * 2].chunks(64) {
             let (c, a) = if first {
                 QBus::header(
-                    CHIP.pixel_op,
+                    chip.pixel_op,
                     ramwr,
-                    CHIP.pixel_op == dcs_qspi::op::PIXELS_QUAD_ADDRESS,
+                    chip.pixel_op == dcs_qspi::op::PIXELS_QUAD_ADDRESS,
                 )
             } else {
                 (Command::None, Address::None)

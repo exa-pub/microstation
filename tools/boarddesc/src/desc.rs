@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::{
-    chip_kind, dcs_table, i2c_amp, line_host, rail, rgb_chip, Battery, Bus, Key, Line, Part, PowerStep, Board,
+    chip_kind, dcs_table, i2c_amp, line_host, qspi_chip, rail, rgb_chip, touch_driver, Battery, Bus, Key, Line, Part, PowerStep, Board,
     SetupLine,
 };
 
@@ -25,8 +25,10 @@ impl Board {
         field("pmic", self.pmic_desc()?);
         field("backlight", self.backlight_desc()?);
         field("screen", self.screen_desc()?);
+        field("touch", self.touch_desc()?);
         field("keys", self.keys_desc()?);
         field("audio", self.audio_desc()?);
+        field("rtc", self.rtc_desc()?);
         if shared {
             field("wires", self.wires()?);
         }
@@ -214,6 +216,33 @@ impl Board {
                 s.invert, part.reset.is_none()
             ));
         }
+        if let Some((ctl, default)) = qspi_chip(&part.chip) {
+            let table = s.table.as_deref().or(default).ok_or_else(|| {
+                format!("station.screen.table: name the {} set-up table (dcs_qspi::init)", part.chip)
+            })?;
+            let mut madctl = Vec::new();
+            for (on, bit) in [
+                (s.mirror_y, "MY"),
+                (s.mirror_x, "MX"),
+                (s.swap_xy, "MV"),
+                (s.bgr, "BGR"),
+            ] {
+                if on {
+                    madctl.push(format!("dcs_qspi::madctl::{bit}"));
+                }
+            }
+            let rddid = match &s.rddid {
+                Some(r) => format!("Some(({:?}, dcs_qspi::init::{}))", r.id, r.table),
+                None => "None".into(),
+            };
+            let hz = bus.and_then(|b| b.mhz).ok_or("screen: its bus needs mhz (station.bus)")? * 1_000_000;
+            return Ok(format!(
+                "Screen::Qspi(Qspi {{ hz: {hz}, chip: dcs_qspi::chip::{ctl}, table: dcs_qspi::init::{table}, panel: dcs_qspi::Panel {{ width: {}, height: {}, x_offset: {}, y_offset: {}, madctl: {}, invert: {} }}, rddid: {rddid}, soft_reset: {} }})",
+                s.pixels[0], s.pixels[1], s.offset[0], s.offset[1],
+                if madctl.is_empty() { "0".into() } else { madctl.join(" | ") },
+                s.invert, part.reset.is_none()
+            ));
+        }
         if let c @ ("ssd1306" | "sh1106") = part.chip.as_str() {
             let [mut gw, mut gh] = s.pixels;
             if s.swap_xy {
@@ -274,6 +303,43 @@ impl Board {
         ))
     }
 
+    fn touch_desc(&self) -> Result<String, String> {
+        let Some(t) = &self.input.touch else {
+            return Ok("Touch::None".into());
+        };
+        let i = &self.input;
+        let part = &self.part[t];
+        let addr = part.addr.ok_or("input.touch: its address")?;
+        let (raw, size) = self.touch_transform();
+        let map = if i.touch_mirror_x || i.touch_mirror_y || i.touch_swap_xy || raw != size {
+            format!(
+                "Some(touchpoints::Transform {{ raw: ({}, {}), mirror_x: {}, mirror_y: {}, swap_xy: {}, size: ({}, {}) }})",
+                raw[0], raw[1], i.touch_mirror_x, i.touch_mirror_y, i.touch_swap_xy, size[0], size[1]
+            )
+        } else {
+            "None".into()
+        };
+        let chip = match touch_driver(&part.chip).ok_or("input.touch: not a touch chip")? {
+            "gt911" => {
+                let variant = if part.chip == "gt911" { "Gt911" } else { "Gt1151" };
+                format!("Gt911(gt911::Variant::{variant}, {})", addr == 0x14)
+            }
+            c => rail(c),
+        };
+        Ok(format!(
+            "Touch::Panel(TouchPanel {{ chip: TouchChip::{chip}, addr: {addr:#04x}, map: {map}, h: {} }})",
+            size[1]
+        ))
+    }
+
+    fn rtc_desc(&self) -> Result<String, String> {
+        let Some((_, rtc)) = self.part_of_kind("rtc") else {
+            return Ok("Rtc::None".into());
+        };
+        let chip = if rtc.chip == "pcf8563" { "bm8563" } else { rtc.chip.as_str() };
+        Ok(format!("Rtc::{}({:#04x})", rail(chip), rtc.addr.ok_or("the clock's address")?))
+    }
+
     /// The keys the UI reads (A, B, C; a knob's push is B), the power key.
     fn keys_desc(&self) -> Result<String, String> {
         let keys = &self.input.keys;
@@ -296,10 +362,11 @@ impl Board {
             .collect();
         let windows = self.ladder_windows()?;
         let read = self.cfgs()?.iter().any(|(k, v)| *k == "board_keys" && v != "none");
-        let polled = if !read {
+        if !read {
             // (a touch board's keys are not the UI's)
-            "Polled::None".into()
-        } else if !at.is_empty() {
+            return Ok("Keys { count: 0, soc: 0, high: [false; 3], of: [Key::A, Key::B, Key::C], power: None, off_ms: 0, polled: Polled::None, pmic: None }".into());
+        }
+        let polled = if !at.is_empty() {
             format!("Polled::Expander(&[{}])", at.join(", "))
         } else if !windows.is_empty() {
             format!(
@@ -467,15 +534,18 @@ impl Board {
         let keys: Vec<String> = (0..3)
             .map(|i| self.input.keys.get(i).and_then(|k| k.pin).unwrap_or(NO_PIN).to_string())
             .collect();
+        let touch_int = self.input.touch.as_ref().and_then(|t| self.part[t].int.as_ref());
+        let touch_int = touch_int.and_then(|r| self.soc_pin(r)).unwrap_or(NO_PIN);
         let (battery, divider) = self.battery_pad().unwrap_or((NO_PIN, 1));
         let [a, b] = self.input.knob.as_ref().map_or([NO_PIN; 2], |(_, p)| *p);
         Ok(format!(
-            "Wires {{ psram_octal: {}, uart_rx: {}, lines: &[{}], {roles}i2c: {}, i2caux: {}, light: {light}, keys: [{}], knob: [{a}, {b}], ladder: {}, battery: {battery}, battery_divider: {divider}, screen: {}, audio: {}, mic: {} }}",
+            "Wires {{ psram_octal: {}, uart_rx: {}, lines: &[{}], {roles}i2c: {}, i2caux: {}, light: {light}, touch_int: {touch_int}, touch_bus: {}, keys: [{}], knob: [{a}, {b}], ladder: {}, battery: {battery}, battery_divider: {divider}, screen: {}, audio: {}, mic: {} }}",
             self.chip.psram.as_deref() == Some("octal"),
             self.console.uart.as_ref().map_or(NO_PIN, |b| pin(&self.bus[b], "rx")),
             lines.join(", "),
             i2c(self.main_i2c()),
             i2c(self.aux_i2c()),
+            i2c(self.touch_bus()),
             keys.join(", "),
             self.ladder_pad().unwrap_or(NO_PIN),
             self.screen_wires()?,
@@ -531,6 +601,12 @@ impl Board {
                 bus.port.unwrap_or(0),
                 pin(bus, "sclk"),
                 pin(bus, "mosi")
+            ),
+            _ if qspi_chip(&part.chip).is_some() => format!(
+                "ScreenWires::Qspi {{ port: {}, sclk: {}, data: [{}], cs: {cs} }}",
+                bus.port.unwrap_or(0),
+                pin(bus, "sclk"),
+                data(4)
             ),
             "i2c" => format!(
                 "ScreenWires::I2c {{ own: {}, bus: {} }}",

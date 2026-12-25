@@ -20,8 +20,10 @@ pub struct Desc {
     pub pmic: Pmic,
     pub backlight: Backlight,
     pub screen: Screen,
+    pub touch: Touch,
     pub keys: Keys,
     pub audio: Audio,
+    pub rtc: Rtc,
     /// Pins and peripherals as numbers (an image of one board takes them typed: `desc::pin!`,
     /// `desc::periph!`).
     #[cfg(shared)]
@@ -82,12 +84,15 @@ pub enum Screen {
     Dcs(Dcs),
     #[cfg(board_display = "rgb")]
     Rgb(Rgb),
+    #[cfg(board_display = "dcs-qspi")]
+    Qspi(Qspi),
     #[cfg(board_display = "ssd1306")]
     Oled(Oled),
     /// (the panels whose modules read constants: `desc::PANEL`, `desc::EPD_*`, ...)
     #[cfg(not(any(
         board_display = "dcs-spi",
         board_display = "dcs-i80",
+        board_display = "dcs-qspi",
         board_display = "rgb",
         board_display = "ssd1306"
     )))]
@@ -101,6 +106,20 @@ pub struct Dcs {
     /// The controller's set-up table and the glass.
     pub table: &'static [dcs_spi::Cmd],
     pub panel: dcs_spi::Panel,
+    /// No reset line: a software reset first.
+    pub soft_reset: bool,
+}
+
+/// A MIPI-DCS panel on quad SPI.
+#[cfg(board_display = "dcs-qspi")]
+pub struct Qspi {
+    pub hz: u32,
+    pub chip: dcs_qspi::Controller,
+    /// The controller's set-up table and the glass.
+    pub table: &'static [dcs_qspi::Cmd],
+    pub panel: dcs_qspi::Panel,
+    /// The table of the glass whose RDDID reads these bytes.
+    pub rddid: Option<([u8; 4], &'static [dcs_qspi::Cmd])>,
     /// No reset line: a software reset first.
     pub soft_reset: bool,
 }
@@ -134,6 +153,57 @@ pub enum RgbSetup {
     /// A TCA9554's address, the bits of CS, SCL and SDA.
     #[cfg(board_panel_setup = "tca9554")]
     Tca9554(u8, u8, u8, u8),
+}
+
+/// The touch panel.
+pub enum Touch {
+    None,
+    #[cfg(any(board_input = "touch", board_input = "both"))]
+    Panel(TouchPanel),
+}
+
+#[cfg(any(board_input = "touch", board_input = "both"))]
+pub struct TouchPanel {
+    pub chip: TouchChip,
+    pub addr: u8,
+    /// From its coordinates to the screen's (and the strip of keys below it), where they differ.
+    pub map: Option<touchpoints::Transform>,
+    /// Touch rows down to here: below the screen, keys by equal parts.
+    pub h: u16,
+}
+
+#[cfg(any(board_input = "touch", board_input = "both"))]
+#[derive(Clone, Copy)]
+pub enum TouchChip {
+    #[cfg(board_touch = "ft6336u")]
+    Ft6336u,
+    #[cfg(board_touch = "cst816")]
+    Cst816,
+    /// INT's level while its reset ends picks its address.
+    #[cfg(board_touch = "gt911")]
+    Gt911(gt911::Variant, bool),
+    #[cfg(board_touch = "tt21100")]
+    Tt21100,
+    #[cfg(board_touch = "spd2010")]
+    Spd2010,
+    #[cfg(board_touch = "axs15231b")]
+    Axs15231b,
+    #[cfg(board_touch = "st77922")]
+    St77922,
+    #[cfg(board_touch = "cst92xx")]
+    Cst92xx,
+    #[cfg(board_touch = "cst3530")]
+    Cst3530,
+}
+
+/// The real-time clock, at its address.
+#[derive(Clone, Copy)]
+pub enum Rtc {
+    None,
+    #[cfg(board_rtc = "bm8563")]
+    Bm8563(u8),
+    #[cfg(board_rtc = "pcf85063a")]
+    Pcf85063a(u8),
 }
 
 /// The keys the UI reads.
@@ -292,6 +362,9 @@ pub struct Wires {
     pub i2caux: I2cWires,
     /// The backlight's PWM pin.
     pub light: u8,
+    /// The touch chip's interrupt, and its I2C bus where it has one to itself.
+    pub touch_int: u8,
+    pub touch_bus: I2cWires,
     pub keys: [u8; 3],
     pub knob: [u8; 2],
     /// The resistor ladder's pad.
@@ -341,6 +414,8 @@ pub enum ScreenWires {
     Spi { port: u8, sclk: u8, mosi: u8, cs: u8, dc: u8 },
     #[cfg(board_display = "dcs-i80")]
     I80 { wr: u8, data: [u8; 8], cs: u8, dc: u8 },
+    #[cfg(board_display = "dcs-qspi")]
+    Qspi { port: u8, sclk: u8, data: [u8; 4], cs: u8 },
     /// An OLED's I2C bus: its own, or the board's.
     #[cfg(board_display = "ssd1306")]
     I2c { own: bool, bus: I2cWires },

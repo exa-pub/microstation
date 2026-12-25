@@ -56,6 +56,14 @@ pub fn cfgs(boards: &[&Board]) -> Result<Vec<(&'static str, String)>, String> {
             }
         }
     }
+    // boards with a touch panel alone, with keys alone: the image reads both
+    if out.iter().filter(|(k, _)| *k == "board_input").count() > 1 {
+        out.retain(|(k, v)| *k != "board_input" || v == "both");
+        let both = ("board_input", "both".to_string());
+        if !out.contains(&both) {
+            out.push(both);
+        }
+    }
     Ok(out)
 }
 
