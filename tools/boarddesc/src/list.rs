@@ -128,7 +128,8 @@ pub fn page(boards: &[(String, Board)]) -> String {
         "\n- **Calls:** *duplex*: you can talk over the bot; *in turns*: the microphone waits while the bot\n  \
          speaks, a tap or a key interrupts it.\n\
          - **Memory:** flash / PSRAM.\n\
-         - **Id:** what `firmware/build.sh` and the release files call the board.\n\
+         - **Id:** what `firmware/build.sh` and the flash call the board. Boards with one chip and UI share\n  \
+         one [firmware image](decisions/shared-images.md).\n\
          - The ESP32-P4 boards need chip revision v3.\n\n\
          ## How a board is tested\n\n\
          | | Emulator | Hardware |\n| --- | --- | --- |\n\

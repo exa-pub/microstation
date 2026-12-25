@@ -1,4 +1,4 @@
-// Test data: merged images, flash contents and a GitHub release list, shaped like the real ones
+// Test data: release files, flash contents and a GitHub release list, shaped like the real ones
 // (partition tables of firmware/partitions*.csv, an application descriptor at 0x20 of each app).
 import { FakeDevice, FakePort, FakeSerial } from './fake-esp.mjs';
 export { FakeSerial };
@@ -14,10 +14,14 @@ const TABLES = {
 };
 const CHIP = { esp32: { chipId: 0, boot: 0x1000 }, esp32s3: { chipId: 9, boot: 0x0 }, esp32p4: { chipId: 18, boot: 0x2000 } };
 
+const layout = (b, kv) => ({ chip: b.soc, ...CHIP[b.soc], ...TABLES[kv], kv, flashBytes: b.flashBytes });
 /** Board id → its chip, flash and layout. */
-export const LAYOUT = Object.fromEntries(BOARDS.map((b) => [b.id, {
-  chip: b.soc, ...CHIP[b.soc], ...TABLES[b.settingsAt], kv: b.settingsAt, flashBytes: b.flashBytes,
-}]));
+export const LAYOUT = Object.fromEntries(BOARDS.map((b) => [b.id, layout(b, b.settingsAt)]));
+/** The same in the releases with an image per board: 8 MB boards had another partition table. */
+export const OLD_LAYOUT = Object.fromEntries(BOARDS.map((b) => [b.id, layout(b, b.flashMb === 8 ? 0x760000 : b.settingsAt)]));
+/** The shared images → their boards. */
+export const IMAGES = {};
+for (const b of BOARDS) (IMAGES[b.image] ||= []).push(b.id);
 
 function partitionTable(l) {
   const rows = [
@@ -61,14 +65,23 @@ export function appImage(chipId, version, size = 64 * 1024) {
   return a;
 }
 
-/** A merged image as release.sh makes it: bootloader, partition table, gap (0xFF), app. */
-export function mergedImage(boardId, version, appSize, l = LAYOUT[boardId]) {
+/** A merged image as espflash makes it: bootloader, partition table, gap (0xFF), app. */
+export function fullImage(boardId, version, appSize, l = LAYOUT[boardId]) {
   const app = appImage(l.chipId, version, appSize);
   const img = new Uint8Array(l.slots[0] + app.length).fill(0xff);
   img.set(header(l.chipId), l.boot);
   img.set(partitionTable(l), 0x8000);
   img.set(app, l.slots[0]);
   return img;
+}
+
+/** An image's update package (crates/fwupdate/src/package.rs): a header, the application. */
+export function updatePackage(chipId, version, appSize) {
+  const app = appImage(chipId, version, appSize);
+  const out = new Uint8Array(128 + app.length);
+  out.set(new TextEncoder().encode('GBFW'));
+  out.set(app, 128);
+  return out;
 }
 
 export function otadataEntry(seq) {
@@ -89,7 +102,7 @@ export const KV_MARK = new TextEncoder().encode('wifi=Guest session=fake');
 export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0', kvAt = null } = {}) {
   const l = kvAt === null ? LAYOUT[boardId] : { ...LAYOUT[boardId], ...TABLES[kvAt], kv: kvAt };
   const flash = new Uint8Array(l.flashBytes).fill(0xff);
-  flash.set(mergedImage(boardId, old, 4096, l));
+  flash.set(fullImage(boardId, old, 4096, l));
   if (installed) {
     flash.set(appImage(l.chipId, installed, 4096), l.slots[1]);
     flash.set(otadataEntry(2), 0xf000);
@@ -100,7 +113,9 @@ export function stationFlash(boardId, { old = '0.0.5', installed = '0.1.0', kvAt
 
 /**
  * A FakePort with a station behind it: {board, busy, silent, blockDelay, installed, inRom,
- * loseReadBytes, macOpen, reenumerate, kvAt, stallInApp, bursty, revision, flashMb: an empty flash of this size}; with `serial` (a FakeSerial) the port is registered there.
+ * loseReadBytes, macOpen, reenumerate, kvAt, stallInApp, bursty, revision, idSector: bytes left
+ * where the board's id is, flashMb: an empty flash of this size}; with `serial` (a FakeSerial) the
+ * port is registered there.
  */
 export function createFakePort(cfg, serial = null) {
   const device = new FakeDevice({
@@ -110,6 +125,7 @@ export function createFakePort(cfg, serial = null) {
     blockDelay: cfg.blockDelay || 0,
     revision: cfg.revision ?? null,
   });
+  if (cfg.idSector) device.flash.set(cfg.idSector, 0x12000);
   if (cfg.pauseAtBlock) device.pauseAtBlock = cfg.pauseAtBlock;
   if (cfg.inRom) device.mode = 'rom'; // BOOT held while plugging in
   if (cfg.loseReadBytes) device.loseReadBytes = cfg.loseReadBytes;
@@ -121,11 +137,13 @@ export function createFakePort(cfg, serial = null) {
 const BOTH = ['core2-v13', 'epaper-1in54-v2'];
 export const ALL = BOARDS.map((b) => b.id);
 
-/** Releases as they were while only two boards had files: tag → [boards with a full image]. */
+/** Releases with an image per board, first for two boards: tag → [boards with a full image]. */
 export const TWO_PLAN = { 'v0.2.0-rc.2': BOTH, 'v0.2.0-rc.1': BOTH, 'v0.1.1': BOTH, 'v0.1.0': BOTH };
-/** Then a candidate with every board, and at last a stable release. */
-export const CANDIDATE_PLAN = { ...TWO_PLAN, 'v0.2.0-rc.2': ALL };
-export const ALL_PLAN = { ...CANDIDATE_PLAN, 'v0.2.0': ALL };
+/** Then a candidate with the shared images, and at last a stable release. */
+export const CANDIDATE_PLAN = { ...TWO_PLAN, 'v0.2.0-rc.2': IMAGES };
+export const ALL_PLAN = { ...CANDIDATE_PLAN, 'v0.2.0': IMAGES };
+/** A stable release with an image for every board (v0.5.0) below a candidate with shared ones. */
+export const OLD_ALL_PLAN = { 'v0.2.0-rc.2': IMAGES, 'v0.1.1': ALL, 'v0.1.0': BOTH };
 
 const DATES = {
   'v0.2.0': '2026-12-14T08:12:00Z', 'v0.2.0-rc.2': '2026-12-13T21:41:54Z', 'v0.2.0-rc.1': '2026-12-13T20:56:19Z',
@@ -137,21 +155,31 @@ export function releasesIndex(assets) {
   const tags = [...new Set(Object.keys(assets).map((k) => k.split('/')[0]))];
   return tags.map((tag) => ({
     tag_name: tag, prerelease: tag.includes('-rc.'), published_at: DATES[tag],
+    ...(Object.keys(assets).some((k) => k.startsWith(tag + '/') && k.endsWith('.gbfw')) ? { images: IMAGES } : {}),
     assets: Object.keys(assets).filter((k) => k.startsWith(tag + '/')).map((k) => ({ name: k.slice(tag.length + 1), size: assets[k].length })),
   }));
 }
 
-/** Release assets by "tag/name": full images (each board's of another size) and checksums.txt. */
+/** Release assets by "tag/name": the files of the plan (each image of another size) and checksums.txt. */
 export async function releaseAssets(plan = TWO_PLAN) {
   const out = {};
   for (const [tag, boards] of Object.entries(plan)) {
     const version = tag.slice(1);
+    const files = {};
+    if (boards === IMAGES) {
+      for (const [i, [image, ids]] of Object.entries(IMAGES).entries()) {
+        files[`${image}-${version}.gbfw`] = updatePackage(LAYOUT[ids[0]].chipId, version, (120 + 14 * i) * 1024);
+        for (const b of BOARDS.filter((x) => x.image === image)) {
+          files[`${image}-${version}-boot-${b.flashMb}mb.bin`] ||= fullImage(b.id, version, 0).slice(0, 0x9000);
+        }
+      }
+    } else {
+      for (const [i, b] of boards.entries()) files[`${b}-${version}-full.bin`] = fullImage(b, version, (i < 2 ? 164 - 14 * i : 8 + (i % 8)) * 1024, OLD_LAYOUT[b]);
+    }
     const lines = [];
-    for (const [i, b] of boards.entries()) {
-      const name = `${b}-${version}-full.bin`;
-      const img = mergedImage(b, version, (i < 2 ? 164 - 14 * i : 8 + (i % 8)) * 1024);
-      out[`${tag}/${name}`] = img;
-      const d = new Uint8Array(await crypto.subtle.digest('SHA-256', img));
+    for (const [name, bytes] of Object.entries(files)) {
+      out[`${tag}/${name}`] = bytes;
+      const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
       lines.push(`${Array.from(d, (x) => x.toString(16).padStart(2, '0')).join('')}  ${name}`);
     }
     out[`${tag}/checksums.txt`] = new TextEncoder().encode(lines.join('\n') + '\n');

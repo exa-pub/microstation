@@ -2,11 +2,12 @@
 
 ## Decision
 
-- A board is a descriptor. `firmware/build.rs` reads the selected board's (`tools/boarddesc`)
-  and writes Rust: `BoardCaps`, addresses, pins and peripherals as macros, the power-up
-  sequence, and cfg flags that pick one module per function in `firmware/src/assemble`.
-  Static dispatch; unused drivers are not linked.
-- What data cannot say lives in `boards/<id>/quirks.rs`. Most boards should have none.
+- A board is a descriptor. `firmware/build.rs` reads those of an [image](shared-images.md)'s
+  boards (`tools/boarddesc`) and writes Rust: a table of their `BoardCaps`, addresses, pins and
+  power-up sequences, and cfg flags for the modules any of them uses in `firmware/src/assemble`.
+  Drivers no board of the image has are not linked.
+- What data cannot say is code in `firmware/src/assemble` for the case, not for the board: the
+  Core2s' power chip is asked which one it is.
 - The UI profile follows the screen's and the input's class, never the board's id;
   `[station] ui` names it where the class does not say it.
 
@@ -51,8 +52,7 @@ The runtime:
 - A GT911's INT holds its `address`'s level through `up`, whose reset straps the address.
 - A supply a chip's I2C side answers behind (m5emu's `bus_power`) is switched on in `up`,
   never off: the audio engine leaves it.
-- The S3's console is USB-Serial-JTAG or UART0 (`[station] console`); the board's feature names
-  the chip with it (`chip-esp32s3`, `chip-esp32s3-uart`): esp-println builds one.
+- The S3's console is USB-Serial-JTAG or UART0 (`[station] console`): the log goes to the board's.
 - Keys: `[station.input] keys` names the ones the UI reads, as A, B, C (default: every key on
   a SoC pin); a key to ground gets the pull-up. A resistor ladder's keys (one pad, on ADC1)
   are read every 20 ms, each held while the pad is within halfway of its neighbours' volts.

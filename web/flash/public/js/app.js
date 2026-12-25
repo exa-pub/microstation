@@ -1,7 +1,7 @@
 // The flasher window: Device (sidebar), Firmware (releases and options), status bar, console.
 import { BOARDS, boardById, boardsLike, isUsbJtag, mismatch, recognise, searchBoards, usbFilters, usbName } from './boards.js';
-import { CHECKSUMS, boardsWithImages, defaultRelease, fullImageName, parseChecksums, parseReleases, releasesForBoard } from './releases.js';
-import { PARTITION_TABLE, checkMergedImage, parsePartitions, settingsAt, sha256Hex } from './image.js';
+import { CHECKSUMS, boardsWithImages, defaultRelease, filesFor, parseChecksums, parseReleases, releasesForBoard, settingsOf, updatesItself } from './releases.js';
+import { PARTITION_TABLE, checkMergedImage, mergedImage, parsePartitions, settingsAt, sha256Hex } from './image.js';
 import { FlashError, Station } from './flasher.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +20,7 @@ const state = {
   releases: null, // parsed list, or an Error, or null while loading
   candidates: false,
   release: null,
+  mode: 'keep', // what the person chose: 'keep' or 'erase'
   installed: null, // {release, board, erase} after an install
 };
 
@@ -152,7 +153,7 @@ function renderDevice() {
   if (!b) note.textContent = `${others} boards have this chip and flash size: only you can tell which one it is.`;
   else if (wrong) note.textContent = `Needs ${chipText({ ...b, chipName: b.chip })}.`;
   else if (!others) note.textContent = 'Recognised by its chip and flash size.';
-  else if (state.picked) note.textContent = `Make sure this is your board: ${others} others have the same chip and flash size, and this firmware does not work on them.`;
+  else if (state.picked) note.textContent = `Make sure this is your board: ${others} others have the same chip and flash size, and a wrong choice does not work. To correct one, install again.`;
   else note.textContent = `Recognised by its chip and flash size. ${others} other boards have the same: choose yours if it is one of them.`;
   $('board-test').textContent = b ? testedText(b) : '';
   $('p-chip').textContent = d.chip || d.chipName;
@@ -191,7 +192,7 @@ function testedText(b) {
 
 function boardReleases() {
   if (!Array.isArray(state.releases)) return [];
-  if (state.board) return releasesForBoard(state.releases, state.board.id, { candidates: state.candidates });
+  if (state.board) return releasesForBoard(state.releases, state.board, { candidates: state.candidates });
   // no board yet: every release with an image for some board
   return state.releases.filter((r) => boardsWithImages([r], { candidates: state.candidates }).length);
 }
@@ -257,7 +258,7 @@ function renderReleases() {
     size.className = 'num';
     // the board's image; before a board is known, the range over the boards' images
     const sizes = (state.board ? [state.board] : BOARDS)
-      .map((b) => r.assets.get(fullImageName(b.id, r.version.text))).filter(Boolean);
+      .map((b) => filesFor(r, b)?.bytes).filter(Boolean);
     const lo = Math.min(...sizes) / MB, hi = Math.max(...sizes) / MB;
     size.textContent = !sizes.length ? '—' : lo.toFixed(2) === hi.toFixed(2) ? `${hi.toFixed(2)} MB` : `${lo.toFixed(2)}–${hi.toFixed(2)} MB`;
     const notes = tr.insertCell();
@@ -275,6 +276,7 @@ function renderReleases() {
 function selectRelease(r) {
   state.release = r;
   document.querySelectorAll('#rows tr').forEach((tr) => tr.classList.toggle('selected', tr.dataset.tag === r.tag));
+  renderOptions(); // (the plan, and whether the settings can stay, depend on the version)
   renderAction();
 }
 
@@ -284,7 +286,7 @@ function renderOptions() {
   const fresh = startsFresh();
   document.querySelectorAll('input[name="mode"]').forEach((i) => {
     i.disabled = state.phase === 'installing' || (fresh && i.value === 'keep');
-    if (fresh) i.checked = i.value === 'erase';
+    i.checked = i.value === installMode();
   });
   const b = state.board;
   $('keep-text').textContent = fresh
@@ -302,32 +304,34 @@ function renderPlan() {
   const ok = state.station && b && r && !mismatch(b, state.device);
   $('details').hidden = !ok;
   if (!ok) return;
-  const name = fullImageName(b.id, r.version.text);
-  const bytes = r.assets.get(name) || 0;
+  const files = filesFor(r, b);
+  if (!files) return;
+  const name = files.full || files.package;
+  const bytes = files.bytes;
   const hex = (n) => '0x' + n.toString(16).toUpperCase().padStart(6, '0');
   const erase = installMode() === 'erase';
   const rows = [
     ['Board', `${escapeHtml(b.name)} <span class="muted">· must be the one connected</span>`],
-    ['Image', `<span class="mono">${name}</span> <span class="muted">· ${(bytes / MB).toFixed(2)} MB, from the GitHub release ${r.tag}</span>`],
+    ['Image', `<span class="mono">${name}</span> <span class="muted">· ${files.full ? '' : 'shared by the boards of this chip and kind of screen, '}${(bytes / MB).toFixed(2)} MB, from the GitHub release ${r.tag}</span>`],
     ['Writes', erase
       ? `erases <span class="mono">${hex(0)} – ${hex(b.flashBytes)}</span>, then writes <span class="mono">${hex(0)} – ${hex(bytes)}</span>`
-      : `<span class="mono">${hex(0)} – ${hex(bytes)}</span> <span class="muted">· bootloader, partition table, application</span>`],
-    ['Keeps', erase ? '<span class="muted">nothing</span>' : `settings <span class="mono">${hex(b.settingsAt)}</span> <span class="muted">(WiFi, sign-in)</span> and the file system <span class="muted">(apps)</span>`],
+      : `<span class="mono">${hex(0)} – ${hex(bytes)}</span> <span class="muted">· bootloader, partition table, ${files.full ? '' : 'board id, '}application</span>`],
+    ['Keeps', erase ? '<span class="muted">nothing</span>' : `settings <span class="mono">${hex(settingsOf(r, b))}</span> <span class="muted">(WiFi, sign-in)</span> and the file system <span class="muted">(apps)</span>`],
     ['Checks', 'SHA-256 against <span class="mono">checksums.txt</span> before writing, MD5 of the flash after'],
     ['Then', 'a hard reset into the new firmware'],
+    ...(updatesItself(r, b) ? [] : [['Updates', 'none over the air from this version: install the next one from this page']]),
   ];
   $('plan').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 }
 
-/** What is installed has its settings elsewhere than the board's images: nothing of it can stay. */
+/** What is installed has its settings elsewhere than the release's image: nothing of it can stay. */
 function startsFresh() {
   const inst = state.device && state.device.installed;
-  return !!(state.board && inst && inst.settingsAt !== null && inst.settingsAt !== state.board.settingsAt);
+  return !!(state.board && inst && inst.settingsAt !== null && inst.settingsAt !== settingsOf(state.release, state.board));
 }
 
 function installMode() {
-  if (startsFresh()) return 'erase';
-  return document.querySelector('input[name="mode"]:checked').value;
+  return startsFresh() ? 'erase' : state.mode;
 }
 
 function readyProblem() {
@@ -614,7 +618,8 @@ async function install() {
   const r = state.release;
   const board = state.board;
   const erase = installMode() === 'erase';
-  const name = fullImageName(board.id, r.version.text);
+  const files = filesFor(r, board);
+  const names = files.full ? [files.full] : [files.package, files.boot];
   clearError();
   state.phase = 'installing';
   render();
@@ -626,20 +631,26 @@ async function install() {
   let writing = false;
   try {
     stage('download', 0);
-    let image, sums;
+    let sums, parts;
     try {
-      [image, sums] = await Promise.all([
-        fetchBytes(`/fw/${r.tag}/${name}`, r.assets.get(name), (got, total) => stage('download', got / total, got)),
-        fetchBytes(`/fw/${r.tag}/${CHECKSUMS}`).then((b) => parseChecksums(new TextDecoder().decode(b))),
+      const get = (name, onProgress) => fetchBytes(`/fw/${r.tag}/${name}`, r.assets.get(name), onProgress);
+      [sums, ...parts] = await Promise.all([
+        get(CHECKSUMS).then((b) => parseChecksums(new TextDecoder().decode(b))),
+        // (the first is the application: megabytes)
+        ...names.map((name, i) => get(name, i ? undefined : (got, total) => stage('download', got / total, got))),
       ]);
     } catch (e) {
       throw new FlashError('download', String(e.message || e).replace(/\.$/, ''));
     }
     stage('check', null);
-    const want = sums.get(name);
-    const got = await sha256Hex(image);
-    log(`${name}: ${image.length} bytes, SHA-256 ${got}${want === got ? ' (matches checksums.txt)' : ''}`);
-    if (!want || want !== got) throw new FlashError('checksum', `expected ${want || 'no entry'}`);
+    for (const [i, name] of names.entries()) {
+      const want = sums.get(name);
+      const got = await sha256Hex(parts[i]);
+      log(`${name}: ${parts[i].length} bytes, SHA-256 ${got}${want === got ? ' (matches checksums.txt)' : ''}`);
+      if (!want || want !== got) throw new FlashError('checksum', `expected ${want || 'no entry'}`);
+    }
+    const image = files.full ? parts[0] : mergedImage(parts[1], parts[0], board.id);
+    if (!image) throw new FlashError('image', 'The release\'s files are not as this page knows them.');
     const bad = checkMergedImage(image, station.chip);
     if (bad) throw new FlashError('image', bad);
     // (the image's own table: an older release can have another than the board's newest)
@@ -829,7 +840,7 @@ function start() {
     if (canChoose()) $('picker-search').focus();
   });
   $('rc').addEventListener('change', (e) => showCandidates(e.target.checked));
-  document.querySelectorAll('input[name="mode"]').forEach((i) => i.addEventListener('change', render));
+  document.querySelectorAll('input[name="mode"]').forEach((i) => i.addEventListener('change', () => { state.mode = i.value; render(); }));
   $('install').addEventListener('click', install);
   $('banner-close').addEventListener('click', () => { clearError(); render(); });
   $('banner-action').addEventListener('click', () => {

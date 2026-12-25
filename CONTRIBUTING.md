@@ -20,13 +20,15 @@ Start with [docs/architecture.md](docs/architecture.md) and
 ```sh
 cd firmware
 ./build.sh [BOARD]        # target/BOARD.bin (merged) and target/BOARD.app.bin
-./check.sh [BOARD...]     # every board compiles (production and bring-up)
-./size.sh [BOARD]         # flash and RAM budget
+./flash.sh BOARD [PORT]   # ... and onto the board; its WiFi and sign-in stay
+./check.sh [IMAGE...]     # every image compiles (production and bring-up)
+./size.sh [IMAGE]         # flash and RAM budget
 ```
 
 `BOARD` is a [board id](docs/architecture.md#boards), a directory under `boards/`:
-`core2-v13` (the default), `epaper-1in54-v2`, ... `python3 tests/boards.py BOARD` runs its
-bring-up image in m5emu (boot, I2C, first screen, microphone, echo reference).
+`core2-v13` (the default), `epaper-1in54-v2`, ... It is built as the image it shares with other
+boards (`firmware/images.txt`, [why](docs/decisions/shared-images.md)). `python3 tests/boards.py
+BOARD` runs the bring-up image in m5emu (boot, I2C, first screen, microphone, echo reference).
 
 ## Test
 

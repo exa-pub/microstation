@@ -1,7 +1,7 @@
 //! The release path end to end, on synthetic images: packages and manifests made by `fwpack`
 //! as firmware/release.sh makes them, published as the assets of GitHub Releases, found at the
 //! address the firmware asks by default
-//! (https://github.com/exa-pub/microstation/releases/latest/download/manifest-<board>.json),
+//! (https://github.com/exa-pub/microstation/releases/latest/download/manifest-<image>.json),
 //! and a station on the simulated flash that finds the newest release, downloads and checks
 //! it, selects it and boots it on trial, and confirms it. (GitHub's redirects are the station's
 //! HTTP client's business: crates/station/src/update/http.rs and its tests.)
@@ -134,20 +134,23 @@ fn workdir(name: &str) -> PathBuf {
     dir
 }
 
-/// The release files of `version` for both boards, as firmware/release.sh writes them: each
-/// board's package, and its manifest naming the package by the release's own URL.
+/// The release files of `version` for two images, as firmware/release.sh writes them: each one's
+/// package, also under the name of the board whose stations are from before the shared images, and
+/// the manifests naming the packages by the release's own URL.
 fn release(dir: &Path, version: &str) -> PathBuf {
     let out = dir.join(format!("v{version}"));
     std::fs::create_dir_all(&out).unwrap();
-    for (chip, soc, board) in [
-        (CHIP_ESP32, "esp32", "core2-v13"),
-        (CHIP_ESP32S3, "esp32s3", "epaper-1in54-v2"),
+    let core2s = "core2-v10 core2-v11 core2-v13";
+    for (chip, soc, id, boards) in [
+        (CHIP_ESP32, "esp32", "esp32-touch-rect", core2s),
+        (CHIP_ESP32, "esp32", "core2-v13", "core2-v13"),
+        (CHIP_ESP32S3, "esp32s3", "s3-epaper", "epaper-1in54-v2"),
     ] {
         let seed = Version::parse(version).unwrap().0 as u64 ^ chip as u64;
-        let app = dir.join(format!("{board}-{version}-app.bin"));
+        let app = dir.join(format!("{id}-{version}-app.bin"));
         std::fs::write(&app, test_image_versioned(chip, seed, 20_000, version)).unwrap();
-        let pkg = out.join(format!("{board}-{version}.gbfw"));
-        let manifest = out.join(format!("manifest-{board}.json"));
+        let pkg = out.join(format!("{id}-{version}.gbfw"));
+        let manifest = out.join(format!("manifest-{id}.json"));
         let fwpack = env!("CARGO_BIN_EXE_fwpack");
         run(Command::new(fwpack)
             .args(["pack", "--image", app.to_str().unwrap()])
@@ -155,7 +158,7 @@ fn release(dir: &Path, version: &str) -> PathBuf {
                 "--chip",
                 soc,
                 "--for",
-                board,
+                id,
                 "--build",
                 version,
                 "-o",
@@ -163,7 +166,7 @@ fn release(dir: &Path, version: &str) -> PathBuf {
             ]));
         let base = format!("{REPO}/download/v{version}");
         run(Command::new(fwpack)
-            .args(["manifest", "--base-url", &base, "-o"])
+            .args(["manifest", "--base-url", &base, "--boards", boards, "-o"])
             .args([manifest.to_str().unwrap(), pkg.to_str().unwrap()]));
     }
     out
@@ -176,34 +179,34 @@ fn a_station_updates_from_the_latest_github_release() {
     github.publish("v0.2.0", &release(&dir, "0.2.0"));
     github.publish("v0.3.0", &release(&dir, "0.3.0"));
 
-    // each release: per board a package and a manifest that lists it alone, by its own URL
+    // each release: per image a package and a manifest that lists it alone, by its own URL
     let mut names: Vec<_> = github.releases[1].2.keys().cloned().collect();
     names.sort();
     assert_eq!(
         names,
         [
             "core2-v13-0.3.0.gbfw",
-            "epaper-1in54-v2-0.3.0.gbfw",
+            "esp32-touch-rect-0.3.0.gbfw",
             "manifest-core2-v13.json",
-            "manifest-epaper-1in54-v2.json",
+            "manifest-esp32-touch-rect.json",
+            "manifest-s3-epaper.json",
+            "s3-epaper-0.3.0.gbfw",
         ]
     );
     let paper = github
-        .asset(&format!(
-            "{REPO}/latest/download/manifest-epaper-1in54-v2.json"
-        ))
+        .asset(&format!("{REPO}/latest/download/manifest-s3-epaper.json"))
         .unwrap();
     let paper = String::from_utf8(paper.clone()).unwrap();
-    assert!(paper.contains("\"board\": \"epaper-1in54-v2\""), "{paper}");
+    assert!(paper.contains("\"board\": \"s3-epaper\""), "{paper}");
     assert!(
         paper.contains(&format!(
-            "\"url\": \"{REPO}/download/v0.3.0/epaper-1in54-v2-0.3.0.gbfw\""
+            "\"url\": \"{REPO}/download/v0.3.0/s3-epaper-0.3.0.gbfw\""
         )),
         "{paper}"
     );
     assert!(!paper.contains("0.2.0"), "{paper}");
 
-    // a Core2 running 0.1.0, as the firmware is built by default for this board
+    // a Core2 running 0.1.0, from when the board had its own image
     let manifest_url = format!("{REPO}/latest/download/manifest-core2-v13.json");
     let package_url = format!("{REPO}/download/v0.3.0/core2-v13-0.3.0.gbfw");
     let power = Power::new();
@@ -213,8 +216,8 @@ fn a_station_updates_from_the_latest_github_release() {
         &test_image_versioned(CHIP_ESP32, 1, 20_000, "0.1.0"),
     );
     let store = SimStore::new(power);
-    let me = |running| Identity {
-        image: BoardId::new("core2-v13").unwrap(),
+    let me = |image, running| Identity {
+        image: BoardId::new(image).unwrap(),
         board: BoardId::new("core2-v13").unwrap(),
         chip_id: CHIP_ESP32,
         running,
@@ -227,7 +230,7 @@ fn a_station_updates_from_the_latest_github_release() {
             &mut flash,
             store.clone(),
             LAYOUT,
-            Config::new(me(Version::new(0, 1, 0))),
+            Config::new(me("core2-v13", Version::new(0, 1, 0))),
             boot.slot,
             report,
         )
@@ -261,7 +264,7 @@ fn a_station_updates_from_the_latest_github_release() {
     assert_eq!(staged, Version::new(0, 3, 0));
     assert_eq!(github.requests, [manifest_url.clone(), package_url]);
 
-    // the next boot: the new image, on trial; it proves healthy and confirms
+    // the next boot: the shared image, on trial; it proves healthy and confirms
     let boot = bootloader(&mut flash, &LAYOUT, CHIP_ESP32).expect("boots");
     assert_eq!(boot.slot, LAYOUT.slot_of_address(0x30000).unwrap());
     let report = boot_check(&mut flash, &LAYOUT, boot.slot).unwrap();
@@ -271,65 +274,29 @@ fn a_station_updates_from_the_latest_github_release() {
             &mut flash,
             store.clone(),
             LAYOUT,
-            Config::new(me(Version::new(0, 3, 0))),
+            Config::new(me("esp32-touch-rect", Version::new(0, 3, 0))),
             boot.slot,
             report,
         )
         .await;
         up.confirm().await.unwrap();
-        // and nothing newer is on offer any more
-        assert!(
-            up.check(
-                &mut github,
-                &manifest_url,
-                Origin::Auto,
-                b"device",
-                &mut buf
-            )
-            .await
-            .unwrap()
-            .is_none()
-        );
+        // nothing newer is on offer to its image any more, then the next release
+        let shared_url = format!("{REPO}/latest/download/manifest-esp32-touch-rect.json");
+        for (publish, want) in [(None, None), (Some("0.4.0"), Some(Version::new(0, 4, 0)))] {
+            if let Some(version) = publish {
+                github.publish(&format!("v{version}"), &release(&dir, version));
+            }
+            let offer = up
+                .check(&mut github, &shared_url, Origin::Auto, b"device", &mut buf)
+                .await
+                .unwrap();
+            assert_eq!(offer.map(|o| o.release.version), want);
+        }
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The boards tested on hardware, by their ids (`BoardCaps.id`): those whose descriptor
-/// (`boards/<id>/board.toml`) says `verified = "hardware"`.
-fn tested(root: &Path) -> Vec<String> {
-    let mut ids: Vec<String> = std::fs::read_dir(root.join("boards"))
-        .unwrap()
-        .filter_map(|e| {
-            let id = e.unwrap().file_name().into_string().unwrap();
-            let desc =
-                std::fs::read_to_string(root.join(format!("boards/{id}/board.toml"))).ok()?;
-            desc.lines()
-                .any(|l| l.trim() == "verified = \"hardware\"")
-                .then_some(id)
-        })
-        .collect();
-    ids.sort();
-    ids
-}
-
-/// Every board with release files: the installer's list (tools/boarddesc writes it).
-fn usable(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join("web/flash/public/js/board-data.js"))
-        .unwrap()
-        .lines()
-        .filter_map(|l| {
-            Some(
-                l.strip_prefix("  {\"id\":\"")?
-                    .split_once('"')?
-                    .0
-                    .to_string(),
-            )
-        })
-        .collect()
-}
-
-/// The firmware asks where release.sh publishes, under the names release.sh gives: every name
-/// of a board is its id.
+/// The firmware asks where release.sh publishes, under the names release.sh gives.
 #[test]
 fn the_firmware_and_the_release_script_name_the_same_releases() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -338,91 +305,22 @@ fn the_firmware_and_the_release_script_name_the_same_releases() {
     assert!(
         firmware.contains(&format!("pub const RELEASES: &str = \"{REPO}\";"))
             && firmware.contains("channel.manifest_url(releases, image(), &mut url)")
-            && firmware.contains("board: assemble::caps().id,"),
-        "firmware/src/platform/update.rs: the manifest and the packages by the board's id"
+            && firmware.contains("image: image(),"),
+        "firmware/src/platform/update.rs: the manifest and the packages by the image's id"
     );
     let script = read("firmware/release.sh");
     assert!(
         script.contains(&format!("RELEASES={REPO}\n"))
-            && script.contains("ID=$1 ")
-            && script.contains(r#"BASE="$OUT/$ID-$VERSION""#)
-            && script.contains(r#"--chip "$SOC" --for "$ID" --build "$VERSION" -o "$BASE.gbfw""#)
-            && script.contains(r#"SOC=$(sed -n 's/^soc *= *"\(.*\)".*/\1/p' "$DESC")"#)
-            && script.contains(
-                r#"--base-url "$RELEASES/download/v$VERSION" -o "$OUT/manifest-$ID.json""#
-            ),
+            && script.contains(r#"--base-url "$RELEASES/download/v$VERSION""#)
+            && script.contains(r#"-o "$OUT/manifest-$id.json""#),
         "firmware/release.sh"
     );
-
-    let cargo = read("firmware/Cargo.toml");
-    // the scripts take any id and read the board's chip and flash from its descriptor
-    let build = read("firmware/build.sh");
-    assert!(
-        build.contains("DESC=../boards/$BOARD/board.toml"),
-        "build.sh"
-    );
-    assert!(
-        script.contains("DESC=../boards/$ID/board.toml"),
-        "release.sh"
-    );
-    let ci = read(".github/workflows/ci.yml");
-    let tested = tested(&root);
-    let boards = usable(&root);
-    assert!(tested.contains(&"core2-v13".to_string()), "{tested:?}");
-    assert!(tested.iter().all(|id| boards.contains(id)), "{boards:?}");
-    for id in &boards {
-        // the descriptor names the board by its directory (firmware/build.rs reads it by the feature)
-        let desc = read(&format!("boards/{id}/board.toml"));
+    for image in read("firmware/images.txt").lines() {
         assert!(
-            desc.contains(&format!("\n[station]\nid = \"{id}\"\n")),
-            "boards/{id}/board.toml: station.id"
+            BoardId::new(image).is_some(),
+            "{image} fits a package header"
         );
-        assert!(
-            cargo.contains(&format!("\nboard-{id} = [")),
-            "feature board-{id}"
-        );
-        // fwpack takes the chip from the descriptor (release.sh: `--chip "$SOC"`)
-        let soc = desc
-            .lines()
-            .find_map(|l| l.strip_prefix("soc = \""))
-            .and_then(|l| l.strip_suffix('"'))
-            .unwrap_or_default();
-        assert!(
-            fwupdate::image::chip_of_soc(soc).is_some(),
-            "boards/{id}: chip {soc:?}"
-        );
-        assert!(BoardId::new(id).is_some(), "{id} fits a package header");
     }
-    // the CI builds the plan's boards: those tested on hardware for every version, the others in
-    // the jobs of board-files.yml
-    assert!(
-        ci.contains("board: ${{ fromJSON(needs.plan.outputs.release) }}")
-            && ci.contains("release=\"$(python3 tools/ci/plan.py release)\""),
-        ".github/workflows/ci.yml: the release job builds the plan's boards"
-    );
-    let plan = |what: &str| {
-        let out = run(Command::new("python3")
-            .arg(root.join("tools/ci/plan.py"))
-            .arg(what));
-        String::from_utf8(out.stdout).unwrap()
-    };
-    let quoted: Vec<String> = tested.iter().map(|id| format!("\"{id}\"")).collect();
-    assert_eq!(
-        plan("release").trim(),
-        format!("[{}]", quoted.join(", ")),
-        "tools/ci/plan.py release"
-    );
-    let mut planned: Vec<String> = plan("files")
-        .split("\"boards\": \"")
-        .skip(1)
-        .flat_map(|s| s.split('"').next().unwrap().split(' '))
-        .map(str::to_string)
-        .chain(tested)
-        .collect();
-    planned.sort();
-    let mut boards = boards;
-    boards.sort();
-    assert_eq!(planned, boards, "tools/ci/plan.py files");
 }
 
 /// The two channels on the releases the CI makes: candidates are pre-releases, their manifests

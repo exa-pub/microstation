@@ -157,7 +157,8 @@ each release, or [build and flash](install/other-boards.md) any board yourself.
 - **Calls:** *duplex*: you can talk over the bot; *in turns*: the microphone waits while the bot
   speaks, a tap or a key interrupts it.
 - **Memory:** flash / PSRAM.
-- **Id:** what `firmware/build.sh` and the release files call the board.
+- **Id:** what `firmware/build.sh` and the flash call the board. Boards with one chip and UI share
+  one [firmware image](decisions/shared-images.md).
 - The ESP32-P4 boards need chip revision v3.
 
 ## How a board is tested

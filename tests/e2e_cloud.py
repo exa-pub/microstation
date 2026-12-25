@@ -21,7 +21,7 @@ import board
 # the board's image, its flash and partitions ($STATION_BOARD, tests/harness/board.py)
 from board import APP_OFF, APP_SLOT, CLOUD_IMAGE, FLASH_SIZE, KV_LEN, KV_OFF
 CACHE = os.path.join(ROOT, "tests/.cache")
-KV_CACHE = os.path.join(CACHE, "wifi-kv.bin" if board.ID == "core2-v13" else f"wifi-kv-{board.SHARED + '.' if board.SHARED else ''}{board.ID}.bin")
+KV_CACHE = os.path.join(CACHE, "wifi-kv.bin" if board.ID == "core2-v13" else f"wifi-kv-{board.ID}.bin")
 # what the image maps: the ESP32 4 MiB, the other chips the board's PSRAM; a test image can be
 # built to take less (STATION_PSRAM_LIMIT; the first real board mapped 2 MiB)
 PSRAM_TOTAL = int(os.environ.get("STATION_PSRAM_LIMIT") or (4 if board.SOC == "esp32" else board.DESC["chip"].get("psram_mb", 0)) * 1024 * 1024)

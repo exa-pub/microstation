@@ -876,6 +876,10 @@ fn an_image_holds_the_boards_of_its_chip_and_ui() {
         ["esp32-touch-rect", "p4", "s3-compact", "s3-epaper", "s3-oled", "s3-round", "s3-touch-rect"]
     );
     assert!(images.iter().all(|i| i.len() <= 16));
+    // (the scripts and the CI read their names)
+    let mut listed: Vec<String> = std::fs::read_to_string("../../firmware/images.txt").unwrap().lines().map(String::from).collect();
+    listed.sort();
+    assert_eq!(listed, images);
     let compact = Image::parse("s3-compact").unwrap().boards(&all);
     assert!(compact.iter().any(|b| b.station.id == "sticks3"));
     assert!(!compact.iter().any(|b| b.station.id == "esp32-s3-box-3"));

@@ -7,12 +7,16 @@ power may be wrong on the real one.
 2. Plug the board in by USB and choose **Connect**. If it does not connect, hold BOOT while you
    plug it in, release it, and choose **Connect without reset** from the menu beside the button.
 3. Choose your board. Many boards have the same chip and memory, and the page cannot tell them
-   apart: the image of another board does not work. If yours is not in the stable release yet,
-   tick **Show release candidates**.
+   apart: with another board chosen the station does not start. Then install again for the right
+   one. Versions before 0.6.0 do not update themselves: take a newer one, if need be a candidate
+   (**Show release candidates**).
 4. Choose **Install**. The screen then leads through WiFi and the sign-in.
 
-Updates come over the air. A board that was in no stable release when you installed it needs
-**Release candidates** on, in Settings, About.
+Updates come over the air. If you installed a candidate newer than the stable release, switch
+**Release candidates** on in Settings, About, to get the next one.
+
+Coming from a version before 0.6.0, install from the page once more. WiFi and sign-in stay, but
+on boards with 8 MB of flash, whose memory is laid out anew.
 
 This replaces the factory firmware. Save it first if you want it back (`--chip` is `esp32`,
 `esp32s3` or `esp32p4`):
@@ -30,8 +34,7 @@ the M5Stack CoreS3's:
 
 ```sh
 cd firmware
-PADDING=no ./build.sh cores3                                  # writes target/cores3.bin
-espflash write-bin --chip esp32s3 0x0 target/cores3.bin
+./flash.sh cores3 /dev/ttyACM0
 ```
 
 Later builds go on the same way: the saved networks and the sign-in stay. A build of your own does

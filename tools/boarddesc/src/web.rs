@@ -1,11 +1,11 @@
-//! The boards of the installer (`web/flash`) and of the release files (`tools/ci/plan.py`):
+//! The boards of the installer (`web/flash`) and of the CI's completeness check (`tools/ci/publish.py`):
 //! `web/flash/public/js/board-data.js`, one JSON object per board and line.
 //! `cargo run --example web` writes it, and `tests/web.rs` fails when it is out of date.
 use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::list::{controls, name, too_small};
-use crate::Board;
+use crate::{image::Image, Board};
 
 pub const FILE: &str = "web/flash/public/js/board-data.js";
 
@@ -17,15 +17,6 @@ const KINDS: [(&str, &str); 5] = [
     ("oled", "OLED with keys"),
     ("epaper", "E-paper, reflective screen"),
 ];
-
-/// The partition table a board ships with, as firmware/build.sh picks it.
-fn table(b: &Board) -> &'static str {
-    match (b.chip.soc.as_str(), b.chip.flash_mb) {
-        ("esp32p4", _) => "partitions-p4.csv",
-        (_, 8) => "partitions-8mb.csv",
-        _ => "partitions.csv",
-    }
-}
 
 /// Where the settings (`kv`) start in a partition table.
 fn settings_at(csv: &str) -> Option<u32> {
@@ -54,17 +45,19 @@ pub fn boards_js(root: &Path) -> Result<String, String> {
             .collect();
         of.sort_by_key(|b| name(b).to_lowercase());
         for b in of {
-            let csv = std::fs::read_to_string(root.join("firmware").join(table(b)))
-                .map_err(|e| format!("{}: {e}", table(b)))?;
-            let kv = settings_at(&csv).ok_or(format!("{}: no kv partition", table(b)))?;
+            let image = Image::of(b)?;
+            let table = Image::parse(&image)?.table(b.chip.flash_mb);
+            let csv = std::fs::read_to_string(root.join("firmware").join(table)).map_err(|e| format!("{table}: {e}"))?;
+            let kv = settings_at(&csv).ok_or(format!("{table}: no kv partition"))?;
             let sc = &b.screen;
             let _ = write!(
                 s,
-                "  {{\"id\":{},\"name\":{},\"vendor\":{},\"kind\":{},\"soc\":{},\"flashMb\":{},\"settingsAt\":{kv},\"screen\":\"{}×{}\",\"input\":{},\"hardware\":{},\"url\":{}",
+                "  {{\"id\":{},\"name\":{},\"vendor\":{},\"kind\":{},\"image\":{},\"soc\":{},\"flashMb\":{},\"settingsAt\":{kv},\"screen\":\"{}×{}\",\"input\":{},\"hardware\":{},\"url\":{}",
                 json(&b.station.id),
                 json(&name(b)),
                 json(&b.board.vendor),
                 json(kind),
+                json(&image),
                 json(&b.chip.soc),
                 b.chip.flash_mb,
                 sc.pixels[0] * sc.scale,

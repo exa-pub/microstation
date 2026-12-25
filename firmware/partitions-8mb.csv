@@ -1,6 +1,6 @@
-# Waveshare ESP32-S3-ePaper-1.54 (V2): 8 MB flash. Same roles as partitions.csv.
-# The station image is 3.6 MB (as on the Core2): two slots of 3.625 MB leave 176 kB of
-# headroom; the filesystem gets what is left (448 kB; the Core2's has 7.7 MB).
+# Waveshare ESP32-S3-ePaper-1.54 (V2): 8 MB flash, in the field since v0.1.0 (the other 8 MB boards:
+# partitions-8mb-v2.csv). Same roles as partitions.csv.
+# Two slots of 3.625 MB; the filesystem gets what is left (448 kB; the Core2's has 7.7 MB).
 # Name,    Type, SubType,  Offset,    Size
 nvs,       data, nvs,      0x9000,    0x6000
 otadata,   data, ota,      0xf000,    0x2000

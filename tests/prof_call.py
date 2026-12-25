@@ -6,7 +6,7 @@ captures profiles while the station listens and while the bot speaks.
     python3 tests/prof_call.py IMAGE [PORT]
 
 The log with the samples is tests/evidence/s4_prof_call/uart0.log; make the tables with
-`python3 firmware/prof.py firmware/target/xtensa-esp32-none-elf/release/station-fw LOG`
+`python3 firmware/prof.py firmware/target/esp32-touch-rect/xtensa-esp32-none-elf/release/station-fw LOG`
 (the ELF must be the one the image was built from). Not part of a suite.
 """
 import json, os, sys, time

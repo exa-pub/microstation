@@ -5,8 +5,7 @@
 
 ## What you need
 
-- An M5Stack Core2 **v1.3** (with the AXP192 power chip; v1.1 has another one and does not
-  run this firmware) and a USB-C data cable.
+- An M5Stack Core2 **v1.3** (with the AXP192 power chip) and a USB-C data cable.
 - A computer with [espflash](https://github.com/esp-rs/espflash) or esptool.
 - A 2.4 GHz WiFi network (WPA/WPA2/WPA3-Personal), a phone with a browser, and a Grok account
   with bots.

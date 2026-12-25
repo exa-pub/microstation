@@ -1,7 +1,6 @@
-# CI: version → host tests and the release files of the boards tested on hardware in parallel
-# → publish, once everything has passed. The emulator-tested boards: a pull request checks them in
-# boards.yml, a push to main builds none; their release files (board-files.yml) are part of a stable
-# release and go into one candidate a day (daily.yml). Why: docs/decisions/ci-boards.md. Two release channels
+# CI: version → host tests and the release files of every image (firmware/images.txt) in parallel →
+# publish, once everything has passed. A pull request builds the images it can affect; the emulator
+# runs them in boards.yml. Why: docs/decisions/ci-boards.md. Two release channels
 # (docs/decisions/release-channels.md):
 #
 # * Push to main → a release candidate `vX.Y.Z-rc.N` (job `candidate`): tag, GitHub
@@ -10,8 +9,8 @@
 #   flash.microstation.ai is deployed (it reads the list of releases from `rc`).
 # * "Run workflow" (workflow_dispatch) on main → promote a candidate (job `promote`): input its
 #   tag, the newest by default. Its commit is tested and built again as `vX.Y.Z` (same code, same
-#   build time; only the version differs) for every usable board, published as the latest release,
-#   given to `rc` too unless a later candidate is out, and the WiFi page is deployed. One board
+#   build time; only the version differs), published as the latest release by the same script,
+#   given to `rc` too unless a later candidate is out, and the WiFi page is deployed. One image
 #   that does not build stops it.
 # * "Run workflow" on another branch → the same for the branch as it is, without publishing
 #   (job `rehearsal`).
@@ -94,6 +93,9 @@ jobs:
             [ -z "$released" ] || [ "$released" = "$ref" ] || fail "$core is already released from another commit"
             last="$(stable_tags | grep -vxF "$core" | tail -n1 || true)"
             [ -z "$last" ] || newer "$core" "$last" || fail "$core is not newer than the latest release $last"
+            # (one image per board, other scripts)
+            git grep -q 'publish.py release' "$ref" -- .github/workflows/ci.yml \
+              || fail "$rc is from before the shared images: promote a later candidate"
             # the same build as the candidate: its toolchain pins are this workflow's
             git diff --quiet "$ref" HEAD -- .github/actions/esp/ \
               || fail "the toolchain pins changed since $rc: promote a later candidate"
@@ -228,39 +230,37 @@ jobs:
           gh cache list --key "$PART" --limit 100 --json id,key --jq ".[] | select(.key != \"$KEY\") | .id" \
             | xargs -r -n 1 gh cache delete
 
-  # The boards whose release files are in every version: those tested on hardware (`verified` in
-  # their descriptor), at the commit being built.
+  # The images to build: every one for a version, those that a pull request can affect.
   plan:
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      release: ${{ steps.plan.outputs.release }}
+      images: ${{ steps.plan.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.version.outputs.ref }}
+          fetch-depth: 2 # a pull request's merge commit and its base
           persist-credentials: false
 
       - id: plan
         run: |
           set -euo pipefail
-          [ -f tools/ci/plan.py ] || { echo "::error::this commit predates tools/ci/plan.py: promote a later candidate"; exit 1; }
-          release="$(python3 tools/ci/plan.py release)"
-          [ "$release" != "[]" ] || { echo "::error::no board is verified on hardware"; exit 1; }
-          echo "release=$release" >>"$GITHUB_OUTPUT"
-          echo "### Release files: \`$release\`" >>"$GITHUB_STEP_SUMMARY"
+          images="$(python3 tools/ci/plan.py ${{ github.event_name == 'pull_request' && '--changed' || '' }})"
+          echo "images=$images" >>"$GITHUB_OUTPUT"
+          echo "### Release files: \`$images\`" >>"$GITHUB_STEP_SUMMARY"
 
-  # The release files of each board tested on hardware: full image (first install), application
-  # image, update package and its manifest (what stations read from the latest release or from
-  # `rc`), and the ELF for crash backtraces. A build from nothing but the crates' sources.
+  # The release files of each image (firmware/release.sh): update package, manifest, what the
+  # installer needs, symbols. A build from nothing but the crates' sources.
   release:
     needs: [version, plan]
+    if: needs.plan.outputs.images != '[]'
     strategy:
       fail-fast: false
       matrix:
-        board: ${{ fromJSON(needs.plan.outputs.release) }}
-    name: release (${{ matrix.board }})
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+    name: release (${{ matrix.image }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -273,8 +273,8 @@ jobs:
         with:
           token: ${{ github.token }}
 
-      # (the crates only: the firmware's target directory is gigabytes of debug information, and a
-      # repository's caches hold 10 GB in all)
+      # (the crates only: a firmware target directory is gigabytes, and a repository's caches hold
+      # 10 GB in all)
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -286,35 +286,28 @@ jobs:
 
       - name: Build
         env:
+          IMAGE: ${{ matrix.image }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           # the commit's time as the build time: the lower bound of the station's clock
-          STATION_BUILD_UNIX="$(git log -1 --format=%ct)" firmware/release.sh ${{ matrix.board }} "$VERSION" dist
+          STATION_BUILD_UNIX="$(git log -1 --format=%ct)" firmware/release.sh "$IMAGE" "$VERSION" dist
 
       - name: Check
         run: |
           set -euo pipefail
           # no path of the build machine in what ships
-          if grep -a -l -e "$GITHUB_WORKSPACE" -e "$HOME" dist/*.bin dist/*.gbfw dist/*.elf; then
+          if grep -a -l -e "$GITHUB_WORKSPACE" -e "$HOME" dist/*; then
             echo "absolute build paths in the images" >&2; exit 1
           fi
           (cd dist && ls -l && sha256sum -- *) | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: firmware-${{ matrix.board }}
+          name: firmware-${{ matrix.image }}
           path: dist/
+          retention-days: 7
           if-no-files-found: error
-
-  # A stable release has the files of every other usable board too.
-  files:
-    needs: version
-    if: github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/board-files.yml
-    with:
-      ref: ${{ needs.version.outputs.ref }}
-      version: ${{ needs.version.outputs.version }}
 
   # Push to main: the release candidate.
   candidate:
@@ -330,46 +323,24 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: firmware-*
           path: dist/
           merge-multiple: true
 
-      - name: Release assets
-        run: |
-          set -euo pipefail
-          # the full images, the update packages and manifests, the boards' ELFs in one archive
-          # (the application images stay out: the packages carry them)
-          rm -f dist/*-app.bin
-          (cd dist && zip -q -m "debug-symbols-${VERSION#v}.zip" -- *.elf && sha256sum -- * > checksums.txt)
-          ls -l dist/
-
       - name: GitHub pre-release
         run: |
           set -euo pipefail
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            echo "Release $VERSION already exists, skipping."
-            exit 0
-          fi
-          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" \
-            --generate-notes --prerelease --latest=false
+          python3 tools/ci/publish.py release "$VERSION" dist --target "$GITHUB_SHA"
           echo "### Pre-release \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: src
-          persist-credentials: false
-
       - name: The rolling release rc
-        run: |
-          set -euo pipefail
-          gh release view rc >/dev/null 2>&1 || gh release create rc --target "$GITHUB_SHA" \
-            --title "Release candidates" --prerelease --latest=false \
-            --notes "The update manifests of the newest build, candidate or release (docs/decisions/release-channels.md)."
-          # its manifests name the packages by their own release's URL
-          python3 src/tools/ci/publish.py rc dist
-          python3 src/tools/ci/publish.py index "$VERSION"
+        run: python3 tools/ci/publish.py rc "$VERSION" dist
 
       # the installer goes live with every merge
       - name: Deploy the installer (flash.microstation.ai)
@@ -379,15 +350,15 @@ jobs:
         run: |
           set -euo pipefail
           npm install --global --no-fund --no-audit "wrangler@$WRANGLER_VERSION"
-          WRANGLER=wrangler src/web/flash/deploy.sh
+          WRANGLER=wrangler web/flash/deploy.sh
 
   # "Run workflow" on main: a candidate becomes the release.
   promote:
-    needs: [version, test, release, files]
+    needs: [version, test, release]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: release
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     permissions:
       contents: write # tag and GitHub Release
     env:
@@ -404,22 +375,18 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{firmware,boards}-*"
+          pattern: firmware-*
           path: dist/
           merge-multiple: true
 
-      # every usable board's files, checksums.txt, the ELFs in two archives; public once complete
       - name: GitHub Release
         run: |
           set -euo pipefail
-          python3 tools/ci/publish.py stable "$VERSION" dist --target "$REF" ${NOTES_FROM:+--notes-from "$NOTES_FROM"}
+          python3 tools/ci/publish.py release "$VERSION" dist --target "$REF" ${NOTES_FROM:+--notes-from "$NOTES_FROM"}
           echo "### Released \`$VERSION\`" >>"$GITHUB_STEP_SUMMARY"
 
       - name: The rolling release rc
-        run: |
-          set -euo pipefail
-          python3 tools/ci/publish.py rc dist
-          python3 tools/ci/publish.py index "$VERSION"
+        run: python3 tools/ci/publish.py rc "$VERSION" dist
 
       - name: Deploy the WiFi page
         env:
@@ -432,7 +399,7 @@ jobs:
 
   # "Run workflow" on another branch: a promote up to its first change on GitHub.
   rehearsal:
-    needs: [version, test, release, files]
+    needs: [version, test, release]
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -447,12 +414,12 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{firmware,boards}-*"
+          pattern: firmware-*
           path: dist/
           merge-multiple: true
 
       - name: What a promote would publish
         run: |
           set -euo pipefail
-          python3 tools/ci/publish.py stable "$VERSION" dist --target "$GITHUB_SHA" --dry-run
+          python3 tools/ci/publish.py release "$VERSION" dist --target "$GITHUB_SHA" --dry-run
           (cd dist && sha256sum --quiet -c checksums.txt && ls -l) | tee -a "$GITHUB_STEP_SUMMARY"

@@ -6,16 +6,16 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { BOARDS, boardById, boardsLike, isUsbJtag, mismatch, recognise, searchBoards, usbFilters, usbName } from '../public/js/boards.js';
 import {
-  allowedAsset, boardsWithImages, compareVersions, defaultRelease, parseChecksums, parseReleases, parseTag, releasesForBoard,
+  allowedAsset, boardsWithImages, compareVersions, defaultRelease, filesFor, parseChecksums, parseReleases, parseTag, releasesForBoard, settingsOf, updatesItself,
 } from '../public/js/releases.js';
 import {
-  activeSlot, bootLayout, checkMergedImage, maskMac, maskMacs, parseAppDesc, parsePartitions, settingsAt,
+  activeSlot, boardRecord, bootLayout, checkMergedImage, crc32le, maskMac, maskMacs, parseAppDesc, mergedImage, parsePartitions, settingsAt,
 } from '../public/js/image.js';
 import { md5Hex } from '../public/js/md5.js';
 import { FlashError, Station } from '../public/js/flasher.js';
 import worker, { assetUpstream } from '../worker/index.js';
 import {
-  ALL_PLAN, CANDIDATE_PLAN, KV_MARK, LAYOUT, FakeSerial, TWO_PLAN, appImage, createFakePort, mergedImage, otadataEntry, releaseAssets, releasesIndex,
+  ALL_PLAN, CANDIDATE_PLAN, IMAGES, KV_MARK, LAYOUT, OLD_ALL_PLAN, FakeSerial, TWO_PLAN, appImage, createFakePort, fullImage, otadataEntry, releaseAssets, releasesIndex, updatePackage,
 } from './fixtures.mjs';
 
 const quiet = () => {};
@@ -51,16 +51,34 @@ test('releases of a board: full image and checksums needed; candidates only when
   // (v0.0.9 has no e-paper image, v0.2.0-rc.1 none for the Core2)
   const plan = { ...TWO_PLAN, 'v0.2.0-rc.1': ['epaper-1in54-v2'], 'v0.0.9': ['core2-v13'] };
   const list = parseReleases(releasesIndex(await releaseAssets(plan)));
-  assert.deepEqual(releasesForBoard(list, 'core2-v13').map((r) => r.tag), ['v0.1.1', 'v0.1.0', 'v0.0.9']);
-  assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2').map((r) => r.tag), ['v0.1.1', 'v0.1.0']);
-  assert.deepEqual(releasesForBoard(list, 'epaper-1in54-v2', { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
-  assert.deepEqual(releasesForBoard(list, 'core2-v13', { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.1.1', 'v0.1.0', 'v0.0.9']);
-  assert.equal(defaultRelease(releasesForBoard(list, 'core2-v13', { candidates: true })).tag, 'v0.1.1');
+  assert.deepEqual(releasesForBoard(list, boardById('core2-v13')).map((r) => r.tag), ['v0.1.1', 'v0.1.0', 'v0.0.9']);
+  assert.deepEqual(releasesForBoard(list, boardById('epaper-1in54-v2')).map((r) => r.tag), ['v0.1.1', 'v0.1.0']);
+  assert.deepEqual(releasesForBoard(list, boardById('epaper-1in54-v2'), { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.2.0-rc.1', 'v0.1.1', 'v0.1.0']);
+  assert.deepEqual(releasesForBoard(list, boardById('core2-v13'), { candidates: true }).map((r) => r.tag), ['v0.2.0-rc.2', 'v0.1.1', 'v0.1.0', 'v0.0.9']);
+  assert.equal(defaultRelease(releasesForBoard(list, boardById('core2-v13'), { candidates: true })).tag, 'v0.1.1');
   const onlyRc = list.filter((r) => r.candidate);
   assert.equal(defaultRelease(onlyRc).tag, 'v0.2.0-rc.2');
   // a release without checksums.txt is not offered
   const noSums = parseReleases([{ tag_name: 'v1.0.0', assets: [{ name: 'core2-v13-1.0.0-full.bin', size: 1 }] }]);
-  assert.deepEqual(releasesForBoard(noSums, 'core2-v13'), []);
+  assert.deepEqual(releasesForBoard(noSums, boardById('core2-v13')), []);
+});
+
+test('what a release has for a board: its image and the boot part for its flash, or one full image', async () => {
+  const names = (r, id) => { const { bytes, ...files } = filesFor(r, boardById(id)); return files; };
+  const [candidate, old] = parseReleases(releasesIndex(await releaseAssets(OLD_ALL_PLAN)));
+  assert.deepEqual(names(candidate, 'sticks3'), { package: 's3-compact-0.2.0-rc.2.gbfw', boot: 's3-compact-0.2.0-rc.2-boot-8mb.bin' });
+  assert.deepEqual(names(candidate, 'core2-v13'), { package: 'esp32-touch-rect-0.2.0-rc.2.gbfw', boot: 'esp32-touch-rect-0.2.0-rc.2-boot-16mb.bin' });
+  assert.deepEqual(names(old, 'sticks3'), { full: 'sticks3-0.1.1-full.bin' });
+  // the image is the release's own answer: a board may have been in another one, or in none
+  const moved = { ...candidate, images: { ...candidate.images, 's3-compact': ['sticks3'], 'p4': ['tab5-p4x', 'cores3'] } };
+  assert.equal(filesFor(moved, boardById('atk-s3-box')), null);
+  assert.equal(filesFor(moved, boardById('tab5-p4x')).package, 'p4-0.2.0-rc.2.gbfw');
+  // the settings: only the 8 MB boards got another table with the shared images, the e-paper kept its own
+  for (const b of BOARDS) {
+    assert.equal(settingsOf(candidate, b), b.settingsAt, b.id);
+    assert.equal(settingsOf(old, b) === settingsOf(candidate, b), b.flashMb !== 8 || b.id === 'epaper-1in54-v2', b.id);
+  }
+  assert.deepEqual([updatesItself(candidate, boardById('sticks3')), updatesItself(old, boardById('sticks3')), updatesItself(old, boardById('core2-v13'))], [true, false, true]);
 });
 
 test('checksums.txt: sha256sum lines, text and binary mode', () => {
@@ -128,32 +146,38 @@ test('USB: the chip\'s own port told from bridges; the chooser shows every maker
 
 test('boards: the settings partition lies beyond any image (firmware/partitions*.csv)', () => {
   for (const b of BOARDS) {
-    // (firmware/build.sh picks the table by the chip and the flash size)
-    const table = b.soc === 'esp32p4' ? 'partitions-p4.csv' : b.flashMb === 8 ? 'partitions-8mb.csv' : 'partitions.csv';
+    // (tools/boarddesc/src/image.rs picks the table)
+    const table = b.soc === 'esp32p4' ? 'partitions-p4.csv' : b.flashMb !== 8 ? 'partitions.csv' : b.image === 's3-epaper' ? 'partitions-8mb.csv' : 'partitions-8mb-v2.csv';
     const csv = readFileSync(new URL(`../../../firmware/${table}`, import.meta.url), 'utf8');
     const rows = Object.fromEntries(csv.split('\n').filter((l) => /^\w/.test(l))
       .map((l) => l.split(',').map((x) => x.trim())).map(([name, , , off, size]) => [name, { off: Number(off), size: Number(size) }]));
     assert.equal(b.settingsAt, rows.kv.off, `${b.id}: kv`);
     // a merged image ends where ota_0 ends at most (release.sh checks it fits the slot)
     assert.ok(rows.ota_0.off + rows.ota_0.size <= rows.kv.off, `${b.id}: ota_0 ends before kv`);
+    // the application is where the page puts it, and nothing is where the board's id is
+    assert.equal(rows.ota_0.off, 0x20000);
+    assert.ok(Object.values(rows).every((p) => p.off + p.size <= 0x12000 || p.off >= 0x13000), `${b.id}: the id's sector`);
     assert.ok(b.flashBytes >= rows.storage.off + rows.storage.size, `${b.id}: flash size`);
   }
 });
 
 // ---- the Worker
 
-test('worker allow-list: this repository, version tags, full images and checksums only', () => {
+test('worker allow-list: this repository, version tags, what an install writes and checksums only', () => {
   const ok = [
     ['/fw/v0.1.0/core2-v13-0.1.0-full.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.1.0/core2-v13-0.1.0-full.bin'],
     ['/fw/v0.2.0-rc.1/epaper-1in54-v2-0.2.0-rc.1-full.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.2.0-rc.1/epaper-1in54-v2-0.2.0-rc.1-full.bin'],
     ['/fw/v0.5.0/corep4x-0.5.0-full.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.5.0/corep4x-0.5.0-full.bin'],
+    ['/fw/v0.6.0/s3-compact-0.6.0.gbfw', 'https://github.com/exa-pub/microstation/releases/download/v0.6.0/s3-compact-0.6.0.gbfw'],
+    ['/fw/v0.6.0-rc.12/p4-0.6.0-rc.12-boot-32mb.bin', 'https://github.com/exa-pub/microstation/releases/download/v0.6.0-rc.12/p4-0.6.0-rc.12-boot-32mb.bin'],
     ['/fw/v0.1.0/checksums.txt', 'https://github.com/exa-pub/microstation/releases/download/v0.1.0/checksums.txt'],
   ];
   for (const [path, url] of ok) assert.equal(assetUpstream(path), url, path);
   for (const path of [
     '/fw/v0.1.0/core2-v13-0.1.1-full.bin', // another version than the tag
     '/fw/v0.1.0/core2-v13-0.1.0-app.bin', '/fw/v0.1.0/core2-v13-0.1.0.elf', '/fw/v0.1.0/core2-v13-0.1.0.gbfw',
-    '/fw/v0.1.0/manifest-core2-v13.json', '/fw/rc/checksums.txt', '/fw/rc/releases.json', '/fw/v0.1.0/debug-symbols-boards-0.1.0.zip', '/fw/latest/checksums.txt',
+    '/fw/v0.6.0/manifest-s3-compact.json', '/fw/v0.6.0/s3-compact-0.6.0.elf', '/fw/v0.6.0/s3-compact-0.6.1.gbfw', '/fw/v0.6.0/s3-watch-0.6.0.gbfw',
+    '/fw/v0.6.0/s3-oled-0.6.0-boot-8mb.bin', '/fw/v0.6.0/s3-compact-0.6.0-boot-mb.bin', '/fw/v0.6.0/debug-symbols-0.6.0.zip', '/fw/v0.1.0/manifest-core2-v13.json', '/fw/rc/checksums.txt', '/fw/rc/releases.json', '/fw/v0.1.0/debug-symbols-boards-0.1.0.zip', '/fw/latest/checksums.txt',
     '/fw/v0.1.0/other-board-0.1.0-full.bin', '/fw/v0.1.0/cores3-cores3-0.1.0-full.bin', '/fw/v0.1.0/CoreS3-0.1.0-full.bin', '/fw/v0.1.0/../../x', '/fw/v0.1.0/%2e%2e%2fchecksums.txt',
     '/fw/v0.1.0/checksums.txt/x', '/fw/v0.1.0', '/fw/https:%2F%2Fevil.example%2Fx/checksums.txt',
   ]) assert.equal(assetUpstream(path), null, path);
@@ -215,7 +239,7 @@ test('worker /fw: streams allowed assets, refuses the rest without asking GitHub
 // ---- flash contents
 
 test('partition table, otadata and the application descriptor', () => {
-  const img = mergedImage('core2-v13', '0.3.1-rc.2', 1000);
+  const img = fullImage('core2-v13', '0.3.1-rc.2', 1000);
   const parts = parsePartitions(img.subarray(0x8000, 0x8c00));
   assert.deepEqual(parts.map((p) => p.label), ['nvs', 'otadata', 'phy_init', 'ota_0', 'ota_1', 'kv', 'crash']);
   const layout = bootLayout(parts);
@@ -238,13 +262,31 @@ test('partition table, otadata and the application descriptor', () => {
   assert.equal(activeSlot(invalid, otadataEntry(2)), 1);
 });
 
+test('a shared image for a board: bootloader and table, the id, the application, erased between', () => {
+  const pkg = updatePackage(9, '0.6.0', 5000);
+  const boot = fullImage('cores3', '0.6.0', 0).slice(0, 0x9000);
+  const img = mergedImage(boot, pkg, 'cores3');
+  assert.deepEqual(img.subarray(0, 0x9000), boot);
+  assert.deepEqual(img.subarray(0x20000), pkg.subarray(128));
+  // crates/fwupdate/src/board.rs: the mark, the id in 16 bytes, the CRC-32 of both
+  const record = img.subarray(0x12000, 0x1201c);
+  assert.equal(new TextDecoder().decode(record.subarray(0, 24)), 'MSBOARD1cores3' + '\0'.repeat(10));
+  assert.equal(new DataView(img.buffer, 0x12018).getUint32(0, true), crc32le(0, record.subarray(0, 24)));
+  assert.equal(Buffer.from(boardRecord('sticks3')).toString('hex'), '4d53424f41524431737469636b7333000000000000000000b94f6cb2'); // (tools/boarddesc/board_id.py)
+  assert.ok([[0x9000, 0x12000], [0x1201c, 0x20000]].every(([a, b]) => img.subarray(a, b).every((x) => x === 0xff)));
+  assert.equal(checkMergedImage(img, { CHIP_NAME: 'ESP32-S3', BOOTLOADER_FLASH_OFFSET: 0, IMAGE_CHIP_ID: 9 }), null);
+  assert.equal(mergedImage(boot, pkg.subarray(1), 'cores3'), null);
+  assert.equal(mergedImage(boot.subarray(0, 0x8000), pkg, 'cores3'), null);
+  assert.ok(Object.keys(IMAGES).length === 7 && Object.values(IMAGES).flat().every((id) => id.length <= 16));
+});
+
 test('merged image check: bootloader at the chip\'s offset, for that chip', () => {
   const esp32 = { CHIP_NAME: 'ESP32', BOOTLOADER_FLASH_OFFSET: 0x1000, IMAGE_CHIP_ID: 0 };
   const s3 = { CHIP_NAME: 'ESP32-S3', BOOTLOADER_FLASH_OFFSET: 0x0, IMAGE_CHIP_ID: 9 };
-  assert.equal(checkMergedImage(mergedImage('core2-v13', '1.0.0', 100), esp32), null);
-  assert.equal(checkMergedImage(mergedImage('epaper-1in54-v2', '1.0.0', 100), s3), null);
-  assert.match(checkMergedImage(mergedImage('core2-v13', '1.0.0', 100), s3), /bootloader/);
-  const s3OnEsp32 = mergedImage('epaper-1in54-v2', '1.0.0', 100);
+  assert.equal(checkMergedImage(fullImage('core2-v13', '1.0.0', 100), esp32), null);
+  assert.equal(checkMergedImage(fullImage('epaper-1in54-v2', '1.0.0', 100), s3), null);
+  assert.match(checkMergedImage(fullImage('core2-v13', '1.0.0', 100), s3), /bootloader/);
+  const s3OnEsp32 = fullImage('epaper-1in54-v2', '1.0.0', 100);
   s3OnEsp32.set(appImage(9, 'x', 0).subarray(0, 24), 0x1000);
   assert.match(checkMergedImage(s3OnEsp32, esp32), /another chip/);
 });
@@ -274,7 +316,7 @@ for (const [board, erase] of [...new Set(LAYOUTS)].flatMap((b) => [[b, false], [
     assert.equal(mismatch(boardById(board), info), null);
     assert.deepEqual(info.installed, { app: { version: '0.1.0', project: 'station-fw', date: '2026-12-13' }, slot: 'ota_1', settingsAt: l.kv });
     assert.match(info.mac, /^••:••:••:••:[0-9A-F]{2}:[0-9A-F]{2}$/);
-    const img = mergedImage(board, '0.1.0', 50000);
+    const img = fullImage(board, '0.1.0', 50000);
     const phases = new Set();
     await st.install(img, { erase, onProgress: (p) => phases.add(p) });
     await st.restart();
@@ -305,7 +347,7 @@ test('flasher: bytes in odd bursts, larger and smaller than 255', async () => {
     const st = new Station(port, quiet);
     const info = await st.connect();
     assert.equal(info.installed.app.version, '0.1.0');
-    const img = mergedImage(board, '0.1.0', 120000);
+    const img = fullImage(board, '0.1.0', 120000);
     await st.install(img, { erase: false, onProgress() {} });
     await st.restart();
     assert.deepEqual(port.device.flash.subarray(0, img.length), img, board);
@@ -321,7 +363,7 @@ test('flasher: a stalled version read costs seconds, then the connection starts 
   assert.ok(Date.now() - t < 8000, `took ${Date.now() - t} ms`);
   assert.equal(info.installed, null);
   assert.ok(lines.some((s) => /connecting again without it/.test(s)));
-  const img = mergedImage('epaper-1in54-v2', '0.1.0', 50000);
+  const img = fullImage('epaper-1in54-v2', '0.1.0', 50000);
   await st.install(img, { erase: false, onProgress() {} });
   await st.restart();
   assert.deepEqual(port.device.flash.subarray(0, img.length), img);

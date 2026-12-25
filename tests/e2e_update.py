@@ -26,6 +26,7 @@ tests/evidence/upd_results.txt.
 import os, re, shutil, socket, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "harness"))
+import board
 import e2e_stage3 as s3
 import e2e_cloud as cloud
 from e2e_cloud import expect
@@ -33,6 +34,8 @@ from station import HOST_ADDR, ROOT, Failure, plain
 
 PORT_BASE = int(os.environ.get("UPDATE_EMU_PORT", "18190"))      # one emulator per test: +0 .. +4
 UPDATE_PORT = int(os.environ.get("UPDATE_PORT", "18198"))        # compiled into the images
+# whose manifest and package: the image's ($UPDATE_ID=core2-v13: an image from before v0.6.0 asks for its board's)
+ASK = os.environ.get("UPDATE_ID", board.IMAGE)
 UPD = os.path.join(cloud.CACHE, "upd")                           # packages, manifests, ELF files
 SERVE = os.path.join(ROOT, "crates/fwupdate/emu/serve.py")
 VN, VN1, VN2 = "1.4.0", "1.5.0", "1.6.0"                         # running, newer, newer and broken
@@ -50,7 +53,7 @@ def test(fn):
 
 
 def package(version):
-    with open(os.path.join(UPD, f"core2-v13-{version}.gbfw"), "rb") as f: return f.read()
+    with open(os.path.join(UPD, f"{ASK}-{version}.gbfw"), "rb") as f: return f.read()
 
 
 class Site:
@@ -95,12 +98,12 @@ class Site:
         """The channel's manifest lists exactly this release (the package first, the manifest
         last; the package beside it, as the manifest names it relatively)."""
         d = os.path.join(self.root, CHANNELS[channel])
-        name = f"core2-v13-{version}.gbfw"
+        name = f"{ASK}-{version}.gbfw"
         if not os.path.exists(os.path.join(d, name)):
             shutil.copyfile(os.path.join(UPD, name), os.path.join(d, name))
         tmp = os.path.join(d, "manifest.tmp")
         shutil.copyfile(os.path.join(UPD, f"manifest-{version}.json"), tmp)
-        os.replace(tmp, os.path.join(d, "manifest-core2-v13.json"))
+        os.replace(tmp, os.path.join(d, f"manifest-{ASK}.json"))
 
     def requests(self, what=""):
         """The server's log: [(path, from, status, bytes sent)] of the requests whose path
@@ -126,7 +129,7 @@ class Site:
 class Lab(s3.Lab):
     """The stage-3 lab on the 1.4.0 image, with the update source beside it."""
     def __init__(self, name, port, settings=()):
-        for f in (os.path.join(UPD, f"core2-v13-{v}.gbfw") for v in (VN, VN1, VN2, VRC)):
+        for f in (os.path.join(UPD, f"{ASK}-{v}.gbfw") for v in (VN, VN1, VN2, VRC)):
             if not os.path.exists(f): raise cloud.Skip(f"{f} is missing: run tests/run.sh update without SKIP_BUILD")
         super().__init__(name, port, settings=settings, prefix="upd_")
         try:

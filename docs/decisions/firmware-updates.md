@@ -7,17 +7,26 @@ Status: accepted, 2026-12.
 Stations fetch updates from the project's GitHub Releases, with no host of our own:
 
 ```
-https://github.com/exa-pub/microstation/releases/latest/download/manifest-<board>.json
+https://github.com/exa-pub/microstation/releases/latest/download/manifest-<image>.json
 ```
 
 With "Release candidates" on, `download/rc` replaces `latest/download`
-([channels](release-channels.md)).
+([channels](release-channels.md)). A manifest lists its release alone, by the versioned URL
+(`.../releases/download/vX.Y.Z/<image>-X.Y.Z.gbfw`): a download begun before a newer release
+still finds its file. The owner's choice: nothing to run beside the releases.
 
-`<board>` is the board's id (`BoardCaps.id`): `core2-v13` or `epaper-1in54-v2`. Each release has one manifest per board
-(`firmware/release.sh`), listing that release alone by its versioned URL
-(`.../releases/download/vX.Y.Z/<board>-X.Y.Z.gbfw`): a download begun before a newer release
-still finds its file. The owner's choice: nothing to run beside the releases. While the
-repository is private the URL answers 404 and stations find nothing.
+## By the image, not the board
+
+- **A station asks for its [image](shared-images.md)** (`manifest-s3-compact.json`) and takes only
+  packages of that image. One manifest and one package serve all its boards: 7 of each, not 142.
+- **A release in the manifest names its boards.** A station whose board is not named is not offered
+  it, so no image without its board can reach it.
+- **A board that moves to another image is no dead end:** the old image's manifest gets a second
+  release for that board alone, the new image packed under the old one's id. It stays there as
+  long as stations may be on the old image; whoever took it asks by the new image.
+- **Stations before v0.6.0 ask by their board's id.** For the Core2 v1.3 and the ePaper-1.54 V2
+  every release has the image under that name too. The other boards' old manifests are gone:
+  their one-board images are not updated, and the installer moves them to the shared one.
 
 ## Redirects
 
@@ -37,7 +46,7 @@ signature. The asset host honours `Range`, so a resume starts at the last checkp
 ## Trust
 
 Packages are **not signed**: the owner's choice, open firmware anyone may build and install.
-The station checks board, chip, size and the image's SHA-256 before it switches slots, and the
+The station checks image, chip, size and the image's SHA-256 before it switches slots, and the
 automatic path only moves forward. Against a substituted package the protection is TLS: the
 manifest names the SHA-256 and comes over connections checked against the **root** CAs in
 `firmware/certs`, every received record authenticated
