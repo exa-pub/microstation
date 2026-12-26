@@ -41,12 +41,15 @@ key = [
 [wiring.lines]
 power = 10
 
+# its points are in the panel's own axes, 240 x 320: LILYGO's `UnitTest.ino` (`setSwapXY(true)`,
+# `setMirrorXY(false, true)`; SensorLib swaps first). From sources, not tried on hardware
 [[wiring.part]]
 id = "touch"
 chip = "gt911"
 bus = "i2c"
 address = 0x5d
 int = 16
+mount = { swap_xy = true, mirror_x = true }
 
 [[wiring.part]]
 id = "keyboard"
