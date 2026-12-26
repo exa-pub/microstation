@@ -372,8 +372,9 @@ const DECAY_PER_MS: f32 = 0.985;
 const FALL_DB_S: f32 = 3.0;
 /// ... while an adapted echo canceller is in front of the gate: its residue follows the echo
 /// path by itself, and a voice barge-in works once the gate has learnt it (from the pessimistic
-/// start, about 4 s of the bot's speech after a start instead of 20).
-pub const FALL_FAST_DB_S: f32 = 15.0;
+/// start, within the bot's first second after a start: at 15 dB a second a short phrase over its
+/// first words was never heard where the microphone hardly hears the speaker).
+pub const FALL_FAST_DB_S: f32 = 60.0;
 /// The quietest 8 ms blocks of a steady noise are about 3 dB below its RMS (measured on the
 /// board: comfort noise at the minimum was 3.5 dB quieter than the room, and the step when
 /// the gate opened was enough for the barge-in detector): the room is the minimum times this.
@@ -394,8 +395,11 @@ const SILENT_RMS: f32 = 2.0;
 const LEARN_MIN: f32 = 300.0;
 /// The canceller's own estimate of what it leaves replaces the learnt coupling while its leak
 /// (residual echo over echo: the filter's own regression on its echo estimate) is at most
-/// this: it has adapted to this echo path.
-pub const TRUST_LEAK_DB: f32 = -10.0;
+/// this: it has adapted to this echo path. (On the ePaper-1.54 the leak stops at −7 to −9.5 dB
+/// after the first word when the user talks over it. With −10 dB here, 8 of 12 callers who began
+/// with the bot's first answer after a start were never heard; with −3 dB all were, and in 47
+/// calls the bot never cut itself off. At 0 dB it does, see `tests/echo.rs`.)
+pub const TRUST_LEAK_DB: f32 = -3.0;
 /// The least residue assumed relative to the canceller's echo estimate, however low its leak:
 /// with [`MARGIN_DB`] on top, a voice must be within 10 dB of the echo the canceller estimates
 /// (the board's speaker at DAC −10 dB, distorting, left 8–11 dB of its echo linear).
