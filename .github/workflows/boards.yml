@@ -56,7 +56,7 @@ jobs:
         id: m5emu
         with:
           path: .target/m5emu/m5emu
-          key: m5emu-${{ hashFiles('tools/ci/m5emu.sh', 'tools/ci/m5emu-*.patch') }}
+          key: m5emu-${{ hashFiles('tools/ci/m5emu.sh') }}
           lookup-only: true
 
       - name: Build m5emu
@@ -96,7 +96,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .target/m5emu/m5emu
-          key: m5emu-${{ hashFiles('tools/ci/m5emu.sh', 'tools/ci/m5emu-*.patch') }}
+          key: m5emu-${{ hashFiles('tools/ci/m5emu.sh') }}
           fail-on-cache-miss: true
 
       # the ESP32-P4's WiFi: an ESP32-C6 that runs the ESP-Hosted slave LILYGO publishes (2.12.3)

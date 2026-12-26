@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A smoke test of every board in m5emu, each on the image it shares with others: it boots, its I2C chips answer, the first screen is
 drawn and stays (on a round glass inside its circle), the colour test picture shows its bars
-where and as they are named (the red/blue order, inversion and mounting fit the glass), a tap is
-read where it was, a key press or a knob's turn changes the screen, an AMOLED's own brightness
+where and as they are named (the red/blue order, inversion and mounting fit the glass), taps are
+read where they were, a key press or a knob's turn changes the screen, an AMOLED's own brightness
 dims and darkens it, the microphone hears a tone, the speaker plays (what its codec, DAC or
 amplifier puts out reaches the host), and where the speaker's signal is wired back to the ADC
 (board loopback) or the codec returns it (codec-internal), the reference carries what the speaker
@@ -29,9 +29,8 @@ emulator's report, result.txt).
 import concurrent.futures, json, os, re, struct, subprocess, sys, time, tomllib, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, "tools", "boarddesc"), os.path.join(ROOT, "tests", "harness")]
+sys.path.insert(0, os.path.join(ROOT, "tools", "boarddesc"))
 import board_id, m5emu  # noqa: E402
-from m5emu_harness import TOUCH_NOT_TURNED, UPSIDE_DOWN  # noqa: E402
 
 M5EMU = m5emu.m5emu_path()
 OUT = os.path.join(ROOT, ".target", "boards")
@@ -46,6 +45,9 @@ KEY_AT, KEY_SHOT = 8.6, 11.0
 # another, ms, of the 128 ms of sound it has queued; less on the P4, whose cache misses m5emu does
 # not count. More: a UI step holds the core too long (docs/decisions/ui-frames.md).
 AUDIO_WAIT_MS = {"esp32": 80, "esp32s3": 80, "esp32p4": 40}
+# Where m5emu's `screen_rotation` is wrong, the turn that shows the maker's own firmware upright:
+# RaspiAudio's radio.bin (github.com/RASPIAUDIO/esphomeRadio) needs 270, m5emu says 90.
+ROTATION = {"muse-radio": 270}
 
 
 def board(id):
@@ -130,17 +132,28 @@ NAMES = {(1, 0, 0): "red", (0, 1, 0): "green", (0, 0, 1): "blue", (1, 1, 0): "ye
          (0, 1, 1): "cyan", (1, 0, 1): "magenta", (1, 1, 1): "white", (0, 0, 0): "black"}
 
 
-def bars(path, size, upside_down=False):
-    """The colours of the bars, of a picture of `size`: down each column (what most of a row is),
-    from the first colour (the title over them is black and white) to the second, thin runs
-    (outlines, text) left out. (m5emu draws some glasses as their controller scans them, a
-    quarter turn from how the board mounts them: turned back, either way.)"""
+def turned_by(rotation, panel, size):
+    """How far the station's picture of `size` is turned clockwise from the panel's axes, which are
+    those of m5emu's pictures and touches: as the case turns the panel, but not at all where the
+    station uses a glass that lies in its case on its end."""
+    return rotation if (panel if rotation % 180 == 0 else panel[::-1]) == size else 0
+
+
+def on_panel(x, y, w, h, degrees):
+    """A point of the station's `w` x `h` picture in the axes of the panel, which is turned by
+    `degrees` clockwise."""
+    for _ in range(degrees // 90):
+        x, y, w, h = y, w - 1 - x, h, w
+    return x, y
+
+
+def bars(path, size, rotation):
+    """The colours of the bars, of a picture of `size` on a panel the case turns by `rotation`:
+    down each column (what most of a row is), from the first colour (the title over them is black
+    and white) to the second, thin runs (outlines, text) left out."""
     w, h, px = png_pixels(path)
-    if upside_down:
-        px = [r[::-1] for r in px[::-1]]
-    if (w, h) != size and (h, w) == size:
-        turned = [bars_of([list(r) for r in zip(*px[::-1])]), bars_of([list(r) for r in zip(*px)][::-1])]
-        return BARS if BARS in turned else turned[0]
+    for _ in range(turned_by(rotation, [w, h], size) // 90):
+        px = [list(r) for r in zip(*px[::-1])]
     return bars_of(px)
 
 
@@ -179,6 +192,8 @@ def run(id, image):
     out += [f"  note: {n}" for n in notes]
     errs += [f"wiring: {x}" for x in diffs]
     w, h = screen["pixels"]
+    device = m5emu.device(dev)
+    rotation = ROTATION.get(id, device["screen_rotation"])
     # the console's lines: m5emu's `serial` is an S3's or a P4's USB port (and the ESP32's UART0)
     ser = "uart0" if soc in ("esp32s3", "esp32p4") and st.get("console") == "uart" else "serial"
     # the first recording starts the codec (whose start is muted for its settling), the second
@@ -191,10 +206,14 @@ def run(id, image):
     elif audio.get("speaker"):
         # 1 kHz at 24 kHz, the rate of a call's downlink
         script.append(f"{DUPLEX_AT} {ser} spk 24000 1000 600")
+    # taps on the top edge, where no screen has a control, left of the middle, and near the opposite
+    # corner: one alone may be read right by a wrong mapping
+    taps = [(w // 4, 2), (w - 1 - w // 16, h - 1 - h // 16)]
     if touch:
-        # a tap on the top edge, where no screen has a control, left of the middle
-        x, y = (w - 1 - w // 4, h - 1 - 2) if dev in UPSIDE_DOWN - TOUCH_NOT_TURNED else (w // 4, 2)
-        script += [f"{TAP_AT} touch {x} {y} 1", f"{TAP_AT + 0.2} touch {x} {y} 0"]
+        rotated = turned_by(rotation, device["touch"], [w, h])
+        for i, (x, y) in enumerate(taps):
+            x, y = on_panel(x, y, w, h, rotated)
+            script += [f"{TAP_AT + i / 2} touch {x} {y} 1", f"{TAP_AT + i / 2 + 0.2} touch {x} {y} 0"]
     with open(os.path.join(d, "script.txt"), "w") as f:
         f.write("\n".join(script) + "\n")
     branches = [
@@ -343,7 +362,7 @@ def run(id, image):
             if lit > len(outside) // 100:
                 errs.append(f"drawn outside the round glass ({lit} pixels)")
         if colours:
-            seen = bars(os.path.join(d, "colors.png"), (w, h), dev in UPSIDE_DOWN)
+            seen = bars(os.path.join(d, "colors.png"), [w, h], rotation)
             out.append("colours: " + ("as named" if seen == BARS else " | ".join(" ".join(c) for c in seen)))
             if seen != BARS:
                 errs.append("the colour test's bars are not where and as they are named")
@@ -422,11 +441,13 @@ def run(id, image):
     # ---- touch
     if touch:
         t = parts[touch]
-        m = re.search(r"touch: down at (\d+) (\d+)", plain[plain.find("bringup: duplex"):] if reference else plain)
-        at = f"a tap at {w // 4} 2 read as {m.group(1)} {m.group(2)}" if m else "the tap was not read"
+        # (a UART console's lines come twice on an S3)
+        read = [(int(x), int(y)) for x, y in dict.fromkeys(
+            re.findall(r"touch: down at (\d+) (\d+)", plain[plain.find("bringup: duplex"):] if reference else plain))]
+        at = f"taps at {taps} read as {read}"
         out.append(f"touch: {'answered' if t['address'] in acked else 'silent'} at {hex(t['address'])}; {at}")
         # (a chip's coarser steps aside)
-        if not m or abs(int(m.group(1)) - w // 4) > w // 50 or abs(int(m.group(2)) - 2) > h // 50:
+        if len(read) != len(taps) or any(abs(a - x) > w // 50 or abs(b - y) > h // 50 for (a, b), (x, y) in zip(read, taps)):
             errs.append(f"touch: {at}")
     emu = re.search(r"\[emu\] ([\d.]+) s emulated", report)
     out.append(f"run: {wall:.1f} s wall for {emu.group(1) if emu else '?'} s emulated ({len(branches)} branches)")

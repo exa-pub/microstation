@@ -17,12 +17,12 @@ import base64, json, os, re, socket, struct, subprocess, threading, time, urllib
 
 M5EMU = os.environ.get("M5EMU", "m5emu")
 
-# glasses mounted upside down that m5emu shows, and touches, as their controller scans them: the
-# pictures taken here are turned, and so are the touches
-UPSIDE_DOWN = {"atoms3r-echo-pyramid", "esp32-p4-wifi6-touch-lcd-7b"}
-# ... but not the touches here: on the board the touch panel's axes are the turned picture's, in
-# m5emu v0.6.0 the controller's. A touch goes in where the firmware is to read it.
-TOUCH_NOT_TURNED = {"esp32-p4-wifi6-touch-lcd-7b"}
+
+def screen_rotation(device):
+    """How far the case turns the device's panel, degrees clockwise. m5emu's pictures and its
+    touches are in the panel's own axes."""
+    p = subprocess.run([M5EMU, "--wiring", device], capture_output=True, text=True, check=True)
+    return json.loads(p.stdout)["screen_rotation"]
 
 
 def free_port():
@@ -108,8 +108,8 @@ class Emu:
         `device`: m5emu's device (default $STATION_DEVICE, else the Core2 v1.3; another board's
         console: $STATION_CONSOLE)."""
         device = device or os.environ.get("STATION_DEVICE", "core2-v1.3")
-        self.upside_down = device in UPSIDE_DOWN
-        self.touch_turned = self.upside_down and device not in TOUCH_NOT_TURNED
+        # (no board of the suites has a quarter turn)
+        self.upside_down = screen_rotation(device) == 180
         self.port = port or free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         cmd = [M5EMU, "--device", device, "--port", str(self.port), *(["--fast"] if fast else []), *args, *images]
@@ -226,7 +226,7 @@ class Emu:
     def emu_time(self): return self.get_state()["time"]
 
     def touch(self, x, y, down):
-        if self.touch_turned:
+        if self.upside_down:
             w, h = struct.unpack_from("<ii", self.screenshot_bmp(), 18)
             x, y = w - 1 - x, abs(h) - 1 - y
         self.command(t="touch", x=x, y=y, down=1 if down else 0)
