@@ -30,10 +30,10 @@ fn every_replay_of_a_capture_gives_the_same_bytes() {
 fn the_chain_does_what_it_did() {
     let want = [
         ("bot_only", 0xad29_367d_0459_c233u64),
-        ("barge", 0x5c3c_6411_7474_1b67),
+        ("barge", 0xbbe1_c9ed_51b0_1abf),
         ("half", 0xc1b9_c3b7_d5df_ea04),
         // (barge's call in a board-loopback frame: the same outputs)
-        ("loopback", 0x5c3c_6411_7474_1b67),
+        ("loopback", 0xbbe1_c9ed_51b0_1abf),
     ];
     let got: Vec<(&str, u64)> = want
         .iter()

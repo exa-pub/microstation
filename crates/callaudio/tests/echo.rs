@@ -11,6 +11,7 @@
 //! ≥ 600 for 60 ms).
 //!
 //! * A user talking over the bot gets through while the bot speaks, at the bench's levels;
+//! * so does a short phrase over the first words after a start, before anything is learnt;
 //! * the bot alone never does (also with a speaker that distorts much more than the board's).
 
 use audiokit::{
@@ -333,6 +334,34 @@ fn a_recorded_voice_over_the_bot_gets_through_while_the_bot_speaks() {
             assert!(
                 t <= 1200,
                 "volume {vol}, recorded voice {user_dbfs} dBFS: after {t} ms"
+            );
+        }
+    }
+}
+
+/// The first answer after a start, with a speaker the microphone hardly hears: the canceller has
+/// next to nothing to learn from, and the gate starts from its pessimistic coupling. A phrase of
+/// 1.2 s over the bot's first words must be found before it ends.
+#[test]
+fn a_short_phrase_over_the_first_words_after_a_start_is_found() {
+    for (vol, ref_dbfs) in [(100, REF_DBFS_100), (63, REF_DBFS_63)] {
+        for user_dbfs in [-30.0, -35.0] {
+            let mut echo = Echo::new(RATE as u32);
+            let quiet = vec![0.0; RATE];
+            echo_control(&mut echo, &microphone(&quiet, BOARD, &[], 1), &quiet);
+            let reference = bot(5.0, ref_dbfs);
+            let (near, onset) = user(reference.len(), 0.75, 1.2, user_dbfs, true);
+            let mic = microphone(&vec![0.0; reference.len()], BOARD, &near, 3);
+            let (local, _) = detectors(&echo_control(&mut echo, &mic, &reference));
+            let on = (onset * 1000.0) as u32;
+            let t = local
+                .into_iter()
+                .find(|&t| t + 100 >= on)
+                .map(|t| t.saturating_sub(on));
+            println!("volume {vol}, voice {user_dbfs} dBFS: session {t:?} ms");
+            assert!(
+                t.is_some_and(|t| t <= 1000),
+                "volume {vol}, voice {user_dbfs} dBFS: {t:?} ms"
             );
         }
     }
