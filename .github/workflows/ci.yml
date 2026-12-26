@@ -21,7 +21,7 @@
 # Pull requests get X.Y.Z-g<sha>: a development build, never released; the station does not
 # check for updates by itself when it runs one. The firmware shows the version without the v.
 #
-# Not run here: the emulator suites (tests/run.sh: m5emu with the station's patches, minutes to
+# Not run here: the emulator suites (tests/run.sh: m5emu, minutes to
 # hours; run once per release cut, docs/development.md), the slow host suites (`host.py all`)
 # and every test that talks to the real service (grokctl live): no Grok or xAI credentials in
 # CI. The only secrets are Cloudflare's, for the WiFi page: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.

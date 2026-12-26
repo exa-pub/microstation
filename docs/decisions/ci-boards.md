@@ -32,5 +32,5 @@
   picture, a tap's place. It is only as good as m5emu's description of the board: where the two
   disagree, the maker's code or schematic decides ([board-descriptor.md](board-descriptor.md)).
 - The P4 runs its C6 with the ESP-Hosted 2.12.3 slave LILYGO publishes.
-- m5emu is built from the pinned commit of `tools/ci/m5emu.sh` with the patches beside it, the
-  mask ROMs built in; cached by the script's hash. The pin moves when a board needs a newer one.
+- m5emu is built from the pinned commit of `tools/ci/m5emu.sh`, the mask ROMs built in; cached by
+  the script's hash. The pin moves when a board needs a newer one.
