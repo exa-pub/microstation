@@ -21,6 +21,7 @@ when it changes, the record is rewritten.
 | [vendored-crates.md](vendored-crates.md) | which upstream crates we patch, and why |
 | [board-descriptor.md](board-descriptor.md) | boards as data, drivers as crates |
 | [shared-images.md](shared-images.md) | 7 images, one for all boards of a chip and a UI; the board's id on the flash picks its description |
+| [spi-panels.md](spi-panels.md) | on the ESP32-S3 an SPI panel gets its pixels from internal RAM, never by DMA from PSRAM |
 | [rgb-panels.md](rgb-panels.md) | an RGB panel streams from bounce buffers in internal RAM, refilled from PSRAM by a second DMA channel |
 | [dsi-panels.md](dsi-panels.md) | a DSI panel streams the PSRAM framebuffer itself, one DMA transfer per frame; panels as data |
 | [ui-frames.md](ui-frames.md) | a UI frame is one step, then the audio runs; the limit every board is tested for |

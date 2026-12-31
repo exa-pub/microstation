@@ -86,7 +86,8 @@ impl embedded_hal::digital::OutputPin for Cs {
     }
 }
 
-/// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32): two descriptors
+/// SPI DMA bounce buffer (internal RAM; DMA cannot read PSRAM on the ESP32, and on the S3 not
+/// always in time: `docs/decisions/spi-panels.md`): two descriptors
 const LCD_BOUNCE: usize = 2 * 4092;
 
 /// The buffer: from the internal heap (a board with an RGB panel has that one's buffers instead); a
