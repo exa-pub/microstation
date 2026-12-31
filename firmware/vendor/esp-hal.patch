@@ -652,3 +652,17 @@
              }
          }
          impl Drop for Fut {
+@@ -950,6 +961,13 @@
+             }
+             #[cfg(dma_can_access_psram)]
+             if is_slice_in_psram(buffer) {
++                // The S3's SPI does not wait for a DMA that PSRAM feeds late: it repeats its last
++                // byte to the end of the transfer and reports success. Send from internal RAM.
++                #[cfg(esp32s3)]
++                if _direction == TransferDirection::Out {
++                    return false;
++                }
++
+                 #[cfg(spi_master_version = "2")]
+                 if _direction == TransferDirection::In {
+                     // For some reason, having tail bytes in internal RAM causes issues, so we

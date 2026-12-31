@@ -12,6 +12,8 @@
 
 - DMA futures clear only the events they saw (a lost "ring full" hung the microphone).
 - SPI DMA re-checks "done" after enabling its interrupt (esp-hal#6972; the screen stalled).
+- S3 SPI DMA writes from PSRAM go through the driver's internal buffer: read directly, PSRAM can be
+  late, and the panel shows solid bars ([spi-panels.md](spi-panels.md)).
 - PSRAM size read from the chip's ID (the probe stopped at 2 MiB).
 - S3 GDMA `black_box` around `INFO`: works around an Xtensa back-end crash of rustc 1.97.
 - ESP32 `irom_seg` up to 0x40400000, as ESP-IDF maps it (3 MB left the bring-up image no room).

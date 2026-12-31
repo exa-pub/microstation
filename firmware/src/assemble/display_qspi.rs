@@ -53,7 +53,8 @@ fn qspi() -> &'static Qspi {
     qspi_of(board())
 }
 
-/// SPI DMA bounce buffer (internal RAM): the framebuffer in PSRAM goes through it.
+/// SPI DMA bounce buffer (internal RAM): the framebuffer in PSRAM goes through it
+/// (`docs/decisions/spi-panels.md`).
 const LCD_BOUNCE: usize = 2 * 4092;
 /// RDDID's clock (xiaozhi reads it slowly before the fast one).
 const ID_HZ: u32 = 3_000_000;
